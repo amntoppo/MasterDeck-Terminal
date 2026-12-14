@@ -1260,9 +1260,9 @@ function deliverShared(sessions: Session[]): void {
       }
       text = sharedMessage("left", ref);
     } else {
-      const b = sources.sharedBriefFor(o.key);
-      // It left (or moved to another PR) before it was told: that one says so.
-      if (!b || b.pr.url !== o.url) {
+      const b = sources.sharedBriefsFor(o.key).find((x) => x.pr.url === o.url);
+      // It left that PR before it was told.
+      if (!b) {
         sharedPrs.sent(o);
         continue;
       }

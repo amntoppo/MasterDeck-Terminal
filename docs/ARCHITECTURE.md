@@ -946,10 +946,12 @@ Unlinking stops further sharing but retracts nothing already in a transcript.
 
 A main session and contributor sessions on one PR (Details → GitHub → **Shared PR**). The model is
 `shared/sharedPr.ts`: `SharedPr` (`url`, `owner`, `repo`, `number`, `main` and `contributors` by
-`Session.key`), `applySharedOp` (`join` with a role, `leave`, `tell`; a session is on one shared PR
-at most, joining another leaves the first; a new main session turns the old one into a
-contributor; at most 12 sessions per PR and 50 shared PRs), `pruneShared` (sessions no longer
-listed, merged or closed PRs), `sharedPrUrls`, `sharedBrief` (the rules for a role), `sharedMessage`,
+`Session.key`), `applySharedOp` (`join` with a role, `leave` and `tell` with a PR or, without one,
+every PR the session is on; a session can be on several shared PRs, once per PR, at most 8; a new
+main session turns the old one into a contributor; at most 12 sessions per PR and 50 shared PRs),
+`sharedAll` / `sharedOn` (a session's shared PRs and its role on each), `pruneShared` (sessions no longer
+listed, merged or closed PRs), `sharedPrUrls`, `sharedBrief` (the rules for a role on one PR), `sharedBriefs` (all of a session's
+briefs, with a line to keep each PR's work in its own worktree when there are two or more), `sharedMessage`,
 `sharedPrUrl` (a link or `owner/repo#n` → the canonical URL). `main/sharedPrs.ts` `SharedPrStore`
 keeps `<home>/shared-prs.json` (`{version: 1, prs, outbox}`, atomic write, a corrupt file moved aside
 as `.corrupt-<ts>`) and starts each PR's work log `<home>/shared-prs/<owner>__<repo>__<n>.md` (never
@@ -957,13 +959,13 @@ overwritten; contributor sessions append to it); `readLog` returns its last 32 K
 
 How the roles take effect:
 - **Ownership:** `Sources.prUrlsFor` passes every session's PR list through `sharedPrUrls`: a shared
-  PR with a main session is in the main session's list alone (added if missing, so `pollPrs` reads
-  it) and in no contributor's, even when the contributor's branch is the PR's. Everything that reads
+  PR with a main session is in the main session's list alone (each one it leads added if missing,
+  so `pollPrs` reads it) and in no contributor's, even when the contributor's branch is the PR's. Everything that reads
   `sessionPrs` (the PR watch, `ownerOf` and its review/CI offers, board moves, the band) follows.
   `PrWatch.sync` takes `sharedMain(url)` and moves a running watch to the main session.
-- **What a session is told:** `Sources.sharedBriefFor(key)` builds `sharedBrief` with session
-  names, the PR's `headRef` from `prLive` and the log path. It goes into the SessionStart context as a
-  `## Shared PR` block (`ticketContext`'s 4th argument; written for any live session on a shared PR),
+- **What a session is told:** `Sources.sharedBriefsFor(key)` builds one `sharedBrief` per shared PR
+  with session names, the PR's `headRef` from `prLive` and the log path. `sharedBriefs` of them goes
+  into the SessionStart context as a `## Shared PR` block (`ticketContext`'s 4th argument; written for any live session on a shared PR),
   and is typed in by `deliverShared` in `main/index.ts`: the store's `outbox` (`{key, url, kind:
   'role' | 'left'}`, one per session and PR) is sent through `Sender` once the session `canDeliver`,
   one message at a time per session, a failed send retried after a minute. A `role` message is built
@@ -972,8 +974,9 @@ How the roles take effect:
   `AppState.sharedPrs` (`SharedPrView`: the PR, `untold` keys, `log`). Not in `toRemoteSnapshot`.
 
 IPC: `sharedPr:act` (`DeckApi.sharedPrAct`, a `SharedPrOp`; a join must name a running session) and
-`sharedPr:log` (`sharedPrLog(url)`), both `remote` in `DECK_ACCESS`. Renderer: `SharedPrRow`,
-`SharedMembers`, `SharedLog` in `GitHubDetails.tsx` (the dropdown is a `<select>`, `.gh-share-*` in
+`sharedPr:log` (`sharedPrLog(url)`), both `remote` in `DECK_ACCESS`. Renderer: `SharedPrRows` (a
+`SharedPrItem` per shared PR the session is on, with its own Change… menu, then `SharedPrAdd`, the
+Share… row), `SharedMembers`, `SharedLog` in `GitHubDetails.tsx` (the dropdowns are `<select>`s, `.gh-share-*` in
 `styles.css`); the web preview has an in-memory stand-in.
 
 ### Tabs in the session list (issue #146)

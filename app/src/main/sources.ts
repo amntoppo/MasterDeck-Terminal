@@ -210,7 +210,7 @@ import type { Paths } from "./paths";
 import { LinkStore } from "./ticketLinks";
 import type { PeerStore } from "./peers";
 import type { SharedPrStore } from "./sharedPrs";
-import { sharedBrief, sharedPrUrls, type SharedPr, type SharedRole } from "@shared/sharedPr";
+import { sharedBrief, sharedBriefs, sharedPrUrls, type SharedOn } from "@shared/sharedPr";
 import type { LoopStore } from "./loops";
 import { adjacency } from "@shared/peers";
 import { linkInfoMap, ticketPrMap } from "@shared/ticketLinks";
@@ -1010,16 +1010,18 @@ export class Sources {
     });
   }
 
-  /** The `## Shared PR` brief for a session on one (its SessionStart block and the message typed in). */
-  sharedBriefFor(key: string): { pr: SharedPr; role: SharedRole; text: string } | null {
-    const on = this.sharedStore?.of(key);
-    if (!on || !this.sharedStore) return null;
-    const text = sharedBrief(on.pr, on.role, key, {
-      name: (k) => this.lastSessions.find((x) => x.key === k)?.name ?? null,
-      branch: this.prLive[on.pr.url]?.headRef ?? null,
-      log: this.sharedStore.logPath(on.pr),
-    });
-    return { ...on, text };
+  /** A session's brief for each shared PR it is on (one message each; together, its `## Shared PR` SessionStart block). */
+  sharedBriefsFor(key: string): (SharedOn & { text: string })[] {
+    const store = this.sharedStore;
+    if (!store) return [];
+    return store.of(key).map((on) => ({
+      ...on,
+      text: sharedBrief(on.pr, on.role, key, {
+        name: (k) => this.lastSessions.find((x) => x.key === k)?.name ?? null,
+        branch: this.prLive[on.pr.url]?.headRef ?? null,
+        log: store.logPath(on.pr),
+      }),
+    }));
   }
 
   setPeerStore(store: PeerStore): void {
@@ -2294,7 +2296,7 @@ export class Sources {
     for (const s of sessions) {
       if (s.state === "done") continue;
       const peers = this.peerFacts(s.key);
-      const shared = this.sharedBriefFor(s.key)?.text ?? null;
+      const shared = sharedBriefs(this.sharedBriefsFor(s.key).map((b) => b.text));
       if (s.issue === null && !peers.length && !shared) continue;
       live.add(s.sessionId);
       let ticket: { label: string; title: string | null; url: string | null } | null = null;

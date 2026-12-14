@@ -1,8 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
-  applySharedOp, EMPTY_SHARED, parseSharedPrs, pruneShared, sharedLogHeader, sharedLogName, sharedOf,
-  type SharedLogAnswer, type SharedOutbox, type SharedPr, type SharedPrFile, type SharedPrOp, type SharedPrView, type SharedRole,
+  applySharedOp, EMPTY_SHARED, parseSharedPrs, pruneShared, sharedAll, sharedLogHeader, sharedLogName,
+  type SharedLogAnswer, type SharedOutbox, type SharedPr, type SharedPrFile, type SharedOn, type SharedPrOp, type SharedPrView,
 } from '@shared/sharedPr'
 
 /** The tail of a work log the GitHub tab shows. */
@@ -49,8 +49,9 @@ export class SharedPrStore {
     return this.file.prs
   }
 
-  of(key: string): { pr: SharedPr; role: SharedRole } | null {
-    return sharedOf(this.file.prs, key)
+  /** Every shared PR this session is on, with its role there. */
+  of(key: string): SharedOn[] {
+    return sharedAll(this.file.prs, key)
   }
 
   views(): SharedPrView[] {

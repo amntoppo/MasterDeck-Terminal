@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  applySharedOp, EMPTY_SHARED, parseSharedPrs, pruneShared, sharedBrief, sharedMessage, sharedOf, sharedPrUrl, sharedPrUrls,
-  SHARED_MEMBERS_MAX, type SharedPrFile, type SharedPrOp,
+  applySharedOp, EMPTY_SHARED, parseSharedPrs, pruneShared, sharedAll, sharedBrief, sharedBriefs, sharedMessage, sharedOn, sharedPrUrl, sharedPrUrls,
+  SHARED_MEMBERS_MAX, SHARED_PER_SESSION_MAX, type SharedPrFile, type SharedPrOp,
 } from './sharedPr'
 
 const URL = 'https://github.com/acme/web/pull/12'
@@ -52,17 +52,51 @@ describe('applySharedOp', () => {
     expect(f.outbox.map((o) => o.key).sort()).toEqual(['a', 'b', 'c'])
   })
 
-  it('a session is on one shared PR at most: joining another leaves the first, which says so', () => {
-    const other = 'https://github.com/acme/api/pull/3'
+  it('a session can be on several shared PRs in different repositories, with a role on each', () => {
+    const api = 'https://github.com/acme/api/pull/3'
     const f = run([
-      { op: 'join', key: 'a', url: URL, role: 'main' },
-      { op: 'join', key: 'a', url: other, role: 'contributor', tell: true },
+      { op: 'join', key: 'a', url: URL, role: 'main', tell: true },
+      { op: 'join', key: 'a', url: api, role: 'contributor', tell: true },
+      { op: 'join', key: 'b', url: api, role: 'main' },
     ])
-    expect(f.prs.map((p) => p.url)).toEqual([other])
+    expect(sharedAll(f.prs, 'a').map((o) => `${o.pr.repo} ${o.role}`)).toEqual(['web main', 'api contributor'])
+    expect(sharedOn(f.prs, 'a', api)?.role).toBe('contributor')
     expect(f.outbox).toEqual([
-      { key: 'a', url: URL, kind: 'left' },
-      { key: 'a', url: other, kind: 'role' },
+      { key: 'a', url: URL, kind: 'role' },
+      { key: 'a', url: api, kind: 'role' },
     ])
+  })
+
+  it('leave with a PR leaves that one; without, every one', () => {
+    const api = 'https://github.com/acme/api/pull/3'
+    const two = run([
+      { op: 'join', key: 'a', url: URL, role: 'main' },
+      { op: 'join', key: 'a', url: api, role: 'main', tell: true },
+    ])
+    const one = run([{ op: 'leave', key: 'a', url: 'acme/web#12', tell: true }], two)
+    expect(one.prs.map((p) => p.url)).toEqual([api])
+    expect(one.outbox).toEqual([{ key: 'a', url: api, kind: 'role' }, { key: 'a', url: URL, kind: 'left' }])
+    expect(run([{ op: 'leave', key: 'a' }], two).prs).toEqual([])
+    expect(applySharedOp(two, { op: 'leave', key: 'a', url: 'nope' }, live, 0).ok).toBe(false)
+  })
+
+  it('tell with a PR queues that one; without, every one', () => {
+    const api = 'https://github.com/acme/api/pull/3'
+    const two = run([
+      { op: 'join', key: 'a', url: URL, role: 'main' },
+      { op: 'join', key: 'a', url: api, role: 'contributor' },
+    ])
+    expect(run([{ op: 'tell', key: 'a', url: api }], two).outbox).toEqual([{ key: 'a', url: api, kind: 'role' }])
+    expect(run([{ op: 'tell', key: 'a' }], two).outbox.map((o) => o.url)).toEqual([URL, api])
+    expect(applySharedOp(two, { op: 'tell', key: 'b', url: api }, live, 0).ok).toBe(false)
+  })
+
+  it(`a session is on ${SHARED_PER_SESSION_MAX} shared PRs at most`, () => {
+    const ops: SharedPrOp[] = Array.from({ length: SHARED_PER_SESSION_MAX }, (_, i) => ({ op: 'join', key: 'a', url: `acme/r${i}#1`, role: 'main' }))
+    const f = run(ops)
+    expect(applySharedOp(f, { op: 'join', key: 'a', url: 'acme/more#1', role: 'main' }, live, 0).ok).toBe(false)
+    // A role change on a PR it is on still works.
+    expect(applySharedOp(f, { op: 'join', key: 'a', url: 'acme/r0#1', role: 'contributor' }, live, 0).ok).toBe(true)
   })
 
   it('leaving drops an emptied PR and any message still waiting', () => {
@@ -104,7 +138,7 @@ describe('applySharedOp', () => {
 })
 
 describe('parseSharedPrs', () => {
-  it('keeps valid entries only, and a session in one place', () => {
+  it('keeps valid entries only, and a session once per PR (on several PRs is fine)', () => {
     const f = parseSharedPrs({
       prs: [
         { url: URL, main: 'a', contributors: ['b', 'a', 7, 'b'] },
@@ -116,7 +150,7 @@ describe('parseSharedPrs', () => {
     })
     expect(f.prs).toEqual([
       { url: URL, owner: 'acme', repo: 'web', number: 12, main: 'a', contributors: ['b'], createdAt: 0 },
-      { url: 'https://github.com/acme/api/pull/3', owner: 'acme', repo: 'api', number: 3, main: null, contributors: ['c'], createdAt: 0 },
+      { url: 'https://github.com/acme/api/pull/3', owner: 'acme', repo: 'api', number: 3, main: 'b', contributors: ['c'], createdAt: 0 },
     ])
     expect(f.outbox).toEqual([{ key: 'a', url: URL, kind: 'role' }])
     expect(parseSharedPrs('x')).toEqual(EMPTY_SHARED)
@@ -148,6 +182,10 @@ describe('sharedPrUrls', () => {
     { op: 'join', key: 'a', url: URL, role: 'main' },
     { op: 'join', key: 'b', url: URL, role: 'contributor' },
   ])
+  it('a session leading two shared PRs has both', () => {
+    const g = run([{ op: 'join', key: 'a', url: 'acme/api#3', role: 'main' }], f)
+    expect(sharedPrUrls([], 'a', g.prs)).toEqual([URL, 'https://github.com/acme/api/pull/3'])
+  })
   it('a shared PR is its main session alone', () => {
     expect(sharedPrUrls([], 'a', f.prs)).toEqual([URL])
     expect(sharedPrUrls([URL, 'https://github.com/acme/web/pull/9'], 'b', f.prs)).toEqual(['https://github.com/acme/web/pull/9'])
@@ -189,6 +227,14 @@ describe('sharedBrief and sharedMessage', () => {
     const left = sharedMessage('left', f.prs[0])
     for (const m of [role, left]) expect(m.startsWith('[MasterDeck ')).toBe(true)
     expect(left).toContain('no longer part of the shared PR acme/web#12')
-    expect(sharedOf(f.prs, 'b')?.role).toBe('contributor')
+    expect(sharedOn(f.prs, 'b', URL)?.role).toBe('contributor')
+  })
+  it('sharedBriefs: one brief as it is; two or more with the line that keeps them apart', () => {
+    expect(sharedBriefs([])).toBeNull()
+    expect(sharedBriefs(['x'])).toBe('x')
+    const t = sharedBriefs(['x', 'y'])!
+    expect(t).toContain('You are on 2 shared PRs')
+    expect(t).toContain('its own worktree on its own branch')
+    expect(t.endsWith('x\n\ny')).toBe(true)
   })
 })

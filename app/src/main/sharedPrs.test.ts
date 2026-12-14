@@ -28,7 +28,7 @@ describe('SharedPrStore', () => {
     s.act({ op: 'join', key: 'a', url: URL, role: 'contributor' }, live)
     expect(readFileSync(log, 'utf8')).toContain('abc123')
     const again = make(dir).s
-    expect(again.of('b')?.role).toBe('contributor')
+    expect(again.of('b').map((o) => o.role)).toEqual(['contributor'])
     expect(again.views()[0]).toMatchObject({ url: URL, untold: ['a'], log })
   })
 

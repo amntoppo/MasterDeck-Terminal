@@ -252,12 +252,18 @@ export function fixtureState(noBoard = false): AppState {
       { name: 'token-weather', provenance: 'token-weather@claude-code-playground-mods', version: '0.1.0', tier: 'user' },
     ],
     sessionPrs: { [SESSIONS[0].sessionId]: ['https://github.com/acme/web/pull/131'] },
-    // Shared PR: the first session leads web#131, the second builds on it (and has not been told yet).
+    // Shared PRs: the first session leads web#131, the second builds on it (and has not been told yet).
     sharedPrs: [
       {
         url: 'https://github.com/acme/web/pull/131', owner: 'acme', repo: 'web', number: 131,
         main: SESSIONS[0].key, contributors: [SESSIONS[1].key], createdAt: now - 2 * 3600_000,
         untold: [SESSIONS[1].key], log: '/Users/dev/.claude/masterdeck/shared-prs/acme__web__131.md',
+      },
+      // And builds on an API PR the third session leads: one session on two shared PRs in two repositories.
+      {
+        url: 'https://github.com/acme/api/pull/48', owner: 'acme', repo: 'api', number: 48,
+        main: SESSIONS[2].key, contributors: [SESSIONS[0].key], createdAt: now - 3600_000,
+        untold: [], log: '/Users/dev/.claude/masterdeck/shared-prs/acme__api__48.md',
       },
     ],
     // A monitor of the first session's own, and MasterDeck's PR watch on its PR (listed under the PR).
