@@ -457,6 +457,17 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **Shared PRs** are built on branch `worktree-shared-pr-sessions` (2026-12-14; not merged, not
+  pushed; **installed locally 2026-12-14**). Details → GitHub → **Shared PR**: a dropdown makes the
+  session a PR's main session (it alone gets the PR's review comments, PR watch, offers and board
+  moves) or a contributor (pushes to its branch, logs each push, leaves review comments alone),
+  tells it again, copies what it is told, swaps the main session, or leaves. The rules are typed in
+  when the session is idle and given at every SessionStart (ARCHITECTURE "Shared PRs"). Checked:
+  typecheck, vitest (259 files passed, 2 skipped; 3447 tests passed, 5 skipped), the web preview at
+  1400 px (the row for a main session, joining through **Another PR…** with a bad and a good link,
+  the brief), and the packaged app's smoke test. Not checked: real sessions on a real PR, the row in
+  the Electron window, a phone, Windows. Open points: TODO ("Shared PRs: open points").
+
 - **The Dashboard (#183)** is built on branch `worktree-MasterDeck-Terminal-183-dashboard` (PR
   pending, not merged, **not installed**: the rebuild of the real app waits for the user's word).
   A view first on the rail: Needs attention (Needs-you items and what MasterDeck sees itself, in
