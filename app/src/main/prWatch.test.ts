@@ -55,6 +55,11 @@ describe('PrWatch', () => {
     expect(w.info([contributor, main]).map((i) => i.sessionId)).toEqual([SID])
     w.sync({ sessions: [contributor, main], sessionPrs: { [SID2]: [url(1)] }, prLive: { [url(1)]: live(NOW - 60_000) } }, () => true, NOW, undefined, (u) => (u === url(1) ? 'k2' : null))
     expect(w.info([contributor, main]).map((i) => i.sessionId)).toEqual([SID2])
+    // It is read as the main session's account from then on.
+    const { w: w3 } = make(gh)
+    w3.sync({ sessions: [{ ...contributor, account: 'bob-work' }, main], sessionPrs: { [SID]: [url(1)] }, prLive: { [url(1)]: live(NOW - 60_000) } }, () => true, NOW)
+    w3.sync({ sessions: [contributor, { ...main, account: 'alice' }], sessionPrs: {}, prLive: {} }, () => true, NOW, undefined, () => 'k2')
+    expect((w3 as unknown as { list: { account?: string }[] }).list[0].account).toBe('alice')
     // A main session that is not running does not take it.
     const { w: w2 } = make(gh)
     w2.sync({ sessions: [contributor, { ...main, state: 'done' }], sessionPrs: { [SID]: [url(1)] }, prLive: { [url(1)]: live(NOW - 60_000) } }, () => true, NOW, undefined, () => 'k2')

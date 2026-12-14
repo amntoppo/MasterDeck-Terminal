@@ -16,7 +16,7 @@ import type { WatchEvent, WatchInfo } from "@shared/watches";
 import type { NoteMeta } from "@shared/notes";
 import type { NoteTarget } from "@shared/noteEditor";
 import type { AppState, Session } from "@shared/types";
-import { sharedBrief, sharedLabel, sharedLogHeader, sharedPrUrl, type SharedLogAnswer, type SharedPrView, type SharedRole } from "@shared/sharedPr";
+import { byPr, samePr, sharedBrief, sharedLabel, sharedLogHeader, sharedPrUrl, type SharedLogAnswer, type SharedPrView, type SharedRole } from "@shared/sharedPr";
 import { deck, useNow } from "../deck";
 import { ticketNote } from "../notes";
 import { can } from "../web";
@@ -719,7 +719,7 @@ function useShareAct(): [ShareNote, (n: ShareNote) => void, (op: ShareOp) => Pro
   return [note, setNote, act];
 }
 
-const prTitle = (u: string, state: AppState) => state.prLive[u]?.title ?? state.prs.find((p) => p.url === u)?.title ?? "";
+const prTitle = (u: string, state: AppState) => byPr(state.prLive, u)?.title ?? state.prs.find((p) => samePr(p.url, u))?.title ?? "";
 const prChoice = (u: string, state: AppState) => {
   const m = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(u);
   const t = prTitle(u, state);
@@ -763,7 +763,7 @@ function SharedPrAdd({ session: s, state, ownPrs, mine }: { session: Session; st
       setInput("");
     });
   // This session's open PRs it is not on yet and no other session leads; the shared PRs it is not on.
-  const lead = ownPrs.filter((u) => !on.has(u) && !prLineOf(u, state).done && !shared.some((p) => p.url === u && p.main && p.main !== s.key));
+  const lead = ownPrs.filter((u) => !on.has(sharedPrUrl(u) ?? u) && !prLineOf(u, state).done && !shared.some((p) => samePr(u, p.url) && p.main && p.main !== s.key));
   const build = shared.filter((p) => !on.has(p.url));
   const onPick = (v: string) => {
     setNote(null);
@@ -856,7 +856,7 @@ function SharedPrItem({ session: s, state, pr, ...row }: RowProps & { session: S
   const [note, setNote, act] = useShareAct();
   const live = s.state !== "done";
   const nameOf = (k: string) => state.sessions.find((x) => x.key === k)?.name ?? null;
-  const brief = sharedBrief(pr, role, s.key, { name: nameOf, branch: state.prLive[pr.url]?.headRef ?? null, log: pr.log });
+  const brief = sharedBrief(pr, role, s.key, { name: nameOf, branch: byPr(state.prLive, pr.url)?.headRef ?? null, log: pr.log });
   const onPick = (what: string) => {
     setNote(null);
     if (what === "tell") void act({ op: "tell", key: s.key, url: pr.url });
@@ -937,7 +937,10 @@ function SharedMembers({ pr, state, self }: { pr: SharedPrView; state: AppState;
   const rows = [...(pr.main ? [{ key: pr.main, role: "main" as const }] : []), ...pr.contributors.map((key) => ({ key, role: "contributor" as const }))];
   return (
     <div className="gh-share-members">
-      {!pr.main && <Empty>No main session: review comments reach none of these sessions.</Empty>}
+      {!pr.main && <Empty>No main session: review news goes to whichever session has the PR, as for any PR.</Empty>}
+      {pr.main && state.sessions.find((x) => x.key === pr.main)?.state === "done" && (
+        <Empty>The main session has ended: make another session the main one to keep review comments in one place.</Empty>
+      )}
       {rows.map(({ key, role }) => {
         const x = state.sessions.find((y) => y.key === key);
         return (

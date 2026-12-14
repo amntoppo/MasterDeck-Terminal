@@ -326,6 +326,11 @@ export class PrWatch {
       if (!s || s.state === 'done') continue
       w.sessionKey = main
       delete w.own
+      // Read it as the main session's account from now on (the user's own watch keeps its account).
+      if (!w.manual) {
+        if (s.account) w.account = s.account
+        else delete w.account
+      }
       if (w.manual) this.deps.review?.stopped(w)
       changed = true
     }

@@ -112,7 +112,7 @@ import {
 import { ModCatalog, ModOff } from "./modOff";
 import { SessionGroupStore } from "./sessionGroups";
 import { SharedPrStore } from "./sharedPrs";
-import { sharedMessage, type SharedPrOp } from "@shared/sharedPr";
+import { byPr, sharedMessage, sharedPrUrl, type SharedOutbox, type SharedPart, type SharedPrOp } from "@shared/sharedPr";
 import { NotesStore } from "./notes";
 import { ActivityLog } from "./activityLog";
 import {
@@ -1145,7 +1145,7 @@ const sources = new Sources(
       sessionGroups.claim(state.sessions);
       sessionGroups.prune(new Set(state.sessions.map((s) => s.key)));
       // A merged or closed shared PR ends; a session no longer listed leaves it.
-      sharedPrs.prune(new Set(state.sessions.map((s) => s.key)), (url) => state.prLive[url]?.state ?? null);
+      sharedPrs.prune(new Set(state.sessions.map((s) => s.key)), (url) => byPr(state.prLive, url)?.state ?? null);
     }
     state.sharedPrs = sharedPrs.views();
     deliverShared(state.sessions);
@@ -1179,7 +1179,11 @@ const sources = new Sources(
           workflows().builtinsFor(s.sessionId).includes("pr-watch"),
         Date.now(),
         (url) => watchOwner(url, state),
-        (url) => sharedPrs.list().find((p) => p.url === url)?.main ?? null,
+        // A shared PR's running main session takes its watch (one that ended takes nothing).
+        (url) => {
+          const main = sharedPrs.list().find((p) => p.url === sharedPrUrl(url))?.main;
+          return main && state.sessions.some((x) => x.key === main && x.state !== "done") ? main : null;
+        },
       );
     } catch (e) {
       console.error(`PR watch: ${String(e)}`);
@@ -1240,53 +1244,56 @@ const sources = new Sources(
 );
 sources.setPeerStore(peerStore);
 sources.setSharedPrs(sharedPrs);
-/** Shared PR messages in flight, by "key url kind". */
+/** Sessions a shared-PR message is being typed into. */
 const sharingNow = new Set<string>();
-/** A message that could not be typed in waits this long before the next try. */
-const sharingRetry = new Map<string, number>();
-/** Type each waiting shared-PR message into its session once its turn is over (one at a time per session). */
+/** Per session: no new message before this time (after a send, and after a failed one). */
+const sharingWait = new Map<string, number>();
+/**
+ * Type what waits for each session on a shared PR (its roles, PRs it left) as one message once its
+ * turn is over. ponytail: after a send the session's state comes from the next agents poll, so a
+ * fixed 30 s pause keeps a second message out of the turn the first one started; an event from
+ * the session's own hooks would be exact.
+ */
 function deliverShared(sessions: Session[]): void {
-  for (const o of sharedPrs.outbox()) {
-    const id = `${o.key} ${o.url} ${o.kind}`;
-    if (sharingNow.has(id) || [...sharingNow].some((x) => x.startsWith(`${o.key} `)) || (sharingRetry.get(id) ?? 0) > Date.now()) continue;
-    const s = sessions.find((x) => x.key === o.key);
+  const byKey = new Map<string, SharedOutbox[]>();
+  for (const o of sharedPrs.outbox()) byKey.set(o.key, [...(byKey.get(o.key) ?? []), o]);
+  for (const [key, items] of byKey) {
+    if (sharingNow.has(key) || (sharingWait.get(key) ?? 0) > Date.now()) continue;
+    const s = sessions.find((x) => x.key === key);
     if (!s || s.state === "done" || !canDeliver(s)) continue;
-    let text: string;
-    if (o.kind === "left") {
+    const briefs = sources.sharedBriefsFor(key);
+    const parts: SharedPart[] = [];
+    const done: SharedOutbox[] = [];
+    for (const o of items) {
       const ref = parsePrUrl(o.url);
-      if (!ref) {
-        sharedPrs.sent(o);
-        continue;
-      }
-      text = sharedMessage("left", ref);
-    } else {
-      const b = sources.sharedBriefsFor(o.key).find((x) => x.pr.url === o.url);
-      // It left that PR before it was told.
-      if (!b) {
-        sharedPrs.sent(o);
-        continue;
-      }
-      text = sharedMessage("role", b.pr, b.text);
+      const b = briefs.find((x) => x.pr.url === o.url);
+      if (o.kind === "left" && ref) parts.push({ kind: "left", pr: ref });
+      // A role whose PR it left before it was told is dropped.
+      else if (o.kind === "role" && b) parts.push({ kind: "role", brief: b.text });
+      done.push(o);
     }
-    sharingNow.add(id);
+    if (!parts.length) {
+      for (const o of done) sharedPrs.sent(o);
+      continue;
+    }
+    sharingNow.add(key);
+    sharingWait.set(key, Date.now() + 30_000);
     void sender
-      .send(s, text, sendMasterUp(true, latest?.master.kind), { from: "Shared PR" })
+      .send(s, sharedMessage(parts), sendMasterUp(true, latest?.master.kind), { from: "Shared PR" })
       .then(
         (r) => {
-          if (r.ok) {
-            sharingRetry.delete(id);
-            sharedPrs.sent(o);
-            return;
+          if (r.ok) for (const o of done) sharedPrs.sent(o);
+          else {
+            sharingWait.set(key, Date.now() + 60_000);
+            console.error(`shared PR: could not tell ${s.name}: ${r.message}`);
           }
-          sharingRetry.set(id, Date.now() + 60_000);
-          console.error(`shared PR: could not tell ${s.name}: ${r.message}`);
         },
         (e) => {
-          sharingRetry.set(id, Date.now() + 60_000);
+          sharingWait.set(key, Date.now() + 60_000);
           console.error(`shared PR: could not tell ${s.name}: ${String(e)}`);
         },
       )
-      .finally(() => sharingNow.delete(id));
+      .finally(() => sharingNow.delete(key));
   }
 }
 /** Summarize a session from its transcript (the Summary panel's button and PeerSync). */

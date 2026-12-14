@@ -210,7 +210,7 @@ import type { Paths } from "./paths";
 import { LinkStore } from "./ticketLinks";
 import type { PeerStore } from "./peers";
 import type { SharedPrStore } from "./sharedPrs";
-import { sharedBrief, sharedBriefs, sharedPrUrls, type SharedOn } from "@shared/sharedPr";
+import { byPr, sharedBrief, sharedBriefs, sharedPrUrls, type SharedOn } from "@shared/sharedPr";
 import type { LoopStore } from "./loops";
 import { adjacency } from "@shared/peers";
 import { linkInfoMap, ticketPrMap } from "@shared/ticketLinks";
@@ -1018,7 +1018,7 @@ export class Sources {
       ...on,
       text: sharedBrief(on.pr, on.role, key, {
         name: (k) => this.lastSessions.find((x) => x.key === k)?.name ?? null,
-        branch: this.prLive[on.pr.url]?.headRef ?? null,
+        branch: byPr(this.prLive, on.pr.url)?.headRef ?? null,
         log: store.logPath(on.pr),
       }),
     }));
@@ -2032,7 +2032,9 @@ export class Sources {
       out.push(u);
     }
     // A shared PR is its main session's alone (its PR watch, review offers, board moves).
-    return this.sharedStore ? sharedPrUrls(out, key, this.sharedStore.list()) : out;
+    return this.sharedStore
+      ? sharedPrUrls(out, key, this.sharedStore.list(), (k) => this.lastSessions.some((x) => x.key === k && x.state !== "done"))
+      : out;
   }
 
   /**

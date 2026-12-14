@@ -50,13 +50,27 @@ export const EMPTY_SHARED: SharedPrFile = { version: 1, prs: [], outbox: [] }
 const KEY = /^[A-Za-z0-9._:-]{1,200}$/
 const isKey = (k: unknown): k is string => typeof k === 'string' && KEY.test(k)
 
-/** A PR's canonical URL (https://github.com/o/r/pull/n) from a link (any tab of it) or `o/r#n`; null for anything else. */
+/**
+ * A PR's canonical URL (https://github.com/o/r/pull/n, owner and repository in lower case: GitHub
+ * ignores their case, and a link Claude Code recorded may be cased otherwise) from a link (any tab
+ * of it) or `o/r#n`; null for anything else. Compare a URL from elsewhere with `samePr`.
+ */
 export function sharedPrUrl(input: string): string | null {
   const t = input.trim()
   const m =
     /^(?:https?:\/\/)?(?:www\.)?github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(t) ?? /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(t)
   if (!m || m[1].startsWith('.') || m[2].startsWith('.') || Number(m[3]) < 1) return null
-  return `https://github.com/${m[1]}/${m[2]}/pull/${Number(m[3])}`
+  return `https://github.com/${m[1].toLowerCase()}/${m[2].toLowerCase()}/pull/${Number(m[3])}`
+}
+
+/** Whether a PR URL from elsewhere (sessionPrs, prLive) is this shared PR's. */
+export const samePr = (url: string, shared: string): boolean => sharedPrUrl(url) === shared
+
+/** A value keyed by PR URL (prLive), found whatever the key's case. */
+export function byPr<T>(map: Record<string, T>, shared: string): T | undefined {
+  if (map[shared] !== undefined) return map[shared]
+  for (const [k, v] of Object.entries(map)) if (samePr(k, shared)) return v
+  return undefined
 }
 
 export const sharedLabel = (p: Pick<SharedPr, 'owner' | 'repo' | 'number'>): string => `${p.owner}/${p.repo}#${p.number}`
@@ -209,10 +223,11 @@ export function pruneShared(file: SharedPrFile, listed: Set<string>, prState: (u
  * watch, review offers and board moves reach that one, and a contributor whose branch is the PR's
  * does not take it over.
  */
-export function sharedPrUrls(urls: string[], key: string, prs: SharedPr[]): string[] {
-  const others = new Set(prs.filter((p) => p.main && p.main !== key).map((p) => p.url))
-  const out = urls.filter((u) => !others.has(u))
-  for (const p of prs) if (p.main === key && !out.includes(p.url)) out.push(p.url)
+export function sharedPrUrls(urls: string[], key: string, prs: SharedPr[], running: (key: string) => boolean = () => true): string[] {
+  // A main session that ended owns nothing: the PR stays with whoever has it, so its news reaches someone.
+  const others = new Set(prs.filter((p) => p.main && p.main !== key && running(p.main)).map((p) => p.url))
+  const out = urls.filter((u) => !others.has(sharedPrUrl(u) ?? u))
+  for (const p of prs) if (p.main === key && !out.some((u) => samePr(u, p.url))) out.push(p.url)
   return out
 }
 
@@ -266,11 +281,19 @@ export function sharedBriefs(briefs: string[]): string | null {
   ].join('\n\n')
 }
 
-/** The message typed into a session (a role, or that it left); never starts with / or !. */
-export function sharedMessage(kind: 'role' | 'left', pr: Pick<SharedPr, 'owner' | 'repo' | 'number'>, brief?: string): string {
-  if (kind === 'left')
-    return `[MasterDeck shared PR] You are no longer part of the shared PR ${sharedLabel(pr)}. The rules MasterDeck gave you for it no longer apply; go on as a normal session.`
-  return `[MasterDeck shared PR] ${brief ?? ''}`.trim()
+export type SharedPart = { kind: 'left'; pr: Pick<SharedPr, 'owner' | 'repo' | 'number'> } | { kind: 'role'; brief: string }
+
+/**
+ * The one message typed into a session for everything waiting for it (its roles, PRs it left), so
+ * it never gets a second paste in the turn the first one started. Never starts with / or !.
+ */
+export function sharedMessage(parts: SharedPart[]): string {
+  const text = parts.map((p) =>
+    p.kind === 'left'
+      ? `You are no longer part of the shared PR ${sharedLabel(p.pr)}. The rules MasterDeck gave you for it no longer apply.`
+      : p.brief,
+  )
+  return `[MasterDeck shared PR] ${text.join('\n\n')}`.trim()
 }
 
 /** The first lines of a new work log. */

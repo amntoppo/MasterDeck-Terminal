@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  applySharedOp, EMPTY_SHARED, parseSharedPrs, pruneShared, sharedAll, sharedBrief, sharedBriefs, sharedMessage, sharedOn, sharedPrUrl, sharedPrUrls,
+  applySharedOp, byPr, samePr, EMPTY_SHARED, parseSharedPrs, pruneShared, sharedAll, sharedBrief, sharedBriefs, sharedMessage, sharedOn, sharedPrUrl, sharedPrUrls,
   SHARED_MEMBERS_MAX, SHARED_PER_SESSION_MAX, type SharedPrFile, type SharedPrOp,
 } from './sharedPr'
 
@@ -22,6 +22,9 @@ describe('sharedPrUrl', () => {
     expect(sharedPrUrl(`${URL}/files?x=1`)).toBe(URL)
     expect(sharedPrUrl('github.com/acme/web/pull/12/')).toBe(URL)
     expect(sharedPrUrl(' acme/web#12 ')).toBe(URL)
+    // GitHub ignores the case of owner and repository: one PR, one key.
+    expect(sharedPrUrl('https://github.com/Acme/Web/pull/12')).toBe(URL)
+    expect(sharedPrUrl('ACME/web#12')).toBe(URL)
   })
   it('refuses anything else', () => {
     for (const bad of ['', '12', 'https://github.com/acme/web/issues/12', 'https://evil.com/acme/web/pull/12', 'acme/web#0', '../x/y#1', 'https://github.com/acme/web/pull/12 && rm'])
@@ -191,6 +194,13 @@ describe('sharedPrUrls', () => {
     expect(sharedPrUrls([URL, 'https://github.com/acme/web/pull/9'], 'b', f.prs)).toEqual(['https://github.com/acme/web/pull/9'])
     expect(sharedPrUrls([URL], 'z', f.prs)).toEqual([])
   })
+  it('a main session that ended owns nothing: the PR stays where it was', () => {
+    expect(sharedPrUrls([URL], 'b', f.prs, (k) => k !== 'a')).toEqual([URL])
+  })
+  it('matches a PR whatever the case of its owner and repository', () => {
+    expect(sharedPrUrls(['https://github.com/Acme/Web/pull/12'], 'b', f.prs)).toEqual([])
+    expect(sharedPrUrls(['https://github.com/Acme/Web/pull/12'], 'a', f.prs)).toEqual(['https://github.com/Acme/Web/pull/12'])
+  })
   it('with no main session, the PR stays where it was', () => {
     const g = run([{ op: 'join', key: 'b', url: URL, role: 'contributor' }])
     expect(sharedPrUrls([URL], 'b', g.prs)).toEqual([URL])
@@ -223,10 +233,15 @@ describe('sharedBrief and sharedMessage', () => {
     expect(sharedBrief(f.prs[0], 'contributor', 'b', { ...ctx, branch: null })).toContain('gh pr view 12 --repo acme/web --json headRefName')
   })
   it('messages are MasterDeck messages, never a slash command', () => {
-    const role = sharedMessage('role', f.prs[0], sharedBrief(f.prs[0], 'main', 'a', ctx))
-    const left = sharedMessage('left', f.prs[0])
-    for (const m of [role, left]) expect(m.startsWith('[MasterDeck ')).toBe(true)
-    expect(left).toContain('no longer part of the shared PR acme/web#12')
+    const brief = sharedBrief(f.prs[0], 'main', 'a', ctx)
+    const one = sharedMessage([{ kind: 'role', brief }])
+    const both = sharedMessage([{ kind: 'left', pr: { owner: 'acme', repo: 'api', number: 3 } }, { kind: 'role', brief }])
+    for (const m of [one, both]) expect(m.startsWith('[MasterDeck ')).toBe(true)
+    expect(one).toBe(`[MasterDeck shared PR] ${brief}`)
+    // Everything waiting goes in one message, never two pastes in one turn.
+    expect(both).toContain('no longer part of the shared PR acme/api#3')
+    expect(both.indexOf('acme/api#3')).toBeLessThan(both.indexOf(brief))
+    expect(both.match(/\[MasterDeck/g)).toHaveLength(1)
     expect(sharedOn(f.prs, 'b', URL)?.role).toBe('contributor')
   })
   it('sharedBriefs: one brief as it is; two or more with the line that keeps them apart', () => {
@@ -236,5 +251,14 @@ describe('sharedBrief and sharedMessage', () => {
     expect(t).toContain('You are on 2 shared PRs')
     expect(t).toContain('its own worktree on its own branch')
     expect(t.endsWith('x\n\ny')).toBe(true)
+  })
+})
+
+describe('samePr and byPr', () => {
+  it('find a PR keyed in another case', () => {
+    expect(samePr('https://github.com/Acme/Web/pull/12', URL)).toBe(true)
+    expect(samePr('https://github.com/acme/web/pull/13', URL)).toBe(false)
+    expect(byPr({ 'https://github.com/Acme/Web/pull/12': 'MERGED' }, URL)).toBe('MERGED')
+    expect(byPr({}, URL)).toBeUndefined()
   })
 })
