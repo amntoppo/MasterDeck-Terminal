@@ -262,6 +262,8 @@ export const CH = {
   activityList: "activity:list",
   activityChanged: "activity:changed",
   showSchedules: "app:showSchedules",
+  /** A masterdeck:// link matched no session (the window only). */
+  linkMissed: "app:linkMissed",
   meetingsSetup: "meetings:setup",
   meetingsConsent: "meetings:consent",
   meetingsPermission: "meetings:permission",
@@ -541,6 +543,8 @@ export interface DeckApi {
   onActivityChanged(cb: () => void): () => void;
   /** A schedule's notification without a session was clicked: show Schedules. */
   onShowSchedules(cb: () => void): () => void;
+  /** A masterdeck:// link (shared/deepLink.ts) opened no session: what to tell the user. */
+  onLinkMissed(cb: (message: string) => void): () => void;
   /**
    * Settings → Meetings' state (macOS, the window only). Reads macOS's grants without asking
    * anything (getMediaAccessStatus).

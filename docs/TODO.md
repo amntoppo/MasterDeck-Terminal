@@ -8,6 +8,15 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Session links (`masterdeck://`): open points (2026-12-15)
+
+- First check in the installed app: a click in Chrome on a copied link, with MasterDeck closed and
+  running (`open-url`); then the same on Windows (`second-instance`, the NSIS registry entry).
+- The web app could offer an https link (`app.masterdeck.dev/session/<key>`) that opens the session
+  there, with a button to hand off to the desktop app; today the link is the desktop's only.
+- Links to a Board card or a Needs-you item (`masterdeck://ticket/…`, `masterdeck://item/…`) would
+  reuse `parseDeepLink` and `reveal`.
+
 ## Shipping / ops
 
 - **masterdeck.dev in Google (2026-10-10).** The site is live but not indexed yet, and "masterdeck"

@@ -117,6 +117,7 @@ const api: DeckApi = {
   activityList: (since, until) => ipcRenderer.invoke(CH.activityList, since, until),
   onActivityChanged: (cb) => listen(CH.activityChanged, cb),
   onShowSchedules: (cb) => listen(CH.showSchedules, cb),
+  onLinkMissed: (cb) => listen(CH.linkMissed, cb),
   filesList: (key) => ipcRenderer.invoke(CH.filesList, key),
   filesRead: (key, path) => ipcRenderer.invoke(CH.filesRead, key, path),
   diffList: (key, base) => ipcRenderer.invoke(CH.diffList, key, base),

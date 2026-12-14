@@ -457,6 +457,14 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **`masterdeck://` session links** are merged to `main` (PR from branch
+  `worktree-session-deep-links`) and released by the automatic release. Details → **Copy link**; a click on `masterdeck://session/<key|session id|prefix|name>`
+  in a browser opens MasterDeck on that session (ARCHITECTURE "Startup", GUIDE "Open a session
+  from a link"). Checked: typecheck, vitest (258 files passed, 2 skipped; 3428 tests passed, 5
+  skipped), and the isolated app with a stand-in `claude` listing two sessions: started with a
+  link by name, it opened that session's tab; with a link to no session, the toast said so.
+  Not checked: a click in a real browser (needs the packaged app's `CFBundleURLTypes`), a link
+  reaching an already running app (`open-url` / `second-instance`), Windows.
 - **Shared PRs** are built on branch `worktree-shared-pr-sessions` (2026-12-14; not merged, not
   pushed; **installed locally 2026-12-14**). Details → GitHub → **Shared PR**: a dropdown makes the
   session a PR's main session (it alone gets the PR's review comments, PR watch, offers and board

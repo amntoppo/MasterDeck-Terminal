@@ -48,6 +48,20 @@ never throws: missing binary = code -1, timeout = -2), `MasterCli`, `PtyManager`
    handlers: nothing at startup asks macOS for anything (see "Meetings: the permission gate").
 8. `createWindow()`, then the accounts (`refreshAccounts`, awaiting only the local `gh auth token` reads; the `gh api user` checks, and `migrateAccounts` once, run in the background — an older config becomes one account from gh's active login and the global git identity, `config.backup.<ts>.json` kept), `sources.start()`, `syncRemote()`.
 
+**`masterdeck://` links** (`shared/deepLink.ts`: `parseDeepLink`, `findLinkedSession`,
+`sessionLink`, `deepLinkArg`). electron-builder's `protocols` declares the scheme (macOS
+`CFBundleURLTypes`, the Windows installer's registry key); a packaged, non-isolated run also calls
+`app.setAsDefaultProtocolClient`. macOS delivers a link as `open-url` (registered at module scope,
+so a link that starts the app arrives before `ready`); Windows/Linux take a single-instance lock
+(packaged builds only, per user-data folder; not on macOS, so `npm run dev` beside the installed app still starts) and
+get the link through `second-instance` argv, or `process.argv` on a cold start (also how a test run
+passes one). `openDeepLink` brings an existing window forward (never makes one: during startup the window is `whenReady`'s) and keeps the link, or a refused link's message, in `pendingLink`;
+`resolveDeepLink` (after each state emit) waits for the window's load and the first healthy
+`claude agents` (60 s at most), then sends `CH.focusSession` with the matched key to **the window
+only** (not the bridge), or `CH.linkMissed` with a message the renderer shows as a toast. The
+renderer keeps a key it cannot find yet (`pendingFocus` in `App.tsx`, 30 s) and opens it when the
+list has it.
+
 Env aids handled here: `MASTERDECK_USER_DATA`, `MASTERDECK_SMOKE`, `MASTERDECK_CAPTURE`
 (+ `_JS`, `_WAIT`, and a `test:shot` IPC handler while capturing). `will-quit` stops the cloud line,
 the sender's hidden attaches, watches, PTYs and sources.

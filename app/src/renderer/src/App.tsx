@@ -339,6 +339,8 @@ export function App() {
     null,
   );
   const needsYouRef = useRef<HTMLDivElement>(null);
+  /** A session onFocusSession asked for before this render's list had it. */
+  const pendingFocus = useRef<{ key: string; at: number } | null>(null);
   // A clicked notification's Needs-you item, for the Sidebar to open.
   const [showItem, setShowItem] = useState<{ id: string; at: number } | null>(
     null,
@@ -828,7 +830,12 @@ export function App() {
     const offFocus = deck().onFocusSession((key) => {
       const s = state?.sessions.find((x) => x.key === key);
       if (s) openSession(s);
+      // Not in this render's list yet (a masterdeck:// link that started the app): opened when it is.
+      else pendingFocus.current = { key, at: Date.now() };
     });
+    const offLink = !isWeb()
+      ? deck().onLinkMissed((message) => flash(message, true))
+      : () => {};
     const offNeeds = deck().onShowNeedsYou(() =>
       needsYouRef.current?.scrollIntoView({ behavior: "smooth" }),
     );
@@ -844,11 +851,21 @@ export function App() {
       offLogin();
       offClaude();
       offFocus();
+      offLink();
       offNeeds();
       offItem();
       offSched();
     };
-  }, [state, openSession, arm]);
+  }, [state, openSession, arm, flash]);
+
+  // A session asked for before the list had it: opened once it shows up (given up after 30 s).
+  useEffect(() => {
+    const p = pendingFocus.current;
+    if (!p || !state) return;
+    const s = state.sessions.find((x) => x.key === p.key);
+    if (s || Date.now() - p.at > 30_000) pendingFocus.current = null;
+    if (s) openSession(s);
+  }, [state, openSession]);
 
   const activeTab = tabs.find((t) => t.id === active) ?? null;
   const activeKey = activeTab?.kind === "session" ? activeTab.key : null;
