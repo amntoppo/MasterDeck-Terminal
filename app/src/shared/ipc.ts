@@ -206,6 +206,8 @@ export const CH = {
   peersSync: "peers:sync",
   modSet: "mod:set",
   sessionGroupsAct: "sessionGroups:act",
+  sharedPrAct: "sharedPr:act",
+  sharedPrLog: "sharedPr:log",
   modsInstall: "mods:install",
   modsUninstall: "mods:uninstall",
   modsReload: "mods:reload",
@@ -875,6 +877,10 @@ export interface DeckApi {
   peersSync(sessionKey: string): Promise<CliResult>;
   /** Tools → Mods: switch one mod (plugin name) on or off in this session (Session.key). */
   modSet(sessionKey: string, mod: string, on: boolean): Promise<CliResult>;
+  /** Details → GitHub → Shared PR: make this session a PR's main session or a contributor to it, leave it, or tell it its role again. */
+  sharedPrAct(op: import("./sharedPr").SharedPrOp): Promise<CliResult>;
+  /** The newest lines of a shared PR's work log (what contributor sessions pushed). */
+  sharedPrLog(url: string): Promise<import("./sharedPr").SharedLogAnswer>;
   /** The session list's tabs: add, rename, move or remove one, or put a session in one (shared/sessionGroups GroupOp). */
   sessionGroupsAct(op: import("./sessionGroups").GroupOp): Promise<CliResult & { id?: string }>;
   /** Settings / Setup → Mods: install MasterDeck's mods in Claude Code (marketplace, every mod, prependPlugins). */

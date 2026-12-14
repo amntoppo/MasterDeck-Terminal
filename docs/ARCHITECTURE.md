@@ -942,6 +942,48 @@ Renderer: `PeersDialog.tsx` and `PeerPicker.tsx` (`peersView.ts`), the "Linked s
 `SessionDetails.tsx`, and a "Link to sessions" field in `AssignDialog` and `NewSessionDialog`.
 Unlinking stops further sharing but retracts nothing already in a transcript.
 
+### Shared PRs (several sessions on one PR)
+
+A main session and contributor sessions on one PR (Details → GitHub → **Shared PR**). The model is
+`shared/sharedPr.ts`: `SharedPr` (`url`, `owner`, `repo`, `number`, `main` and `contributors` by
+`Session.key`), `applySharedOp` (`join` with a role, `leave` and `tell` with a PR or, without one,
+every PR the session is on; a session can be on several shared PRs, once per PR, at most 8; a new
+main session turns the old one into a contributor; at most 12 sessions per PR and 50 shared PRs),
+`sharedAll` / `sharedOn` (a session's shared PRs and its role on each), `pruneShared` (sessions no longer
+listed, merged or closed PRs), `sharedPrUrls`, `sharedBrief` (the rules for a role on one PR), `sharedBriefs` (all of a session's
+briefs, with a line to keep each PR's work in its own worktree when there are two or more), `sharedMessage`,
+`sharedPrUrl` (a link or `owner/repo#n` → the canonical URL, owner and repository lower-cased since
+GitHub ignores their case; compare URLs from elsewhere with `samePr`, read `prLive` with `byPr`). `main/sharedPrs.ts` `SharedPrStore`
+keeps `<home>/shared-prs.json` (`{version: 1, prs, outbox}`, atomic write, a corrupt file moved aside
+as `.corrupt-<ts>`) and starts each PR's work log `<home>/shared-prs/<owner>__<repo>__<n>.md` (never
+overwritten; contributor sessions append to it); `readLog` returns its last 32 KB from a whole line.
+
+How the roles take effect:
+- **Ownership:** `Sources.prUrlsFor` passes every session's PR list through `sharedPrUrls`: a shared
+  PR with a running main session is in the main session's list alone (each one it leads added if
+  missing, so `pollPrs` reads it) and in no contributor's, even when the contributor's branch is the
+  PR's. A main session that ended owns nothing: the PR stays with whoever has it, so its news still
+  reaches a session (the GitHub tab says to pick another main session). Everything that reads
+  `sessionPrs` (the PR watch, `ownerOf` and its review/CI offers, board moves, the band) follows.
+  `PrWatch.sync` takes `sharedMain(url)` (a running main session only) and moves a running watch
+  to it, read as its account from then on.
+- **What a session is told:** `Sources.sharedBriefsFor(key)` builds one `sharedBrief` per shared PR
+  with session names, the PR's `headRef` from `prLive` and the log path. `sharedBriefs` of them goes
+  into the SessionStart context as a `## Shared PR` block (`ticketContext`'s 4th argument; written for any live session on a shared PR),
+  and is typed in by `deliverShared` in `main/index.ts`: everything in the store's `outbox` (`{key,
+  url, kind: 'role' | 'left'}`, one per session and PR) for a session goes as one `sharedMessage`
+  through `Sender` once the session `canDeliver`, then nothing more for 30 s (its state comes from the
+  next agents poll, so a second paste could land in the turn the first started); a failed send waits
+  a minute. A role is built when it is sent; one whose session left that PR meanwhile is dropped.
+- The state callback prunes the store against a healthy, non-empty agents list and sets
+  `AppState.sharedPrs` (`SharedPrView`: the PR, `untold` keys, `log`). Not in `toRemoteSnapshot`.
+
+IPC: `sharedPr:act` (`DeckApi.sharedPrAct`, a `SharedPrOp`; a join must name a running session) and
+`sharedPr:log` (`sharedPrLog(url)`), both `remote` in `DECK_ACCESS`. Renderer: `SharedPrRows` (a
+`SharedPrItem` per shared PR the session is on, with its own Change… menu, then `SharedPrAdd`, the
+Share… row), `SharedMembers`, `SharedLog` in `GitHubDetails.tsx` (the dropdowns are `<select>`s, `.gh-share-*` in
+`styles.css`); the web preview has an in-memory stand-in.
+
 ### Tabs in the session list (issue #146)
 
 Named groups of sessions in the Sessions column; internally "session groups", so they never share
@@ -2512,6 +2554,7 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
 | `browsers`, `browserRequests` | `BrowserBridge` via `publishBrowsers()` |
 | `account` | `Account.state()` |
 | `peers` | `PeerStore` (`session-peers.json`) through `of(key)`: symmetric links between sessions by `Session.key`, pruned on each agents poll |
+| `sharedPrs` | the state callback, from `SharedPrStore` (`shared-prs.json`): each shared PR, its main session and contributors by `Session.key`, keys not told yet, the work log's path |
 | `modLive` | the state callback in `main/index.ts`, from `DeckHooks.modBeats()`: sessions MasterDeck's core mod runs in (fresh heartbeat), by `Session.key`, `{version, claude, mods}` (the mods it saw load in that session) |
 | `modOff` | the state callback, from `ModOff` (`mod-off.json`): the mods switched off per session, `Session.key` → plugin names |
 | `sessionGroups` | the state callback, from `SessionGroupStore` (`session-groups.json`, #146): the session list's tabs and `Session.key` → tab id; pruned there (10 minutes missing from a real agents list) |
@@ -2540,6 +2583,7 @@ Under `MASTERDECK_HOME` (default `~/.claude/masterdeck`):
 | `mod-off.json`, `mod-catalog.json` | the mods switched off per session (`{Session.key: [names]}`) and every mod seen (`main/modOff.ts`) |
 | `mods/`, `mods-installed.json` | MasterDeck's copy of its mods, the local-folder marketplace Claude Code reads (`.masterdeck-mods.json` marks the copied hash), and when MasterDeck last installed them (`main/mods.ts`) |
 | `session-groups.json` | the session list's tabs: `{version: 1, groups: [{id, name}], of: {Session.key: id}}` (`main/sessionGroups.ts`); a file that cannot be read is moved aside as `.corrupt-<ts>` |
+| `shared-prs.json`, `shared-prs/` | shared PRs: `{version: 1, prs, outbox}` by `Session.key` (`main/sharedPrs.ts`), and one work log per PR (`<owner>__<repo>__<n>.md`) that contributor sessions append to |
 | `session-peers.json` | linked sessions: `{version: 1, edges, seen}` by `Session.key` (`main/peers.ts`); a file that cannot be read is moved aside as `.corrupt-<ts>` |
 | `btw/` | Side questions (Tools → BTW): `<session key>.json` per session (`{version, entries}`), `history-offset.json` (how far `history.jsonl` was read). `main/btw.ts` |
 | `notes/` | One JSON file per note (`n-<32 hex>.json` a global note, `t-<owner>~<name>~<number>.json` a ticket's): title, text, ticket, created, updated. Written as temp file + rename by `main/notes.ts`. Private: never in `AppState`, a snapshot, a prompt or a GitHub call |

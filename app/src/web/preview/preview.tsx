@@ -9,6 +9,7 @@ import { matches, noteMeta, sortNotes, ticketNoteId, type Note, type NoteChange,
 import { applyBtwEvent, type BtwEntry, type BtwEvent } from '@shared/btw'
 import { parseDiff } from '@shared/diff'
 import { applyGroupOp, emptyGroups } from '@shared/sessionGroups'
+import { applySharedOp, sharedLogHeader, sharedLogName, type SharedPrOp } from '@shared/sharedPr'
 import { App } from '@renderer/App'
 import { Card } from '../Gate'
 import { layoutFlow, newLoop, type Flow } from '@shared/flow'
@@ -378,6 +379,22 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
       return ok
     },
     // The session list's tabs: the Mac's own rules, applied to the fixture.
+    // Details → GitHub → Shared PR: the same rules as the Mac, in memory; a message is "told" at once.
+    sharedPrAct: (op: SharedPrOp) => {
+      const views = state.sharedPrs ?? []
+      const file = { version: 1 as const, prs: views.map(({ untold: _u, log: _l, ...p }) => p), outbox: views.flatMap((p) => p.untold.map((key) => ({ key, url: p.url, kind: 'role' as const }))) }
+      const r = applySharedOp(file, op, new Set(state.sessions.filter((x) => x.state !== 'done').map((x) => x.key)), Date.now())
+      if (!r.ok) return r
+      state.sharedPrs = r.file.prs.map((p) => ({ ...p, untold: [], log: `/Users/dev/.claude/masterdeck/shared-prs/${sharedLogName(p)}` }))
+      for (const cb of stateCbs) cb({ ...state })
+      return { ok: true, message: r.message }
+    },
+    sharedPrLog: (url: string) => {
+      const p = (state.sharedPrs ?? []).find((x) => x.url === url)
+      if (!p) return { ok: false, message: 'Not a shared PR.' }
+      const text = `${sharedLogHeader(p)}- 2026-12-14 10:12 billing-export: 3f2a1c9 adds the CSV export tests\n- 2026-12-14 11:40 billing-export: 8b77d02 fixes the rounding the tests found\n`
+      return { ok: true, text, path: p.log, cut: false }
+    },
     sessionGroupsAct: (op: unknown) => {
       const r = applyGroupOp(state.sessionGroups ?? emptyGroups(), op)
       if (!r.ok) return r

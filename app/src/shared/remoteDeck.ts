@@ -206,6 +206,8 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   peersSet: invoke(CH.peersSet),
   peersSync: invoke(CH.peersSync),
   modSet: invoke(CH.modSet),
+  sharedPrAct: invoke(CH.sharedPrAct),
+  sharedPrLog: invoke(CH.sharedPrLog),
   sessionGroupsAct: invoke(CH.sessionGroupsAct),
   modsInstall: invoke(CH.modsInstall),
   modsUninstall: invoke(CH.modsUninstall),

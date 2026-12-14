@@ -284,6 +284,12 @@ describe("peers context", () => {
     const noTicket = ticketContext(null, [], [fact({})]) as { hookSpecificOutput: { additionalContext: string } };
     expect(noTicket.hookSpecificOutput.additionalContext.startsWith("## Linked sessions")).toBe(true);
   });
+  it("ticketContext adds a shared PR's rules, alone or after the rest", () => {
+    const alone = ticketContext(null, [], [], "Shared PR: build on acme/web#12.") as { hookSpecificOutput: { additionalContext: string } };
+    expect(alone.hookSpecificOutput.additionalContext).toBe("## Shared PR\nShared PR: build on acme/web#12.");
+    const all = ticketContext({ label: "acme/web#3", title: null, url: null }, [], [fact({})], "rules") as { hookSpecificOutput: { additionalContext: string } };
+    expect(all.hookSpecificOutput.additionalContext.endsWith("## Shared PR\nrules")).toBe(true);
+  });
   it("peerDelta names the session and the age", () => {
     const d = peerDelta(fact({ summary: { at: 1_000, text: "## Done\n- a" } }), 61_000) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
     expect(d.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
