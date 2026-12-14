@@ -57,6 +57,7 @@ import {
   type SetupTool,
 } from "@shared/ipc";
 import { diffEvents, newlyNeedsInput } from "@shared/notify";
+import { DEEP_LINK_SCHEME, deepLinkArg, findLinkedSession, parseDeepLink } from "@shared/deepLink";
 import { inboxNotice, type InboxItem } from "@shared/inbox";
 import { isSafeBgId } from "@shared/paneCommand";
 import { isClaudeCommand, tasklistImage } from "@shared/procs";
@@ -272,6 +273,21 @@ const keychain: SafeStore = SMOKE ? NO_KEYCHAIN : safeStorage;
 // Dev aid: a separate profile so a test run never shares storage with the installed app.
 if (process.env.MASTERDECK_USER_DATA)
   app.setPath("userData", process.env.MASTERDECK_USER_DATA);
+
+// masterdeck:// links (shared/deepLink.ts). macOS hands them to the running app (`open-url`, also
+// before it is ready). Windows and Linux start a second process with the link as an argument,
+// which hands it to the first one (`second-instance`) and quits; the lock is per user-data folder,
+// so an isolated test app is its own instance.
+if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
+app.on("open-url", (e, url) => {
+  e.preventDefault();
+  openDeepLink(url);
+});
+app.on("second-instance", (_e, argv) => {
+  const link = deepLinkArg(argv);
+  if (link) openDeepLink(link);
+  else showWindow();
+});
 
 let win: BrowserWindow | null = null;
 // The browser bridge (app.masterdeck.dev); every renderer event also goes to it.
@@ -1181,6 +1197,7 @@ const sources = new Sources(
       console.error(`queue after a loop: ${String(e)}`);
     }
     emit(CH.state, state);
+    resolveDeepLink();
     // The session list is in: commands that waited while MasterDeck was closed can run now.
     if (!sessionsLoaded && sources.isHealthy("agents")) {
       sessionsLoaded = true;
@@ -1298,6 +1315,57 @@ function showWindow(): boolean {
   win.show();
   win.focus();
   return true;
+}
+
+/** A masterdeck:// link waiting for the window and the session list (a link can start the app). */
+let pendingLink: { id: string; at: number } | null = null;
+const LINK_WAIT_MS = 60_000;
+
+/** A masterdeck:// link was opened: bring the app forward and, once the sessions are listed, open its session. */
+function openDeepLink(raw: string): void {
+  const link = parseDeepLink(raw);
+  if (app.isReady()) {
+    if (!win) createWindow();
+    showWindow();
+    // From a browser the app is in the background: a window brought forward alone stays behind it.
+    if (process.platform === "darwin") app.focus({ steal: true });
+  }
+  if (!link) {
+    console.error(`deep link refused: ${String(raw).slice(0, 200)}`);
+    pendingLink = null;
+    linkMissed("That MasterDeck link is not one MasterDeck can open.");
+    return;
+  }
+  pendingLink = { id: link.id, at: Date.now() };
+  resolveDeepLink();
+  setTimeout(resolveDeepLink, LINK_WAIT_MS + 1_000);
+}
+
+/** Tell the window why a link opened nothing (a toast; never the web app). */
+function linkMissed(message: string): void {
+  if (!win || win.webContents.isLoading()) return;
+  win.webContents.send(CH.linkMissed, message);
+}
+
+/**
+ * Open the waiting link's session once the window has loaded and `claude agents` has answered
+ * (called from the state callback too). A link to no listed session says so rather than guessing.
+ * Sent to the window only: a link opened on the Mac does not move a browser's view.
+ */
+function resolveDeepLink(): void {
+  const p = pendingLink;
+  if (!p || !win || win.webContents.isLoading()) return;
+  const loaded = latest !== null && sources.isHealthy("agents");
+  if (!loaded && Date.now() - p.at < LINK_WAIT_MS) return;
+  pendingLink = null;
+  const s = loaded ? findLinkedSession(latest?.sessions ?? [], p.id) : null;
+  if (s) win.webContents.send(CH.focusSession, s.key);
+  else
+    linkMissed(
+      loaded
+        ? `No session matches this link (${p.id.slice(0, 40)}): it may have ended, or run on another computer.`
+        : "The session list did not load: open the link again in a moment.",
+    );
 }
 
 /** Bring the window forward, showing a Needs-you item (or a session, or the list). */
@@ -4960,7 +5028,16 @@ app.whenReady().then(async () => {
   // The microphone and screen capture: never for the window, only for the meetings capture
   // partition and only while the user agrees. Sets handlers only; asks macOS nothing.
   guardSessions(app, session, () => meetingsAgreed(sources.getSettings()));
+  // Packaged builds own masterdeck:// (electron-builder's `protocols` declares it in the bundle and
+  // the installer too); a dev or isolated run never takes it from the installed app.
+  if (app.isPackaged && process.env.MASTERDECK_ISOLATED !== "1" && !SMOKE)
+    app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
   createWindow();
+  // Started by a link (Windows/Linux pass it as an argument; so can a test run on any platform).
+  {
+    const link = deepLinkArg(process.argv.slice(1));
+    if (link) openDeepLink(link);
+  }
   // Meetings' Delete audio after timer: timers only now; the first look is minutes later.
   meetings.background();
   // The OS switching light/dark while the setting is System.

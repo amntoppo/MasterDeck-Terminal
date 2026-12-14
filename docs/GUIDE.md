@@ -1807,6 +1807,21 @@ Mac only; solid if your system reduces motion). Hover or focus it for the list: 
 email or browser name), the device ("Chrome on macOS", or "Unknown device" for older browser tabs)
 and how long ago it connected. Click it to open Settings → Remote.
 
+## Open a session from a link (`masterdeck://`)
+
+Every session has a link: Details → Session → **Copy link** copies `masterdeck://session/<id>`.
+Paste it anywhere you can click it (a GitHub comment, a doc, Slack, a browser's address bar):
+clicking it brings MasterDeck forward and opens that session's tab, starting MasterDeck first when
+it is closed. The browser asks once whether to open MasterDeck; tick "Always allow" to skip that.
+
+The `<id>` in a copied link is the session's background id, which stays the same when the session is
+resumed. A link you write by hand may also carry a session id, the first 8 or more characters of
+one, or the session's name (`masterdeck://session/fix-login`); a name or prefix that fits two
+sessions opens neither. A link to a session MasterDeck does not list (ended, or on another computer)
+brings the window forward and says so. Links work in the installed app only (the DMG or the Windows
+installer registers `masterdeck://`), not in `npm run dev` or an isolated test app; those take a link
+as a command-line argument instead (`npx electron . masterdeck://session/<id>`).
+
 ## Links survive a resume
 
 MasterDeck links tickets to sessions **by session id**, and resuming a parked background session

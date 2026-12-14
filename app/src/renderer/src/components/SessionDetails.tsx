@@ -5,6 +5,7 @@ import { fullRepo } from "@shared/ticket";
 import { sessionTicket } from "@shared/derive";
 import { formatAgo, formatDiff, formatPct } from "@shared/format";
 import { contextLevel } from "@shared/stats";
+import { sessionLink } from "@shared/deepLink";
 import { formatTokens, tokenSum, tokenTitle } from "@shared/tokens";
 import { attentionFor, sessionStatus } from "@shared/review";
 import type { AppState, Session } from "@shared/types";
@@ -492,6 +493,13 @@ export function SessionDetails({
               Copy attach command
             </button>
           )}
+          <button
+            className="btn"
+            title="A masterdeck:// link: clicked in a browser, a chat or a doc, it opens MasterDeck on this session"
+            onClick={() => copy(sessionLink(s), "link")}
+          >
+            Copy link
+          </button>
           {peers.length === 0 && can("peersSet") && (
             <button className="btn" onClick={() => setPeersOpen(true)}>
               Link sessions…

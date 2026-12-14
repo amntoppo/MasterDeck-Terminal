@@ -117,6 +117,8 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   onActivityChanged: { kind: "event", ch: CH.activityChanged },
   // A notification click on the Mac shows the window's view only.
   onShowSchedules: local,
+  // A link opened on the Mac moves the Mac's window only.
+  onLinkMissed: local,
   // A session's files and diffs, read only, inside its own folder (sessionFileCall), cut to fit the bridge (webFit).
   filesList: invoke(CH.filesList),
   filesRead: invoke(CH.filesRead),

@@ -456,6 +456,16 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **`masterdeck://` session links** are built on branch `worktree-session-deep-links` (from
+  `origin/main`; not merged, **not installed**: the rebuild of the real app waits for the user's
+  word). Details → **Copy link**; a click on `masterdeck://session/<key|session id|prefix|name>`
+  in a browser opens MasterDeck on that session (ARCHITECTURE "Startup", GUIDE "Open a session
+  from a link"). Checked: typecheck, vitest (258 files passed, 2 skipped; 3428 tests passed, 5
+  skipped), and the isolated app with a stand-in `claude` listing two sessions: started with a
+  link by name, it opened that session's tab; with a link to no session, the toast said so.
+  Not checked: a click in a real browser (needs the packaged app's `CFBundleURLTypes`), a link
+  reaching an already running app (`open-url` / `second-instance`), Windows.
+
 - **The Dashboard (#183)** is built on branch `worktree-MasterDeck-Terminal-183-dashboard` (PR
   pending, not merged, **not installed**: the rebuild of the real app waits for the user's word).
   A view first on the rail: Needs attention (Needs-you items and what MasterDeck sees itself, in
