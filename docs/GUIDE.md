@@ -308,6 +308,37 @@ you for instructions first, unless your request gave some), and MasterDeck links
 ticket, moves the card to In Dev and assigns the ticket to you (say "don't assign me" to leave
 that out). A start that fails stays in Needs you; nothing is tried again until you say so.
 
+## Shared PRs: several sessions on one PR
+
+Let several sessions build on one pull request, so fixes from different sessions land in one PR
+while only one session deals with its review comments. A session can be on several shared PRs,
+in the same or different repositories, with its own role on each (for example main session of the
+web PR and contributor to the API one). In a session's **Details → GitHub**, each shared PR it is on
+has its own row, and a last **Shared PR** row has the **Share…** dropdown to add one:
+
+- **Share… → Make this the main session for**: one of the session's open PRs, or **Another PR…**
+  (paste a link or `owner/repo#12`). The main session alone handles the PR's review comments; the
+  PR watch, review offers and board moves for that PR go to it only, also when another session's
+  branch is the PR's.
+- **Share… → Build on (contributor)**: a PR other sessions already share (its main session is
+  named), or **Another PR…**. A contributor works on the PR's branch in a worktree, rebases and
+  pushes to it (`git push origin HEAD:<branch>`; on a rejected push it fetches, rebases and tries
+  again), never force-pushes or opens a new PR, leaves review comments alone, and adds a line per
+  push to the PR's work log.
+- **Tell the session** (on by default): MasterDeck types the session's role in as a
+  `[MasterDeck shared PR]` message once its turn is over. The rules are also given at every start,
+  resume, compaction and `/clear`, so a session never forgets its part.
+- Each shared PR's row has **Change…**: **Tell it its role again**, **Copy what it is told** (to
+  paste elsewhere), **Make this the main session** (the old main session becomes a contributor;
+  everyone is told who leads now), **Make this a contributor**, and **Leave this shared PR** (told
+  that its rules for that PR no longer apply; its other shared PRs stay).
+
+Opened, the row lists the sessions on the PR with their role (and **not told yet** while a message
+waits), the work log's newest lines (`~/.claude/masterdeck/shared-prs/<owner>__<repo>__<n>.md`)
+and **What it is told**. A session on two or more is told to keep each PR's work in its own
+worktree on its own branch. A session can be on up to 8 shared PRs. A shared PR ends by itself when it is merged or closed, and a session that is no longer listed
+leaves it. The web app has the same row.
+
 ## Linked sessions
 
 Link sessions that should know about each other: a backend session and the client one, two repositories
