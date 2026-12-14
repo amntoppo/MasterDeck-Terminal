@@ -53,9 +53,9 @@ never throws: missing binary = code -1, timeout = -2), `MasterCli`, `PtyManager`
 `CFBundleURLTypes`, the Windows installer's registry key); a packaged, non-isolated run also calls
 `app.setAsDefaultProtocolClient`. macOS delivers a link as `open-url` (registered at module scope,
 so a link that starts the app arrives before `ready`); Windows/Linux take a single-instance lock
-(per user-data folder; not on macOS, so `npm run dev` beside the installed app still starts) and
+(packaged builds only, per user-data folder; not on macOS, so `npm run dev` beside the installed app still starts) and
 get the link through `second-instance` argv, or `process.argv` on a cold start (also how a test run
-passes one). `openDeepLink` brings the window forward and keeps the link in `pendingLink`;
+passes one). `openDeepLink` brings an existing window forward (never makes one: during startup the window is `whenReady`'s) and keeps the link, or a refused link's message, in `pendingLink`;
 `resolveDeepLink` (after each state emit) waits for the window's load and the first healthy
 `claude agents` (60 s at most), then sends `CH.focusSession` with the matched key to **the window
 only** (not the bridge), or `CH.linkMissed` with a message the renderer shows as a toast. The

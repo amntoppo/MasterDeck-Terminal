@@ -279,8 +279,16 @@ if (process.env.MASTERDECK_USER_DATA)
 // masterdeck:// links (shared/deepLink.ts). macOS hands them to the running app (`open-url`, also
 // before it is ready). Windows and Linux start a second process with the link as an argument,
 // which hands it to the first one (`second-instance`) and quits; the lock is per user-data folder,
-// so an isolated test app is its own instance.
-if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
+// so an isolated test app is its own instance. Packaged builds only: `npm run dev` shares the
+// installed app's user data and must still start beside it.
+if (
+  process.platform !== "darwin" &&
+  app.isPackaged &&
+  !app.requestSingleInstanceLock()
+) {
+  console.log("MasterDeck is already running: handed it the arguments and quit");
+  app.exit(0);
+}
 app.on("open-url", (e, url) => {
   e.preventDefault();
   openDeepLink(url);
@@ -1384,34 +1392,32 @@ function showWindow(): boolean {
   return true;
 }
 
-/** A masterdeck:// link waiting for the window and the session list (a link can start the app). */
-let pendingLink: { id: string; at: number } | null = null;
+/**
+ * A masterdeck:// link waiting for the window and the session list (a link can start the app), or
+ * a refused link's message waiting for the window.
+ */
+let pendingLink: { id: string; at: number } | { error: string } | null = null;
 const LINK_WAIT_MS = 60_000;
 
 /** A masterdeck:// link was opened: bring the app forward and, once the sessions are listed, open its session. */
 function openDeepLink(raw: string): void {
   const link = parseDeepLink(raw);
-  if (app.isReady()) {
-    if (!win) createWindow();
-    showWindow();
+  // Never a window of its own: until whenReady has made it (it awaits the login shell first) the
+  // link waits in pendingLink, and the window is the one whenReady makes.
+  if (showWindow() && process.platform === "darwin")
     // From a browser the app is in the background: a window brought forward alone stays behind it.
-    if (process.platform === "darwin") app.focus({ steal: true });
-  }
-  if (!link) {
-    console.error(`deep link refused: ${String(raw).slice(0, 200)}`);
-    pendingLink = null;
-    linkMissed("That MasterDeck link is not one MasterDeck can open.");
-    return;
-  }
-  pendingLink = { id: link.id, at: Date.now() };
+    app.focus({ steal: true });
+  if (!link) console.error(`deep link refused: ${String(raw).slice(0, 200)}`);
+  pendingLink = link
+    ? { id: link.id, at: Date.now() }
+    : { error: "That MasterDeck link is not one MasterDeck can open." };
   resolveDeepLink();
   setTimeout(resolveDeepLink, LINK_WAIT_MS + 1_000);
 }
 
 /** Tell the window why a link opened nothing (a toast; never the web app). */
 function linkMissed(message: string): void {
-  if (!win || win.webContents.isLoading()) return;
-  win.webContents.send(CH.linkMissed, message);
+  win?.webContents.send(CH.linkMissed, message);
 }
 
 /**
@@ -1422,6 +1428,11 @@ function linkMissed(message: string): void {
 function resolveDeepLink(): void {
   const p = pendingLink;
   if (!p || !win || win.webContents.isLoading()) return;
+  if ("error" in p) {
+    pendingLink = null;
+    linkMissed(p.error);
+    return;
+  }
   const loaded = latest !== null && sources.isHealthy("agents");
   if (!loaded && Date.now() - p.at < LINK_WAIT_MS) return;
   pendingLink = null;
