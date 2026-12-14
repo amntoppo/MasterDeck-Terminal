@@ -952,24 +952,29 @@ main session turns the old one into a contributor; at most 12 sessions per PR an
 `sharedAll` / `sharedOn` (a session's shared PRs and its role on each), `pruneShared` (sessions no longer
 listed, merged or closed PRs), `sharedPrUrls`, `sharedBrief` (the rules for a role on one PR), `sharedBriefs` (all of a session's
 briefs, with a line to keep each PR's work in its own worktree when there are two or more), `sharedMessage`,
-`sharedPrUrl` (a link or `owner/repo#n` → the canonical URL). `main/sharedPrs.ts` `SharedPrStore`
+`sharedPrUrl` (a link or `owner/repo#n` → the canonical URL, owner and repository lower-cased since
+GitHub ignores their case; compare URLs from elsewhere with `samePr`, read `prLive` with `byPr`). `main/sharedPrs.ts` `SharedPrStore`
 keeps `<home>/shared-prs.json` (`{version: 1, prs, outbox}`, atomic write, a corrupt file moved aside
 as `.corrupt-<ts>`) and starts each PR's work log `<home>/shared-prs/<owner>__<repo>__<n>.md` (never
 overwritten; contributor sessions append to it); `readLog` returns its last 32 KB from a whole line.
 
 How the roles take effect:
 - **Ownership:** `Sources.prUrlsFor` passes every session's PR list through `sharedPrUrls`: a shared
-  PR with a main session is in the main session's list alone (each one it leads added if missing,
-  so `pollPrs` reads it) and in no contributor's, even when the contributor's branch is the PR's. Everything that reads
+  PR with a running main session is in the main session's list alone (each one it leads added if
+  missing, so `pollPrs` reads it) and in no contributor's, even when the contributor's branch is the
+  PR's. A main session that ended owns nothing: the PR stays with whoever has it, so its news still
+  reaches a session (the GitHub tab says to pick another main session). Everything that reads
   `sessionPrs` (the PR watch, `ownerOf` and its review/CI offers, board moves, the band) follows.
-  `PrWatch.sync` takes `sharedMain(url)` and moves a running watch to the main session.
+  `PrWatch.sync` takes `sharedMain(url)` (a running main session only) and moves a running watch
+  to it, read as its account from then on.
 - **What a session is told:** `Sources.sharedBriefsFor(key)` builds one `sharedBrief` per shared PR
   with session names, the PR's `headRef` from `prLive` and the log path. `sharedBriefs` of them goes
   into the SessionStart context as a `## Shared PR` block (`ticketContext`'s 4th argument; written for any live session on a shared PR),
-  and is typed in by `deliverShared` in `main/index.ts`: the store's `outbox` (`{key, url, kind:
-  'role' | 'left'}`, one per session and PR) is sent through `Sender` once the session `canDeliver`,
-  one message at a time per session, a failed send retried after a minute. A `role` message is built
-  when it is sent; one whose session left that PR meanwhile is dropped.
+  and is typed in by `deliverShared` in `main/index.ts`: everything in the store's `outbox` (`{key,
+  url, kind: 'role' | 'left'}`, one per session and PR) for a session goes as one `sharedMessage`
+  through `Sender` once the session `canDeliver`, then nothing more for 30 s (its state comes from the
+  next agents poll, so a second paste could land in the turn the first started); a failed send waits
+  a minute. A role is built when it is sent; one whose session left that PR meanwhile is dropped.
 - The state callback prunes the store against a healthy, non-empty agents list and sets
   `AppState.sharedPrs` (`SharedPrView`: the PR, `untold` keys, `log`). Not in `toRemoteSnapshot`.
 

@@ -464,7 +464,7 @@ buttons; it does not go through macOS window drag regions.
   tells it again, copies what it is told, swaps the main session, or leaves. A session can be on up
   to 8 shared PRs in any repositories, with a role on each (one row per PR). The rules are typed in
   when the session is idle and given at every SessionStart (ARCHITECTURE "Shared PRs"). Checked:
-  typecheck, vitest (259 files passed, 2 skipped; 3453 tests passed, 4 skipped), the web preview at
+  typecheck, vitest (259 files passed, 2 skipped; 3456 tests passed, 4 skipped), the web preview at
   1400 px (the row for a main session, joining through **Another PR…** with a bad and a good link,
   the brief; one session on two shared PRs in two repositories, leaving one from its row and joining
   it again from Share…), and the packaged app's smoke test. Not checked: real sessions on a real PR, the row in
