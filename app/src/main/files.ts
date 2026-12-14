@@ -70,6 +70,19 @@ export class TranscriptIndex {
     return null
   }
 
+  /** Session ids whose transcript name starts with `prefix` (8+ characters), rescanning at most every 30 s. */
+  withPrefix(prefix: string, now = Date.now()): string[] {
+    if (prefix.length < 8) return []
+    const hits = () => [...this.all.keys()].filter((id) => id.startsWith(prefix))
+    let out = hits()
+    if (!out.length && now - this.lastScan > 30_000) {
+      this.scan()
+      this.lastScan = now
+      out = hits()
+    }
+    return out
+  }
+
   private scan(): void {
     this.all.clear()
     let dirs: string[] = []

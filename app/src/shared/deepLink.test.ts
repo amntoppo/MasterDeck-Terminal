@@ -4,6 +4,8 @@ import {
   findLinkedSession,
   parseDeepLink,
   sessionLink,
+  endedCandidates,
+  resumeName,
 } from "./deepLink";
 
 describe("parseDeepLink", () => {
@@ -82,5 +84,34 @@ describe("deepLinkArg", () => {
       deepLinkArg(["C:\\MasterDeck.exe", "--flag", "masterdeck://session/x"]),
     ).toBe("masterdeck://session/x");
     expect(deepLinkArg(["MasterDeck.exe"])).toBeNull();
+  });
+});
+
+describe("endedCandidates", () => {
+  const history = { abcd1234: ["abcd1234-old", "ffff0000-new"] };
+  it("takes a recorded background id's every session id", () => {
+    expect(endedCandidates("abcd1234", history, ["abcd1234-old"])).toEqual([
+      "abcd1234-old",
+      "ffff0000-new",
+    ]);
+  });
+  it("takes a session id's whole group", () => {
+    expect(endedCandidates("ffff0000-new", history, [])).toEqual([
+      "abcd1234-old",
+      "ffff0000-new",
+    ]);
+  });
+  it("takes an exact id or one unique prefix, never an ambiguous one", () => {
+    expect(endedCandidates("9999aaaa-x", {}, ["9999aaaa-x"])).toEqual(["9999aaaa-x"]);
+    expect(endedCandidates("9999aaaa", {}, ["9999aaaa-x"])).toEqual(["9999aaaa-x"]);
+    expect(endedCandidates("9999aaaa", {}, ["9999aaaa-x", "9999aaaa-y"])).toBeNull();
+    expect(endedCandidates("fix-login", {}, [])).toBeNull();
+  });
+});
+
+describe("resumeName", () => {
+  it("keeps what claude -n takes", () => {
+    expect(resumeName({ title: "Fix: login (v2)" })).toBe("Fix login v2");
+    expect(resumeName({ title: null })).toBe("resumed");
   });
 });

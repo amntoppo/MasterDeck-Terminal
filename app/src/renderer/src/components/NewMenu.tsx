@@ -217,16 +217,19 @@ const MODES: [string, string][] = [
 export function NewSessionDialog({
   state,
   taken,
+  initialCwd,
   onStart,
   onClose,
 }: {
   state: AppState;
   taken: string[];
+  /** Open on this folder (a masterdeck:// link's ended session), not the remembered one. */
+  initialCwd?: string | null;
   onStart: (r: NewSessionReq) => void;
   onClose: () => void;
 }) {
   const [repos, setRepos] = useState<Repo[]>([]);
-  const [cwd, setCwd] = useState("");
+  const [cwd, setCwd] = useState(initialCwd ?? "");
   const [name, setName] = useState("");
   const [named, setNamed] = useState(false);
   const [peers, setPeers] = useState<string[]>([]);
@@ -272,7 +275,7 @@ export function NewSessionDialog({
   // the folder's once the user picks another folder, so a session never runs as the wrong account.
   const pickedHere = useRef(false);
   // Fields the user changed in this dialog: an account switch leaves them as they are.
-  const touched = useRef(new Set<keyof NewSessionChoice>());
+  const touched = useRef(new Set<keyof NewSessionChoice>(initialCwd ? ["cwd"] : []));
   const touch = (f: keyof NewSessionChoice) => {
     touched.current.add(f);
     setNotes(({ [f]: _gone, ...rest }) => rest);

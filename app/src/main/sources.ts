@@ -1,4 +1,5 @@
 import type { WatchInfo } from "@shared/watches";
+import { endedCandidates, type EndedSession } from "@shared/deepLink";
 import { hideSuperseded } from "@shared/superseded";
 import { clonedLine, cloneOwnsBranch } from "@shared/clone";
 import type { CloneStore } from "./clones";
@@ -499,6 +500,21 @@ export class Sources {
     const info = { path, mtime: mt, title: custom ?? ai, cwd };
     this.transcriptInfos.set(sessionId, info);
     return info;
+  }
+
+  /**
+   * A masterdeck:// link's session that is not listed: its newest conversation on disk, to offer
+   * Resume (shared/deepLink.ts `endedCandidates`), or null.
+   */
+  endedSession(id: string): EndedSession | null {
+    const ids = endedCandidates(id, this.history, this.transcripts.withPrefix(id));
+    let best: EndedSession | null = null;
+    for (const sid of ids ?? []) {
+      const t = this.transcriptInfo(sid);
+      if (t?.cwd && (!best || t.mtime > best.lastActivity))
+        best = { sessionId: sid, title: t.title, cwd: t.cwd, lastActivity: t.mtime };
+    }
+    return best;
   }
 
   private refreshPast(): void {

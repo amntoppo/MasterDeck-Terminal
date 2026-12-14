@@ -1848,8 +1848,12 @@ it is closed. The browser asks once whether to open MasterDeck; tick "Always all
 The `<id>` in a copied link is the session's background id, which stays the same when the session is
 resumed. A link you write by hand may also carry a session id, the first 8 or more characters of
 one, or the session's name (`masterdeck://session/fix-login`); a name or prefix that fits two
-sessions opens neither. A link to a session MasterDeck does not list (ended, or on another computer)
-brings the window forward and says so. Links work in the installed app only (the DMG or the Windows
+sessions opens neither.
+
+A link to a session MasterDeck does not list asks what to do. When the session has ended and its
+conversation is still on this computer, **Resume** carries it on where it stopped (as History's
+Resume does), and **New session…** opens the New Claude session dialog in its folder. When no
+conversation matches (it was removed, or ran on another computer), only **New session…** is offered. Links work in the installed app only (the DMG or the Windows
 installer registers `masterdeck://`), not in `npm run dev` or an isolated test app; those take a link
 as a command-line argument instead (`npx electron . masterdeck://session/<id>`).
 

@@ -78,3 +78,43 @@ export function deepLinkArg(argv: readonly string[]): string | null {
     null
   );
 }
+
+/** A link's session that is not listed but whose conversation is on disk: the window offers Resume. */
+export interface EndedSession {
+  /** The newest session id of it with a transcript (`claude --bg --resume <sessionId>`). */
+  sessionId: string;
+  /** Its title (custom, else Claude's), if the transcript has one. */
+  title: string | null;
+  cwd: string;
+  lastActivity: number;
+}
+
+/** What the window shows for a link to no listed session: Resume when `ended`, and New session. */
+export interface LinkOffer {
+  id: string;
+  ended: EndedSession | null;
+}
+
+/**
+ * The session ids a link may mean among sessions no longer listed, or null. A background id is
+ * the first 8 characters of its first session id and every resume adds an id (`history`, by
+ * background id); a link may carry any of those. A prefix that fits more than one conversation
+ * (and is no background id MasterDeck recorded) means nothing.
+ */
+export function endedCandidates(
+  id: string,
+  history: Readonly<Record<string, readonly string[]>>,
+  prefixed: readonly string[],
+): string[] | null {
+  const uniq = (ids: readonly string[]) => [...new Set(ids)];
+  if (Object.hasOwn(history, id))
+    return uniq([...history[id], ...prefixed.filter((p) => p.startsWith(id))]);
+  for (const ids of Object.values(history)) if (ids.includes(id)) return uniq(ids);
+  if (prefixed.includes(id)) return [id];
+  return prefixed.length === 1 ? [...prefixed] : null;
+}
+
+/** The name a resumed session gets: its title, cut to what `claude -n` takes. */
+export function resumeName(e: Pick<EndedSession, "title">): string {
+  return (e.title ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").trim().slice(0, 60) || "resumed";
+}

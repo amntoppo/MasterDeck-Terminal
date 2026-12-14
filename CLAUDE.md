@@ -463,6 +463,11 @@ buttons; it does not go through macOS window drag regions.
   from a link"). Checked: typecheck, vitest (258 files passed, 2 skipped; 3428 tests passed, 5
   skipped), and the isolated app with a stand-in `claude` listing two sessions: started with a
   link by name, it opened that session's tab; with a link to no session, the toast said so.
+  A link to a session not listed asks (branch `session-link-resume`): **Resume** when its
+  conversation is on disk (`Sources.endedSession`), **New session…** in its folder
+  (`LinkOfferDialog`). Checked: typecheck, vitest (3466 passed, 5 skipped), the isolated app (the
+  offer for a real ended conversation, New session… opening on its folder, the offer without
+  Resume for an unknown id; Resume itself not pressed: it would start a real session).
   Not checked: a click in a real browser (needs the packaged app's `CFBundleURLTypes`), a link
   reaching an already running app (`open-url` / `second-instance`), Windows.
 - **Shared PRs** are built on branch `worktree-shared-pr-sessions` (2026-12-14; not merged, not
