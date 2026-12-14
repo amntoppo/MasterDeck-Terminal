@@ -231,6 +231,8 @@ export interface AppState {
   modOff?: Record<string, string[]>;
   /** The session list's tabs and which session is in which (`session-groups.json`, #146); set in the state callback. */
   sessionGroups?: import("./sessionGroups").SessionGroups;
+  /** Shared PRs: a main session and contributor sessions on one PR (`shared-prs.json`); set in the state callback. */
+  sharedPrs?: import("./sharedPr").SharedPrView[];
   /** Every mod the MasterDeck mod has reported in any session (`mod-catalog.json`). */
   modCatalog?: import("./modBand").ModEntry[];
   /**

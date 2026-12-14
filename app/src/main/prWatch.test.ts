@@ -45,6 +45,21 @@ function make(gh: GhRunner, file = join(mkdtempSync(join(tmpdir(), 'pw-')), 'pr-
 const one = (createdAt: number, n = 1) => ({ sessions: [sess()], sessionPrs: { [SID]: [url(n)] }, prLive: { [url(n)]: live(createdAt) } })
 
 describe('PrWatch', () => {
+  it('a shared PR: a watch a contributor started moves to the main session, and stays there', () => {
+    const SID2 = '66666666-6666-4666-8666-666666666666'
+    const { gh } = fakeGh(() => lightPr)
+    const { w } = make(gh)
+    const contributor = sess()
+    const main: Session = { ...sess(), key: 'k2', bgId: 'k2', sessionId: SID2 }
+    w.sync({ sessions: [contributor, main], sessionPrs: { [SID]: [url(1)] }, prLive: { [url(1)]: live(NOW - 60_000) } }, () => true, NOW)
+    expect(w.info([contributor, main]).map((i) => i.sessionId)).toEqual([SID])
+    w.sync({ sessions: [contributor, main], sessionPrs: { [SID2]: [url(1)] }, prLive: { [url(1)]: live(NOW - 60_000) } }, () => true, NOW, undefined, (u) => (u === url(1) ? 'k2' : null))
+    expect(w.info([contributor, main]).map((i) => i.sessionId)).toEqual([SID2])
+    // A main session that is not running does not take it.
+    const { w: w2 } = make(gh)
+    w2.sync({ sessions: [contributor, { ...main, state: 'done' }], sessionPrs: { [SID]: [url(1)] }, prLive: { [url(1)]: live(NOW - 60_000) } }, () => true, NOW, undefined, () => 'k2')
+    expect(w2.info([contributor]).map((i) => i.sessionId)).toEqual([SID])
+  })
   it('a session that gains an account after its watch began: the watch moves to that account', async () => {
     const SID2 = '66666666-6666-4666-8666-666666666666'
     const mine = (who: string) => fakeGh((_i, heavy) => (heavy ? { ...withThreads(), author: { login: who } } : { ...lightPr, author: { login: who } }), () => who)

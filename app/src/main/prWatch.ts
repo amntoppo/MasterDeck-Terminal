@@ -309,9 +309,26 @@ export class PrWatch {
   }
 
   /** `owner`: the session that owns a PR now (a manual watch's news goes there while one does). */
-  sync(state: Pick<AppState, 'sessions' | 'sessionPrs' | 'prLive'>, on: (s: Session) => boolean, now = Date.now(), owner?: (url: string) => Session | null): void {
+  sync(
+    state: Pick<AppState, 'sessions' | 'sessionPrs' | 'prLive'>,
+    on: (s: Session) => boolean,
+    now = Date.now(),
+    owner?: (url: string) => Session | null,
+    sharedMain?: (url: string) => string | null,
+  ): void {
     if (!this.loaded) return
     let changed = false
+    // A shared PR's news goes to its main session alone: a watch a contributor started moves to it.
+    for (const w of this.list) {
+      const main = w.ended ? null : sharedMain?.(w.url)
+      if (!main || w.sessionKey === main) continue
+      const s = state.sessions.find((x) => x.key === main)
+      if (!s || s.state === 'done') continue
+      w.sessionKey = main
+      delete w.own
+      if (w.manual) this.deps.review?.stopped(w)
+      changed = true
+    }
     for (const w of this.list) {
       if (!w.manual || w.ended || w.sessionKey) continue
       const s = owner?.(w.url)

@@ -11,7 +11,7 @@ import { BoardFlow, LinkedSteps } from "./boardFlow";
 import { PrWatch, prStatesFor } from "./prWatch";
 import { canSend } from "@shared/send";
 import { resolveTheme, type ThemePref } from "@shared/themes";
-import { handedOver, parseWatchRequest } from "@shared/watches";
+import { canDeliver, handedOver, parseWatchRequest } from "@shared/watches";
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -111,6 +111,8 @@ import {
 } from "@shared/clone";
 import { ModCatalog, ModOff } from "./modOff";
 import { SessionGroupStore } from "./sessionGroups";
+import { SharedPrStore } from "./sharedPrs";
+import { sharedMessage, type SharedPrOp } from "@shared/sharedPr";
 import { NotesStore } from "./notes";
 import { ActivityLog } from "./activityLog";
 import {
@@ -329,6 +331,9 @@ const clones = new CloneStore(join(paths.home, "session-clones.json"));
 const modOff = new ModOff(join(paths.home, "mod-off.json"));
 /** The session list's tabs (#146). */
 const sessionGroups = new SessionGroupStore(join(paths.home, "session-groups.json"));
+// Shared PRs (Details → GitHub → Shared PR): a main session and contributor sessions on one PR.
+const sharedPrs = new SharedPrStore(join(paths.home, "shared-prs.json"), join(paths.home, "shared-prs"));
+sharedPrs.load();
 const modCatalog = new ModCatalog(join(paths.home, "mod-catalog.json"));
 // Test aid: MASTERDECK_MEETINGS_FIXTURE=<dir> (isolated launches only) puts a meeting and its note
 // on disk, before the notes are read.
@@ -1139,7 +1144,11 @@ const sources = new Sources(
     if (sources.isHealthy("agents") && state.sessions.length) {
       sessionGroups.claim(state.sessions);
       sessionGroups.prune(new Set(state.sessions.map((s) => s.key)));
+      // A merged or closed shared PR ends; a session no longer listed leaves it.
+      sharedPrs.prune(new Set(state.sessions.map((s) => s.key)), (url) => state.prLive[url]?.state ?? null);
     }
+    state.sharedPrs = sharedPrs.views();
+    deliverShared(state.sessions);
     state.sessionGroups = sessionGroups.all();
     state.held = heldViews(heldStore.list());
     const beats = deckHooks.modBeats();
@@ -1170,6 +1179,7 @@ const sources = new Sources(
           workflows().builtinsFor(s.sessionId).includes("pr-watch"),
         Date.now(),
         (url) => watchOwner(url, state),
+        (url) => sharedPrs.list().find((p) => p.url === url)?.main ?? null,
       );
     } catch (e) {
       console.error(`PR watch: ${String(e)}`);
@@ -1229,6 +1239,56 @@ const sources = new Sources(
   () => readGhCacheStatus(undefined, undefined, isMulti(getConfig())),
 );
 sources.setPeerStore(peerStore);
+sources.setSharedPrs(sharedPrs);
+/** Shared PR messages in flight, by "key url kind". */
+const sharingNow = new Set<string>();
+/** A message that could not be typed in waits this long before the next try. */
+const sharingRetry = new Map<string, number>();
+/** Type each waiting shared-PR message into its session once its turn is over (one at a time per session). */
+function deliverShared(sessions: Session[]): void {
+  for (const o of sharedPrs.outbox()) {
+    const id = `${o.key} ${o.url} ${o.kind}`;
+    if (sharingNow.has(id) || [...sharingNow].some((x) => x.startsWith(`${o.key} `)) || (sharingRetry.get(id) ?? 0) > Date.now()) continue;
+    const s = sessions.find((x) => x.key === o.key);
+    if (!s || s.state === "done" || !canDeliver(s)) continue;
+    let text: string;
+    if (o.kind === "left") {
+      const ref = parsePrUrl(o.url);
+      if (!ref) {
+        sharedPrs.sent(o);
+        continue;
+      }
+      text = sharedMessage("left", ref);
+    } else {
+      const b = sources.sharedBriefFor(o.key);
+      // It left (or moved to another PR) before it was told: that one says so.
+      if (!b || b.pr.url !== o.url) {
+        sharedPrs.sent(o);
+        continue;
+      }
+      text = sharedMessage("role", b.pr, b.text);
+    }
+    sharingNow.add(id);
+    void sender
+      .send(s, text, sendMasterUp(true, latest?.master.kind), { from: "Shared PR" })
+      .then(
+        (r) => {
+          if (r.ok) {
+            sharingRetry.delete(id);
+            sharedPrs.sent(o);
+            return;
+          }
+          sharingRetry.set(id, Date.now() + 60_000);
+          console.error(`shared PR: could not tell ${s.name}: ${r.message}`);
+        },
+        (e) => {
+          sharingRetry.set(id, Date.now() + 60_000);
+          console.error(`shared PR: could not tell ${s.name}: ${String(e)}`);
+        },
+      )
+      .finally(() => sharingNow.delete(id));
+  }
+}
 /** Summarize a session from its transcript (the Summary panel's button and PeerSync). */
 async function makeSummaryFor(key: string) {
   const s = latest?.sessions.find((x) => x.key === key);
@@ -3985,6 +4045,16 @@ function registerIpc(): void {
     sources.changed();
     return { ok: true, message: `${mod} is ${on ? "on" : "off"} in this session.` };
   });
+  // Details → GitHub → Shared PR; the op is checked by applySharedOp. A join must name a running session.
+  reg.handle(CH.sharedPrAct, (_e, op: unknown) => {
+    const live = new Set((latest?.sessions ?? []).filter((s) => s.state !== "done").map((s) => s.key));
+    const r = sharedPrs.act(op as SharedPrOp, live);
+    if (r.ok) sources.changed();
+    return r;
+  });
+  reg.handle(CH.sharedPrLog, (_e, url: unknown) =>
+    typeof url === "string" && url.length < 300 ? sharedPrs.readLog(url) : { ok: false, message: "bad PR" },
+  );
   // The session list's tabs (#146); the op is checked by applyGroupOp. Shown with the next state.
   reg.handle(CH.sessionGroupsAct, (_e, op: unknown) => {
     const o = op as { op?: unknown; key?: unknown; group?: unknown } | null;

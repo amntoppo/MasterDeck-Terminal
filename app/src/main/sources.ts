@@ -209,6 +209,8 @@ import type { MasterCli } from "./masterCli";
 import type { Paths } from "./paths";
 import { LinkStore } from "./ticketLinks";
 import type { PeerStore } from "./peers";
+import type { SharedPrStore } from "./sharedPrs";
+import { sharedBrief, sharedPrUrls, type SharedPr, type SharedRole } from "@shared/sharedPr";
 import type { LoopStore } from "./loops";
 import { adjacency } from "@shared/peers";
 import { linkInfoMap, ticketPrMap } from "@shared/ticketLinks";
@@ -265,6 +267,7 @@ const EMPTY_SNAPSHOT: ParsedSnapshot = {
 export class Sources {
   private rawSessions: Session[] = [];
   private peerStore: PeerStore | null = null;
+  private sharedStore: SharedPrStore | null = null;
   private snapshot: ParsedSnapshot = EMPTY_SNAPSHOT;
   private proposals: Proposal[] = [];
   /** Needs you: every item waiting on the user, what they did about it, and its history. */
@@ -996,6 +999,27 @@ export class Sources {
   /** A loop file changed (a turn end, an arming, Stop loop, Run 5 more): show it now. */
   pollLoops(): void {
     if (this.loopStore?.changed()) this.emit();
+  }
+
+  /** Shared PRs: who owns a PR's URL, and the rules each member is told at SessionStart. */
+  setSharedPrs(store: SharedPrStore): void {
+    this.sharedStore = store;
+    store.onChange(() => {
+      this.writeTicketContext(this.lastSessions);
+      this.emit();
+    });
+  }
+
+  /** The `## Shared PR` brief for a session on one (its SessionStart block and the message typed in). */
+  sharedBriefFor(key: string): { pr: SharedPr; role: SharedRole; text: string } | null {
+    const on = this.sharedStore?.of(key);
+    if (!on || !this.sharedStore) return null;
+    const text = sharedBrief(on.pr, on.role, key, {
+      name: (k) => this.lastSessions.find((x) => x.key === k)?.name ?? null,
+      branch: this.prLive[on.pr.url]?.headRef ?? null,
+      log: this.sharedStore.logPath(on.pr),
+    });
+    return { ...on, text };
   }
 
   setPeerStore(store: PeerStore): void {
@@ -2005,7 +2029,8 @@ export class Sources {
       if (i >= 0) out.splice(i, 1);
       out.push(u);
     }
-    return out;
+    // A shared PR is its main session's alone (its PR watch, review offers, board moves).
+    return this.sharedStore ? sharedPrUrls(out, key, this.sharedStore.list()) : out;
   }
 
   /**
@@ -2269,7 +2294,8 @@ export class Sources {
     for (const s of sessions) {
       if (s.state === "done") continue;
       const peers = this.peerFacts(s.key);
-      if (s.issue === null && !peers.length) continue;
+      const shared = this.sharedBriefFor(s.key)?.text ?? null;
+      if (s.issue === null && !peers.length && !shared) continue;
       live.add(s.sessionId);
       let ticket: { label: string; title: string | null; url: string | null } | null = null;
       let earlier: { name: string; at: number; text: string }[] = [];
@@ -2293,7 +2319,7 @@ export class Sources {
           })
           .filter((x): x is { name: string; at: number; text: string } => !!x);
       }
-      deck.setContext(s.sessionId, ticketContext(ticket, earlier, peers));
+      deck.setContext(s.sessionId, ticketContext(ticket, earlier, peers, shared));
     }
     deck.pruneDeltas(live);
     deck.pruneContext(live);

@@ -542,6 +542,21 @@ fixes it, and move the item here to "Recently done".
 - **The phone API `session.start` has no `peers`.** A session started from a phone cannot be linked at
   start; it can be linked after, from its details.
 
+## Shared PRs: open points (2026-12-14)
+
+- **A convention, not a guard.** Contributors are told not to touch review comments, force-push or
+  open a PR; nothing stops one that does. A deck hook that refuses `gh pr create` and review
+  replies in a contributor session would enforce it.
+- **The work log is a plain file** each contributor appends to by hand; two pushes at once can
+  interleave lines. MasterDeck could write the line itself from the session's `git push` (a
+  PostToolUse hook), with the commits it pushed.
+- **No phone API**: `toRemoteSnapshot` and the backend's commands have no shared PRs.
+- **Not checked live**: a real main session and contributor pushing to one PR, the typed role
+  message in a real session, a session's SessionStart block after a resume, the phone layout of the
+  row (only the web preview at 1400 px was looked at), Windows.
+- **A copy made by a resume** (another `Session.key`) leaves the shared PR with the old key; it
+  could be carried as `PeerStore.carry` does.
+
 ## Automate Review: open points (2026-10-17, issue #157)
 
 - **Not run against GitHub or a real Claude session.** The poller ran with a fake gh and fake
