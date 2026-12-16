@@ -57,7 +57,7 @@ import {
   type SetupTool,
 } from "@shared/ipc";
 import { diffEvents, newlyNeedsInput } from "@shared/notify";
-import { DEEP_LINK_SCHEME, deepLinkArg, findLinkedSession, parseDeepLink } from "@shared/deepLink";
+import { DEEP_LINK_SCHEME, deepLinkArg, findLinkedSession, parseDeepLink, type LinkOffer } from "@shared/deepLink";
 import { inboxNotice, type InboxItem } from "@shared/inbox";
 import { isSafeBgId } from "@shared/paneCommand";
 import { isClaudeCommand, tasklistImage } from "@shared/procs";
@@ -1422,7 +1422,8 @@ function linkMissed(message: string): void {
 
 /**
  * Open the waiting link's session once the window has loaded and `claude agents` has answered
- * (called from the state callback too). A link to no listed session says so rather than guessing.
+ * (called from the state callback too). A link to no listed session asks: Resume (its conversation
+ * found on disk) or New session; it never guesses another session.
  * Sent to the window only: a link opened on the Mac does not move a browser's view.
  */
 function resolveDeepLink(): void {
@@ -1438,12 +1439,17 @@ function resolveDeepLink(): void {
   pendingLink = null;
   const s = loaded ? findLinkedSession(latest?.sessions ?? [], p.id) : null;
   if (s) win.webContents.send(CH.focusSession, s.key);
-  else
-    linkMissed(
-      loaded
-        ? `No session matches this link (${p.id.slice(0, 40)}): it may have ended, or run on another computer.`
-        : "The session list did not load: open the link again in a moment.",
-    );
+  else if (loaded) {
+    const t = sources.linkTarget(p.id, latest?.sessions ?? []);
+    if (t.kind === "listed") win.webContents.send(CH.focusSession, t.key);
+    else if (t.kind === "hidden")
+      linkMissed("That session is running, but not in the session list (a builder or review session).");
+    else {
+      const offer: LinkOffer = { id: p.id, ended: t.kind === "ended" ? t.ended : null };
+      win.webContents.send(CH.linkOffer, offer);
+    }
+  } else
+    linkMissed("The session list did not load: open the link again in a moment.");
 }
 
 /** Bring the window forward, showing a Needs-you item (or a session, or the list). */

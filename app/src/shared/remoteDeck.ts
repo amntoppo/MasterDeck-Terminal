@@ -119,6 +119,7 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   onShowSchedules: local,
   // A link opened on the Mac moves the Mac's window only.
   onLinkMissed: local,
+  onLinkOffer: local,
   // A session's files and diffs, read only, inside its own folder (sessionFileCall), cut to fit the bridge (webFit).
   filesList: invoke(CH.filesList),
   filesRead: invoke(CH.filesRead),

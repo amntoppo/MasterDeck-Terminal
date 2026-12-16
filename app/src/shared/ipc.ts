@@ -1,4 +1,5 @@
 import type { Ticket } from "./ticket";
+import type { LinkOffer } from "./deepLink";
 import type {
   BoardCreateResult,
   BoardPlanResult,
@@ -264,6 +265,8 @@ export const CH = {
   showSchedules: "app:showSchedules",
   /** A masterdeck:// link matched no session (the window only). */
   linkMissed: "app:linkMissed",
+  /** A masterdeck:// link's session is not listed: offer Resume / New session (the window only). */
+  linkOffer: "app:linkOffer",
   meetingsSetup: "meetings:setup",
   meetingsConsent: "meetings:consent",
   meetingsPermission: "meetings:permission",
@@ -545,6 +548,8 @@ export interface DeckApi {
   onShowSchedules(cb: () => void): () => void;
   /** A masterdeck:// link (shared/deepLink.ts) opened no session: what to tell the user. */
   onLinkMissed(cb: (message: string) => void): () => void;
+  /** A masterdeck:// link's session is not listed: the window asks to resume it or start a new one. */
+  onLinkOffer(cb: (offer: LinkOffer) => void): () => void;
   /**
    * Settings → Meetings' state (macOS, the window only). Reads macOS's grants without asking
    * anything (getMediaAccessStatus).

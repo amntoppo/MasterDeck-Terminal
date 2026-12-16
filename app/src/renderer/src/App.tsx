@@ -77,6 +77,8 @@ import { QuickOpen } from "./components/QuickOpen";
 import { sessionTabs, useSessionTabs } from "./sessionTabsStore";
 import { TERMINAL_ID, tabId } from "@shared/sessionTabs";
 import { resumedSession, type ResumeTarget } from "@shared/resumeOpen";
+import type { LinkOffer } from "@shared/deepLink";
+import { LinkOfferDialog } from "./components/LinkOfferDialog";
 import { relativeTo } from "@shared/filePath";
 import { deck, load, save, useAppState } from "./deck";
 import { pickGroup } from "./sessionGroupPick";
@@ -339,6 +341,10 @@ export function App() {
     null,
   );
   const needsYouRef = useRef<HTMLDivElement>(null);
+  /** A masterdeck:// link to a session not listed: Resume / New session. */
+  const [linkOffer, setLinkOffer] = useState<LinkOffer | null>(null);
+  /** The New Claude session dialog's folder when a link's offer opened it. */
+  const [newSessionCwd, setNewSessionCwd] = useState<string | null>(null);
   /** A session onFocusSession asked for before this render's list had it. */
   const pendingFocus = useRef<{ key: string; at: number } | null>(null);
   // A clicked notification's Needs-you item, for the Sidebar to open.
@@ -836,6 +842,7 @@ export function App() {
     const offLink = !isWeb()
       ? deck().onLinkMissed((message) => flash(message, true))
       : () => {};
+    const offOffer = !isWeb() ? deck().onLinkOffer(setLinkOffer) : () => {};
     const offNeeds = deck().onShowNeedsYou(() =>
       needsYouRef.current?.scrollIntoView({ behavior: "smooth" }),
     );
@@ -852,6 +859,7 @@ export function App() {
       offClaude();
       offFocus();
       offLink();
+      offOffer();
       offNeeds();
       offItem();
       offSched();
@@ -1809,12 +1817,29 @@ export function App() {
       )}
       {newSession && (
         <NewSessionDialog
+          // A link's folder arriving while it is open starts it again on that folder.
+          key={newSessionCwd ?? "new"}
           state={state}
           taken={state.sessions
             .filter((x) => x.state !== "done")
             .map((x) => x.name)}
+          initialCwd={newSessionCwd}
           onStart={startClaude}
-          onClose={() => setNewSession(false)}
+          onClose={() => {
+            setNewSession(false);
+            setNewSessionCwd(null);
+          }}
+        />
+      )}
+      {linkOffer && (
+        <LinkOfferDialog
+          offer={linkOffer}
+          onResumed={openResumed}
+          onNew={(cwd) => {
+            setNewSessionCwd(cwd);
+            setNewSession(true);
+          }}
+          onClose={() => setLinkOffer(null)}
         />
       )}
       {historyOpen && (

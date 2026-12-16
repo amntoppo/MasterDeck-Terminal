@@ -58,7 +58,15 @@ get the link through `second-instance` argv, or `process.argv` on a cold start (
 passes one). `openDeepLink` brings an existing window forward (never makes one: during startup the window is `whenReady`'s) and keeps the link, or a refused link's message, in `pendingLink`;
 `resolveDeepLink` (after each state emit) waits for the window's load and the first healthy
 `claude agents` (60 s at most), then sends `CH.focusSession` with the matched key to **the window
-only** (not the bridge), or `CH.linkMissed` with a message the renderer shows as a toast. The
+only** (not the bridge). A link that matches no listed session by its own ids goes through
+`Sources.linkTarget`: `endedCandidates` widens it to its whole conversation (`session-history.json`
+and `TranscriptIndex.withPrefix`), and `groupOwner` looks for a session that owns those ids. A
+listed one (an earlier id, or the copy that replaced it) is focused; a running one MasterDeck hides
+(a builder's, a review's) gets a toast and is never resumed. Only then is it ended:
+`CH.linkOffer` (`LinkOffer`) with the newest transcript that has a folder, and the window's
+`LinkOfferDialog` offers Resume (`deck.resumeSession`, then `openResumed`), and always New
+session… (`NewSessionDialog initialCwd`). A malformed link, or a session list that never loaded,
+sends `CH.linkMissed`, a toast. The
 renderer keeps a key it cannot find yet (`pendingFocus` in `App.tsx`, 30 s) and opens it when the
 list has it.
 
