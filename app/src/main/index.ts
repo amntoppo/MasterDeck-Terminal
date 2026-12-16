@@ -1440,8 +1440,14 @@ function resolveDeepLink(): void {
   const s = loaded ? findLinkedSession(latest?.sessions ?? [], p.id) : null;
   if (s) win.webContents.send(CH.focusSession, s.key);
   else if (loaded) {
-    const offer: LinkOffer = { id: p.id, ended: sources.endedSession(p.id) };
-    win.webContents.send(CH.linkOffer, offer);
+    const t = sources.linkTarget(p.id, latest?.sessions ?? []);
+    if (t.kind === "listed") win.webContents.send(CH.focusSession, t.key);
+    else if (t.kind === "hidden")
+      linkMissed("That session is running, but not in the session list (a builder or review session).");
+    else {
+      const offer: LinkOffer = { id: p.id, ended: t.kind === "ended" ? t.ended : null };
+      win.webContents.send(CH.linkOffer, offer);
+    }
   } else
     linkMissed("The session list did not load: open the link again in a moment.");
 }

@@ -1850,7 +1850,8 @@ resumed. A link you write by hand may also carry a session id, the first 8 or mo
 one, or the session's name (`masterdeck://session/fix-login`); a name or prefix that fits two
 sessions opens neither.
 
-A link to a session MasterDeck does not list asks what to do. When the session has ended and its
+A link with an older id of a session that is still running (or of one replaced by a copy) opens
+that session. A link to a session that has really ended asks what to do. When the session has ended and its
 conversation is still on this computer, **Resume** carries it on where it stopped (as History's
 Resume does), and **New session…** opens the New Claude session dialog in its folder. When no
 conversation matches (it was removed, or ran on another computer), only **New session…** is offered. Links work in the installed app only (the DMG or the Windows

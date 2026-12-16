@@ -89,6 +89,17 @@ export interface EndedSession {
   lastActivity: number;
 }
 
+/**
+ * Where a link that matched no listed session by its own ids leads: a listed session after all
+ * (one of its earlier ids, or the copy that replaced it), a running session MasterDeck does not
+ * list (a builder's or a review's: never resumed), an ended conversation, or nothing.
+ */
+export type LinkTarget =
+  | { kind: "listed"; key: string }
+  | { kind: "hidden" }
+  | { kind: "ended"; ended: EndedSession }
+  | { kind: "none" };
+
 /** What the window shows for a link to no listed session: Resume when `ended`, and New session. */
 export interface LinkOffer {
   id: string;
@@ -106,12 +117,42 @@ export function endedCandidates(
   history: Readonly<Record<string, readonly string[]>>,
   prefixed: readonly string[],
 ): string[] | null {
-  const uniq = (ids: readonly string[]) => [...new Set(ids)];
+  let hit: string[] | null = null;
   if (Object.hasOwn(history, id))
-    return uniq([...history[id], ...prefixed.filter((p) => p.startsWith(id))]);
-  for (const ids of Object.values(history)) if (ids.includes(id)) return uniq(ids);
-  if (prefixed.includes(id)) return [id];
-  return prefixed.length === 1 ? [...prefixed] : null;
+    hit = [...history[id], ...prefixed.filter((p) => p.startsWith(id))];
+  else if (prefixed.includes(id)) hit = [id];
+  else if (prefixed.length === 1) hit = [...prefixed];
+  else if (!Object.values(history).some((ids) => ids.includes(id))) return null;
+  else hit = [id];
+  // Every id of the conversation a hit belongs to (an older id's link means its newest point).
+  const out = new Set(hit);
+  for (const [bg, ids] of Object.entries(history))
+    if (ids.some((x) => out.has(x)) || [...out].some((x) => x.startsWith(bg)))
+      for (const x of ids) out.add(x);
+  return [...out];
+}
+
+/**
+ * The session among `sessions` that a conversation's ids belong to: by its session id, its
+ * background id (the first 8 characters of its first id), or its recorded history (which also
+ * holds a copy's original ids). Before offering Resume this keeps a running session, or the copy
+ * that replaced it, from being woken a second time.
+ */
+export function groupOwner<S extends Pick<Session, "sessionId" | "bgId">>(
+  group: readonly string[],
+  history: Readonly<Record<string, readonly string[]>>,
+  sessions: readonly S[],
+): S | null {
+  const ids = new Set(group);
+  return (
+    sessions.find(
+      (s) =>
+        ids.has(s.sessionId) ||
+        (s.bgId !== null &&
+          ((history[s.bgId] ?? []).some((x) => ids.has(x)) ||
+            group.some((g) => g.startsWith(s.bgId as string)))),
+    ) ?? null
+  );
 }
 
 /** The name a resumed session gets: its title, cut to what `claude -n` takes. */

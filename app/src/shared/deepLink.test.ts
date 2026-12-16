@@ -5,6 +5,7 @@ import {
   parseDeepLink,
   sessionLink,
   endedCandidates,
+  groupOwner,
   resumeName,
 } from "./deepLink";
 
@@ -96,7 +97,7 @@ describe("endedCandidates", () => {
     ]);
   });
   it("takes a session id's whole group", () => {
-    expect(endedCandidates("ffff0000-new", history, [])).toEqual([
+    expect(endedCandidates("ffff0000-new", history, [])?.sort()).toEqual([
       "abcd1234-old",
       "ffff0000-new",
     ]);
@@ -106,6 +107,27 @@ describe("endedCandidates", () => {
     expect(endedCandidates("9999aaaa", {}, ["9999aaaa-x"])).toEqual(["9999aaaa-x"]);
     expect(endedCandidates("9999aaaa", {}, ["9999aaaa-x", "9999aaaa-y"])).toBeNull();
     expect(endedCandidates("fix-login", {}, [])).toBeNull();
+  });
+  it("widens a prefix of an older id to its whole conversation", () => {
+    expect(endedCandidates("abcd1234-o", history, ["abcd1234-old"])).toEqual([
+      "abcd1234-old",
+      "ffff0000-new",
+    ]);
+  });
+});
+
+describe("groupOwner", () => {
+  const history = { abcd1234: ["abcd1234-old", "ffff0000-new"], cccc0000: ["abcd1234-old", "cccc0000-copy"] };
+  const row = (sessionId: string, bgId: string | null) => ({ sessionId, bgId });
+  it("finds the session running under a newer id", () => {
+    expect(groupOwner(["abcd1234-old"], history, [row("ffff0000-new", "abcd1234")])?.sessionId).toBe("ffff0000-new");
+  });
+  it("finds the copy whose history holds the original's ids", () => {
+    expect(groupOwner(["abcd1234-old"], history, [row("cccc0000-copy", "cccc0000")])?.sessionId).toBe("cccc0000-copy");
+  });
+  it("finds a never-resumed session by its background id", () => {
+    expect(groupOwner(["9999aaaa-x"], {}, [row("9999aaaa-x", "9999aaaa")])?.bgId).toBe("9999aaaa");
+    expect(groupOwner(["9999aaaa-x"], {}, [row("other", "77777777")])).toBeNull();
   });
 });
 

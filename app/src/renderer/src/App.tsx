@@ -1817,6 +1817,8 @@ export function App() {
       )}
       {newSession && (
         <NewSessionDialog
+          // A link's folder arriving while it is open starts it again on that folder.
+          key={newSessionCwd ?? "new"}
           state={state}
           taken={state.sessions
             .filter((x) => x.state !== "done")

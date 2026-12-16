@@ -267,8 +267,11 @@ export function NewSessionDialog({
   prefs.current ??= parseNewSessionPrefs(load<unknown>(NEW_SESSION_PREFS_KEY, null));
   // The account opens on the last one started; without one it follows the folder (its origin
   // remote's account) until one is picked.
+  // Opened on a link's folder: that folder's account, never the last one used elsewhere.
   const [account, setAccount] = useState<string | null>(() =>
-    initialAccount(prefs.current!, multi, accountChoices(state.config, state.ghAccounts)),
+    initialCwd
+      ? null
+      : initialAccount(prefs.current!, multi, accountChoices(state.config, state.ghAccounts)),
   );
   const [accountPicked, setAccountPicked] = useState(account !== null);
   // Only a pick made in this dialog outlasts a folder change: a remembered account goes back to

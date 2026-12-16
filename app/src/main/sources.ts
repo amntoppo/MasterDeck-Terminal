@@ -1,5 +1,5 @@
 import type { WatchInfo } from "@shared/watches";
-import { endedCandidates, type EndedSession } from "@shared/deepLink";
+import { endedCandidates, groupOwner, type EndedSession, type LinkTarget } from "@shared/deepLink";
 import { hideSuperseded } from "@shared/superseded";
 import { clonedLine, cloneOwnsBranch } from "@shared/clone";
 import type { CloneStore } from "./clones";
@@ -503,18 +503,24 @@ export class Sources {
   }
 
   /**
-   * A masterdeck:// link's session that is not listed: its newest conversation on disk, to offer
-   * Resume (shared/deepLink.ts `endedCandidates`), or null.
+   * Where a masterdeck:// link that matched no listed session leads (shared/deepLink.ts): the
+   * listed session that owns its conversation, a running one MasterDeck hides, or the newest
+   * transcript of an ended one, to offer Resume.
    */
-  endedSession(id: string): EndedSession | null {
+  linkTarget(id: string, listed: readonly Session[]): LinkTarget {
     const ids = endedCandidates(id, this.history, this.transcripts.withPrefix(id));
+    if (!ids) return { kind: "none" };
+    const own = groupOwner(ids, this.history, listed);
+    if (own) return { kind: "listed", key: own.key };
+    const running = this.rawSessions.filter((s) => s.pid !== null && s.state !== "done");
+    if (groupOwner(ids, this.history, running)) return { kind: "hidden" };
     let best: EndedSession | null = null;
-    for (const sid of ids ?? []) {
+    for (const sid of ids) {
       const t = this.transcriptInfo(sid);
       if (t?.cwd && (!best || t.mtime > best.lastActivity))
         best = { sessionId: sid, title: t.title, cwd: t.cwd, lastActivity: t.mtime };
     }
-    return best;
+    return best ? { kind: "ended", ended: best } : { kind: "none" };
   }
 
   private refreshPast(): void {
