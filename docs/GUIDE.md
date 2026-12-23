@@ -493,6 +493,36 @@ MasterDeck only reads here: nothing in these tabs changes a file. The web app sh
 reading the files on your Mac over the encrypted line, only inside the session's folder; a file or
 diff too big to send says so.
 
+## Visualize a session
+
+Every session has a **Visualize** tab beside **Terminal** (also: right-click a session →
+**Visualize**, or Details → Session → **Visualize**). It shows what the agent did, while it runs
+and after it has finished, read from the session's own conversation file on your Mac.
+
+- **The strip on top**: how long the session ran and how much of that was work, tool calls,
+  turns, subagents and commits, tokens and cost with a small chart, how full the context is and
+  how often it was compacted, errors, retries and refused permissions, and the to-do list's
+  progress (click it for the list).
+- **Timeline**: one row for the main agent, one per subagent and one for background commands. A
+  block is one tool call, coloured by kind; the **Events** row marks your messages, MasterDeck's
+  messages, background work reporting back, errors and retries, refused permissions, compactions,
+  commits, pushes and pull requests. Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or
+  scroll sideways to move; ← → + − 0 on the keyboard. **Fold idle time** squeezes the long waits;
+  **Follow** keeps the **Now** line in view on a running session.
+- **Flow**: the same work as a tree: your prompt, then the tool calls it led to, with a
+  subagent's own calls under its call. Collapse and expand; the marked path leads to the current
+  step.
+- **Files**: every file the session touched, by folder, with reads, edits and added / removed
+  lines. Click a name to open the file in a tab, **± Diff** for its diff.
+- Hover a block for a summary; click it for its full input and output, and **Show in the
+  conversation** for the messages around it.
+- **Filters**: click a kind to hide it (the chips are also the colour key), pick one agent, or
+  **Errors only**.
+- **Replay**: press **▶ Replay** or drag the slider to step through the session; the strip, the
+  to-do list and the files map show the state at that moment. **Back to live** returns.
+
+The web app has the same tab, read only. Nothing is read while the tab is not on screen.
+
 ## Keeping many sessions moving
 
 - **Closing a Needs-you card (×):** hides it until the situation changes. A session card comes back

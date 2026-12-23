@@ -5,6 +5,7 @@ import { ticketLabel, ticketUrl } from '@shared/ticket'
 import type { AppState, Session } from '@shared/types'
 import { deck } from '../deck'
 import { can } from '../web'
+import { sessionTabs } from '../sessionTabsStore'
 import type { SessionAction } from './Sidebar'
 import type { SessionGroup } from '@shared/sessionGroups'
 
@@ -91,6 +92,17 @@ export function SessionMenu({
       {can('summaryGet') && (
         <button onClick={run(() => onAction('summary'))} title="What it did: goal, changes, decisions, open questions">
           Summary
+        </button>
+      )}
+      {can('vizRead') && (
+        <button
+          onClick={run(() => {
+            onOpen()
+            sessionTabs.visualize(s.key)
+          })}
+          title="What it did: a timeline of its steps, the flow of its work and the files it touched"
+        >
+          Visualize
         </button>
       )}
       <hr />

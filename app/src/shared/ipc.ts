@@ -87,6 +87,7 @@ export interface WorkflowStatus extends FlowProgress {
   from: string | null;
 }
 import type { SessionSummary } from "./summary";
+import type { VizAnswer, VizDetail } from "./visualize";
 import type { ProcsAll, ProcsAnswer } from "./sessionProcs";
 
 export type SetupTool = "claude" | "gh" | "python" | "git" | "jq";
@@ -296,6 +297,8 @@ export const CH = {
   filesRead: "files:read",
   diffList: "diff:list",
   diffFile: "diff:file",
+  vizRead: "viz:read",
+  vizDetail: "viz:detail",
   btwList: "btw:list",
   btwAsk: "btw:ask",
   btwStop: "btw:stop",
@@ -931,6 +934,13 @@ export interface DeckApi {
   /** A link clicked in a terminal: http or https only (`isWebLink`), anything else is ignored. */
   openLink(url: string): void;
   /** The session's running processes: its Claude Code shells, what runs below them, their ports (Details). */
+  /**
+   * Visualize (#189): what a session did, from its transcript. Answers what changed after `since`
+   * for the model of `epoch` ("" and 0: everything); `more` means ask again at once. Read only.
+   */
+  vizRead(key: string, since: number, epoch: string): Promise<VizAnswer>;
+  /** One step's whole input and output; `around` adds the conversation around it. */
+  vizDetail(key: string, id: string, around?: boolean): Promise<VizDetail>;
   procsList(key: string): Promise<ProcsAnswer>;
   /** The last few KB one of them wrote, when its output goes to a file (a background command). */
   procsOutput(key: string, pid: number): Promise<{ ok: true; text: string } | { ok: false; message: string }>;

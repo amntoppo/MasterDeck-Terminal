@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { cleanTabs, closeTab, openTab, pruneSessions, tabId, terminalOnly, type SessionTab, type SessionTabsState } from '@shared/sessionTabs'
+import { cleanTabs, closeTab, openTab, pruneSessions, tabId, terminalOnly, VISUALIZE_ID, type SessionTab, type SessionTabsState } from '@shared/sessionTabs'
 
 /**
  * Every session's tab row (terminal, files, diffs), kept by `Session.key` in localStorage so the
@@ -57,7 +57,13 @@ export class SessionTabsStore {
 
   activate(key: string, id: string): void {
     const s = this.get(key)
-    if (s.active !== id && s.tabs.some((t) => tabId(t) === id)) this.set(key, { ...s, active: id })
+    if (s.active !== id && (id === VISUALIZE_ID || s.tabs.some((t) => tabId(t) === id))) this.set(key, { ...s, active: id })
+  }
+
+  /** Show the session's Visualize tab (Details, the session's menu): like an open, the phone closes its panel. */
+  visualize(key: string): void {
+    this.activate(key, VISUALIZE_ID)
+    for (const cb of this.openers) cb(key)
   }
 
   /** Forget the sessions no longer listed. */

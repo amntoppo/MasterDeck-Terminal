@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cleanTabs, closeTab, openTab, pruneSessions, TERMINAL, tabId, type SessionTabsState } from './sessionTabs'
+import { cleanTabs, closeTab, openTab, pruneSessions, TERMINAL, tabId, VISUALIZE_ID, type SessionTabsState } from './sessionTabs'
 
 const a = { kind: 'file', path: 'a.ts' } as const
 const b = { kind: 'file', path: 'b.md' } as const
@@ -75,5 +75,16 @@ describe('pruneSessions', () => {
   it('drops sessions no longer listed', () => {
     const store = { k1: start, k2: openTab(start, a) }
     expect(pruneSessions(store, new Set(['k2']))).toEqual({ k2: store.k2 })
+  })
+})
+
+describe('the Visualize tab', () => {
+  it('is kept as the active tab without being in the list', () => {
+    expect(cleanTabs({ tabs: [TERMINAL, a], active: VISUALIZE_ID })).toEqual({ tabs: [TERMINAL, a], active: VISUALIZE_ID })
+  })
+  it('puts a tab opened from it after the terminal, and hands over as any other', () => {
+    const s = openTab({ tabs: [TERMINAL, a], active: VISUALIZE_ID }, b)
+    expect(s.tabs.map(tabId)).toEqual(['terminal', 'file:b.md', 'file:a.ts'])
+    expect(closeTab({ ...s, active: VISUALIZE_ID }, 'file:a.ts').active).toBe(VISUALIZE_ID)
   })
 })

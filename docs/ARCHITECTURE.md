@@ -1111,6 +1111,46 @@ Highlighting is `highlight.js` (`lib/common` plus dockerfile) in `renderer/src/h
 which splits its HTML per line; over 300 KB a file is shown as plain text. Markdown goes through
 `MarkdownView html={false}`. Token colours are theme tokens (`.hljs-*` in `styles.css`).
 
+### Visualize a session (issue #189)
+
+A pinned **Visualize** tab beside a session's Terminal tab draws what the agent did: a timeline, a
+flow tree, a files map and a stats strip, with replay. Everything comes from the session's
+transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents' files beside it
+(`<sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`). Nothing is in `AppState`.
+
+- **The model** (`shared/visualize.ts`, pure). `feedLine(state, lane, line, ref)` turns one
+  transcript line into steps (a tool call: kind, label, start, end, error, files, +/− lines),
+  markers (your message, MasterDeck's message, background work reporting back, error, retry,
+  permission refused, compaction, commit, push, pull request), turns, usage and cost points and
+  to-do lists. Kinds (`kindOf`): read and search, edit and write, commands, web, connected tools
+  (MCP), subagents, waiting for you, plan and to-dos, other. Lanes: the main agent, one per
+  subagent, and **Background** (a command run in the background is a step `bg:<task id>` that ends
+  when its notification arrives). An assistant message's usage is counted once per `message.id`.
+- **Reading** (`main/visualize.ts`, `VizIndex`). Only when a tab asks: no timer, no watcher. It
+  reads what the files gained since the last ask (bytes, 1 MB chunks, yielding between them),
+  skips the megabyte `api-request` records without decoding them, and keeps the parsed state per
+  session key for 10 minutes after the last ask (dropped at the next ask of any session). A file
+  that shrank, or a new session id for the key (a resume), starts a new **epoch** and the tab
+  starts over.
+- **The wire** (`viz:read`, `viz:detail`; both `remote`). Every item carries the revision it last
+  changed at; `vizRead(key, since, epoch)` answers the items changed since `since`, at most 20,000
+  to the window; a web tab gets at most 1,500 and at most 250,000 characters of JSON per answer
+  (`more` says to ask again), so a web answer stays below the bridge's frame whatever the items hold. `mergeViz` folds an answer into the tab's `VizModel` by id.
+  A step's full input and output are not in the model: `vizDetail` reads them back from the
+  transcript by the byte offsets kept per step (cut at 30,000 characters), and with `around` the
+  messages before and after it ("Show in the conversation").
+- **The tab** (`renderer/.../visualize/*`, `renderer/src/viz.ts`). `useViz` pulls through
+  `usePull` only while the tab is on screen (3 s, and on a session state change); a hidden tab
+  does nothing. `VISUALIZE_ID` is a pseudo-tab: never stored in a session's `tabs`, only `active`
+  may name it (`shared/sessionTabs.ts`). The timeline is one canvas drawn on change (colours read
+  from the theme's tokens, redrawn on a theme switch); `TimeScale` folds idle gaps over 3 minutes
+  into narrow columns, where waiting on a background command or on a question's answer counts as
+  idle. The flow tree draws only the rows on screen. Replay (`replayStops`, `stepAt`) recomputes
+  the stats, the to-do list (`todosAt`) and the files map up to the cursor; its interval runs only
+  while playing.
+- **Colours**: one token per kind (`KIND_INFO`) and per marker (`MARKER_INFO`); the kind chips are
+  both the legend and the filter.
+
 ### Queue
 
 `main/queue.ts` reads/edits `~/.claude/queue/<sessionId>.jsonl` (`MASTERDECK_QUEUE_DIR` in the

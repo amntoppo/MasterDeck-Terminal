@@ -16,6 +16,11 @@ export interface SessionTabsState {
 
 export const TERMINAL: SessionTab = { kind: 'terminal' }
 export const TERMINAL_ID = 'terminal'
+/**
+ * Visualize (#189) is always the row's second tab and holds nothing to keep: it is not in `tabs`,
+ * only `active` can name it.
+ */
+export const VISUALIZE_ID = 'visualize'
 /** File and diff tabs a session keeps: a saved row read back keeps its last MAX_TABS. */
 export const MAX_TABS = 40
 
@@ -70,7 +75,7 @@ export function cleanTabs(v: unknown): SessionTabsState {
     rest.push(t)
   }
   const tabs = [TERMINAL, ...rest.slice(-MAX_TABS)]
-  const active = typeof o.active === 'string' && tabs.some((t) => tabId(t) === o.active) ? o.active : TERMINAL_ID
+  const active = typeof o.active === 'string' && (o.active === VISUALIZE_ID || tabs.some((t) => tabId(t) === o.active)) ? o.active : TERMINAL_ID
   return { tabs, active }
 }
 

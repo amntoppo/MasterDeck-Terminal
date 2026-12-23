@@ -125,6 +125,9 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   filesRead: invoke(CH.filesRead),
   diffList: invoke(CH.diffList),
   diffFile: invoke(CH.diffFile),
+  // Visualize (#189): a listed session's work, read only, from its transcript; answers are cut to fit the bridge.
+  vizRead: invoke(CH.vizRead),
+  vizDetail: invoke(CH.vizDetail),
   // Side questions run on the Mac (a forked claude -p); a browser asks and reads them as the window does.
   btwList: invoke(CH.btwList),
   btwAsk: invoke(CH.btwAsk),
