@@ -384,9 +384,11 @@ The same `TerminalView` as the Mac's window (xterm 6), with these differences on
   time from a typed key to the next output of its terminal, over the tab's last 500 keys
   (`createLatency` in `shared/latency.ts`; `mdLatency('reset')`). It measures the real echo,
   whatever instant typing draws. See [OPERATIONS § Measuring the web terminal](OPERATIONS.md#measuring-the-web-terminal).
-- **Not solved here**: a pane the Mac's window shows keeps the window's size (spec §4), and the
-  browser's terminal has its own, so a full-screen program is drawn for the wrong width there;
-  and every key still crosses the relay twice (TODO).
+- **Size**: a pane the Mac's window also shows has the window's size, so the browser first sees
+  it drawn for that width; the first key typed in the browser gives the pane the browser's size
+  (Claude Code redraws), and a key on the Mac, or the window showing or resizing the pane, takes
+  it back (`MacPanes`, [ARCHITECTURE](ARCHITECTURE.md)). Looking never resizes.
+- **Not solved here**: every key still crosses the relay twice (TODO).
 
 ## 5. Instant typing (predictive local echo, web only)
 

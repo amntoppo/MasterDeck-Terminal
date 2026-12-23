@@ -453,14 +453,9 @@ fixes it, and move the item here to "Recently done".
   other options looked at: a hub `locationHint` (free, but an existing hub does not move and the
   edge is abroad anyway), Argo (paid), binary frames through the hub (saves bytes, not time).
   Read `mdLatency()` before and after (OPERATIONS "Measuring the web terminal").
-- **P1 · Web terminal: a pane the Mac's window shows is drawn for the window's width (#192).**
-  Spec §4: the window's size wins (`MacPanes` in `main/remoteGuards.ts`), and the browser's
-  terminal fits its own space, so a session selected on the Mac is drawn for the wrong number of
-  columns in the browser (Claude Code's boxes wrap). To decide: the browser takes the size while
-  it is the one being typed in (the window takes it back on its next key or show), or the
-  browser draws at the pane's size (it needs the size in `PtyOpenResult` and an event when it
-  changes; a phone then shows 180 columns very small).
-- **P3 · Web terminal follow-ups (#192).** `mdLatency()` is a console function: no figure in the
+- **P3 · Web terminal follow-ups (#192).** A pane the Mac's window shows is drawn for the
+  window's width in a browser until a key is typed there (looking never resizes); a browser
+  that disconnects holding a pane's size keeps it until the Mac's next key, show or resize. `mdLatency()` is a console function: no figure in the
   app. The Mac's own views still replay the raw 200 KB when they mount (the snapshot would fix
   the same faults there). WebGL is on for the web only. The bundled font's other subsets load
   when first used, so a glyph outside Latin can be drawn from the fallback font once.
@@ -1455,4 +1450,4 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 | Web bridge state patches (`evp`, resync) | 11f1e4a, 365621c, 75aafa1 | — |
 | Remote-connection indicator on the rail | 988116e, def5c23, 0d7e495, 9e9a12e, ce27e5d | PR #5 fccbfee |
 | Instant typing for the web terminal | 190a65f … b298895, merge bacb8d6 | — |
-| Web terminal, first part (#192): the first output after a quiet moment is no longer held 50 ms; a browser attaches to the pane's screen (a mirror terminal's snapshot), not the raw output; a tab shown again is drawn afresh; WebGL, Unicode 11 widths, the bundled font as a fallback; `mdLatency()`; `@xterm/headless` 6 (the predictive echo tests now use the browser's version) | worktree-MasterDeck-Terminal-192-web-terminal-lag | — |
+| Web terminal, first part (#192): the first output after a quiet moment is no longer held 50 ms; a browser attaches to the pane's screen (a mirror terminal's snapshot), not the raw output; a tab shown again is drawn afresh; WebGL, Unicode 11 widths, the bundled font as a fallback; a pane takes the size of the browser typed in (`MacPanes.typed`); `mdLatency()`; `@xterm/headless` 6 (the predictive echo tests now use the browser's version) | worktree-MasterDeck-Terminal-192-web-terminal-lag | — |

@@ -28,7 +28,7 @@ import {
 } from "node:fs";
 import { canStop } from "@shared/cleanup";
 import { bandFor, boardKeyOf, mergeCatalog, modBand, modBoard, type ModBeat } from "@shared/modBand";
-import { heldViews } from "@shared/heldMessages";
+import { isTyping, heldViews } from "@shared/heldMessages";
 import { modsReloadOffer, MODS_OFF, type ModsStatus } from "@shared/mods";
 import { readFile, writeFile } from "node:fs/promises";
 import { hoursAccount, type SessionActivity } from "@shared/hours";
@@ -4455,18 +4455,26 @@ function registerIpc(): void {
       if (isRemote(e) && spec?.kind === "setup-claude")
         return { ok: false, replay: "", seq: 0, exited: true, message: "set up with Claude on the Mac" };
       // Spec §4: a browser's size never resizes a pane the Mac's window shows.
-      if (!isRemote(e)) macPanes.local(id, cols);
+      if (!isRemote(e)) macPanes.local(id, cols, rows);
       else [cols, rows] = macPanes.remoteSize(id, cols, rows) ?? [0, 0];
       // A browser gets the pane's screen as it stands, not its raw output (#192).
       return ptys.attach(id, spec, cols, rows, isRemote(e));
     },
   );
-  reg.on(CH.ptyWrite, (_e, id: string, data: string) =>
-    ptys.input(id, data),
-  );
+  reg.on(CH.ptyWrite, (e, id: string, data: string) => {
+    // The pane takes the size of whoever types into it: a browser's, then the window's again (#192).
+    const size = isTyping(data) ? macPanes.typed(id, isRemote(e)) : null;
+    if (size) ptys.resize(id, size[0], size[1]);
+    ptys.input(id, data);
+  });
   reg.on(CH.ptyResize, (e, id: string, cols: number, rows: number) => {
-    if (!isRemote(e)) macPanes.local(id, cols);
-    else if (!macPanes.remoteSize(id, cols, rows)) return;
+    if (!isRemote(e)) macPanes.local(id, cols, rows);
+    else if (!(cols > 0 && rows > 0)) {
+      // The browser's view went: a size it held goes back to the window.
+      const back = macPanes.remoteGone(id);
+      if (back) ptys.resize(id, back[0], back[1]);
+      return;
+    } else if (!macPanes.remoteSize(id, cols, rows)) return;
     // cols 0: the window hid the pane; nothing to resize.
     if (cols > 0 && rows > 0) ptys.resize(id, cols, rows);
   });

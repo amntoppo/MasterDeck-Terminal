@@ -1336,9 +1336,11 @@ here (needs `hooks.queue`).
   those flags out and, when the chat asks for another value, to say the bar's applies and that the
   user can change it there (the one way a conflict is handled). New chat keeps the bar; a + on
   another column (or the dialog) starts it again from there.
-- PTY size rule (spec §4, `MacPanes` in `main/remoteGuards.ts`): while the Mac window shows a pane
-  its size wins; a browser's size applies only to panes the Mac doesn't show (`cols 0` from the
-  window = hidden).
+- PTY size rule (spec §4, changed by #192; `MacPanes` in `main/remoteGuards.ts`): a pane the Mac
+  window doesn't show (`cols 0` from the window = hidden) takes a browser's size. A pane it shows
+  has the window's size until someone types into it from a browser (`pty:write` with `isTyping`
+  → `typed`): then it takes that browser's size, and keeps it until a key from the Mac, the
+  window showing or resizing it, or the browser's view going (`remoteGone`).
 - `main/send.ts` `Sender.send(session, text, masterUp, {from, force, held})`: a message never mixes
   with what the user is typing in the session's prompt (#123; spec
   `docs/superpowers/specs/2026-10-16-held-messages-design.md`). In order:

@@ -1840,8 +1840,9 @@ encrypted (the MasterDeck service only relays sealed messages it can't read). Ne
   page instead of on the Mac. Not on the web: signing in or out of the Mac's account, approving
   browsers, connecting GitHub accounts, the folder picker (a repo picker instead), opening editors,
   and turning Remote off.
-- **Terminal sizes:** while the Mac shows a terminal, its size wins; the browser's size applies
-  only to terminals the Mac isn't showing.
+- **Terminal sizes:** a terminal the Mac isn't showing takes the browser's size. One the Mac is
+  showing keeps the Mac's size while you only look; when you type into it in the browser it takes
+  the browser's size, and it goes back to the Mac's when you type or open it there.
 - **While it loads:** the page says what it is doing (Connecting…, Waiting for your Mac…, Loading
   sessions…). If the wait passes 15 seconds (reconnects don't restart it), or the Mac says it
   can't send, it says why (the server can't be reached, your Mac doesn't answer, no sessions
@@ -1880,8 +1881,8 @@ Open app.masterdeck.dev in the phone's browser (iPhone Safari, Android Chrome); 
   Picking a repository there turns the tab into a repository view (see Board View); **Reset** or
   **Back to board** returns to the board.
 - **Sign out** is on the Settings screen (bottom right).
-- Terminal size: as on any browser, the Mac's size wins while the Mac shows that terminal; a
-  terminal the Mac isn't showing takes the phone's width (about 45 columns).
+- Terminal size: as on any browser. A terminal the Mac isn't showing takes the phone's width
+  (about 45 columns); one the Mac is showing takes it once you type into it on the phone.
 
 ### Instant typing (web)
 
