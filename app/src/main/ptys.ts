@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import * as pty from "node-pty";
+import { Terminal } from "@xterm/headless";
+import { SerializeAddon } from "@xterm/addon-serialize";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { isSafeBgId, paneCommand } from "@shared/paneCommand";
 import type { PaneSpec } from "@shared/types";
 import type { PtyOpenResult } from "@shared/ipc";
@@ -8,6 +11,26 @@ import { isTyping } from "@shared/heldMessages";
 import { claudeFolder } from "./remoteGuards";
 
 const REPLAY_MAX = 200 * 1024;
+/** Lines of scrollback the mirror keeps, and so the most a snapshot carries. */
+const MIRROR_SCROLLBACK = 1000;
+/** A snapshot longer than this (characters) is taken again with less scrollback: it must fit one frame to a browser. */
+const SNAPSHOT_MAX = 400 * 1024;
+
+/** A pane's screen kept by a terminal with no display, so a view that attaches late gets the screen, not raw output. */
+interface Mirror {
+  term: Terminal;
+  serialize: SerializeAddon;
+}
+
+function mirror(cols: number, rows: number): Mirror {
+  const term = new Terminal({ cols, rows, scrollback: MIRROR_SCROLLBACK, allowProposedApi: true });
+  const serialize = new SerializeAddon();
+  // The addons are typed for the browser's Terminal; the one without a display has the same API for them.
+  term.loadAddon(serialize as never);
+  term.loadAddon(new Unicode11Addon() as never);
+  term.unicode.activeVersion = "11";
+  return { term, serialize };
+}
 
 interface Pane {
   /** What it runs (`PaneSpec.kind`). */
@@ -22,6 +45,8 @@ interface Pane {
   rows: number;
   /** When the user last typed into it (`input`); 0: never. */
   inputAt: number;
+  /** Its screen as it stands (`snapshot`); null if it could not be made. */
+  mirror: Mirror | null;
 }
 
 /**
@@ -145,7 +170,13 @@ export class PtyManager {
       cols: cols > 0 ? Math.max(cols, 2) : 120,
       rows: rows > 0 ? Math.max(rows, 2) : 34,
       inputAt: 0,
+      mirror: null,
     };
+    try {
+      pane.mirror = mirror(pane.cols, pane.rows);
+    } catch {
+      // no mirror: a late view gets the raw output, as before
+    }
     this.panes.set(id, pane);
     try {
       const proc = pty.spawn(cmd.file, cmd.args, {
@@ -166,6 +197,7 @@ export class PtyManager {
         if (!current()) return;
         pane.buffer = (pane.buffer + d).slice(-REPLAY_MAX);
         pane.seq += d.length;
+        pane.mirror?.term.write(d);
         this.send(`pty:data:${id}`, d, pane.seq);
       });
       proc.onExit(({ exitCode }) => {
@@ -208,6 +240,43 @@ export class PtyManager {
     return p ? { raw: p.buffer, cols: p.cols, rows: p.rows } : null;
   }
 
+  /**
+   * `open` for a browser: a pane that already ran answers with its screen as it stands (`snapshot`)
+   * instead of its raw output, which starts anywhere and was drawn at whatever size it had then.
+   */
+  async attach(id: string, spec: PaneSpec, cols: number, rows: number, remote = false): Promise<PtyOpenResult> {
+    const r = this.open(id, spec, cols, rows, remote);
+    if (!remote || !r.ok) return r;
+    const s = await this.snapshot(id);
+    return s ? { ...r, replay: s.replay, seq: s.seq } : r;
+  }
+
+  /**
+   * The pane's screen now as output that draws it (scrollback, screen, cursor, modes, the alternate
+   * screen), and the `seq` it stands at: output after it continues from exactly there.
+   */
+  snapshot(id: string): Promise<{ replay: string; seq: number } | null> {
+    const p = this.panes.get(id);
+    const m = p?.mirror;
+    if (!p || !m) return Promise.resolve(null);
+    const seq = p.seq;
+    return new Promise((resolve) => {
+      // Writes are parsed in order: this callback runs once everything up to `seq` is on the mirror, and before anything later.
+      m.term.write("", () => {
+        try {
+          let replay = "";
+          for (const scrollback of [MIRROR_SCROLLBACK, 200, 0]) {
+            replay = m.serialize.serialize({ scrollback });
+            if (replay.length <= SNAPSHOT_MAX) break;
+          }
+          resolve({ replay, seq });
+        } catch {
+          resolve(null);
+        }
+      });
+    });
+  }
+
   /** When the user last typed into the pane (0: never). */
   inputAt(id: string): number {
     return this.panes.get(id)?.inputAt ?? 0;
@@ -229,6 +298,11 @@ export class PtyManager {
     if (p && p.proc) {
       p.cols = Math.max(cols, 2);
       p.rows = Math.max(rows, 2);
+      try {
+        p.mirror?.term.resize(p.cols, p.rows);
+      } catch {
+        // a mirror that cannot follow is only a worse snapshot
+      }
     }
     try {
       p?.proc?.resize(Math.max(cols, 2), Math.max(rows, 2));
@@ -240,6 +314,7 @@ export class PtyManager {
   close(id: string): void {
     const p = this.panes.get(id);
     this.panes.delete(id);
+    p?.mirror?.term.dispose();
     try {
       p?.proc?.kill();
     } catch {

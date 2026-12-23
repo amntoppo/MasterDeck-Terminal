@@ -113,6 +113,8 @@ interface Conn {
   stateTimer?: NodeJS.Timeout
   ptyBuf: Map<string, { d: string; seq: unknown }>
   ptyTimer?: NodeJS.Timeout
+  /** When PTY data last went out (`flushPty`). */
+  ptyAt: number
 }
 
 /**
@@ -163,8 +165,11 @@ export class BrowserBridge {
         const buf = c.ptyBuf.get(arg!)
         const d = (buf?.d ?? '') + String(args[0])
         c.ptyBuf.set(arg!, { d, seq: args[1] })
-        if (d.length >= PTY_CHUNK) this.flushPty(c) // heavy output: don't wait to build one huge frame
-        else c.ptyTimer ??= setTimeout(() => this.flushPty(c), this.d.batchMs ?? 50)
+        // The first output after a quiet moment goes at once (a typed key's echo); what follows within
+        // batchMs is sent together when it ends. So at most one frame per batchMs, as before (#192).
+        const wait = (this.d.batchMs ?? 50) - (this.now() - c.ptyAt)
+        if (d.length >= PTY_CHUNK || (!c.ptyTimer && wait <= 0)) this.flushPty(c) // heavy output: don't wait to build one huge frame
+        else c.ptyTimer ??= setTimeout(() => this.flushPty(c), Math.max(wait, 0))
       } else {
         if (ev === CH.ptyExit) this.flushPty(c)
         void this.out(c, { k: 'ev', ev, ...(arg !== undefined ? { arg } : {}), v: args })
@@ -331,7 +336,7 @@ export class BrowserBridge {
       else close()
       return
     }
-    this.conns.set(m.b, { b: m.b, name: known.name, pub: known.publicKey, state: 'hs1', subs: new Set(), visible: true, device: null, replaced: !!old, calls: [], patches: false, n: 0, resyncAt: -Infinity, stateAt: 0, ptyBuf: new Map() })
+    this.conns.set(m.b, { b: m.b, name: known.name, pub: known.publicKey, state: 'hs1', subs: new Set(), visible: true, device: null, replaced: !!old, calls: [], patches: false, n: 0, resyncAt: -Infinity, stateAt: 0, ptyBuf: new Map(), ptyAt: -Infinity })
   }
 
   private async onFrame(b: string, d: string): Promise<void> {
@@ -515,6 +520,7 @@ export class BrowserBridge {
   private flushPty(c: Conn): void {
     clearTimeout(c.ptyTimer)
     c.ptyTimer = undefined
+    if (c.ptyBuf.size) c.ptyAt = this.now()
     for (const [id, { d, seq }] of c.ptyBuf)
       for (let at = 0; at < d.length; ) {
         let end = Math.min(d.length, at + PTY_CHUNK)

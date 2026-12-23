@@ -459,6 +459,16 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **Web terminal, first part (#192)** is built on branch
+  `worktree-MasterDeck-Terminal-192-web-terminal-lag` (draft PR, not merged, **not installed**, the
+  web app not deployed). An echo is no longer held 50 ms by the bridge; a browser attaches to the
+  pane's screen (`PtyManager.attach` / `snapshot`), a tab shown again is drawn afresh, the web
+  draws with WebGL, widths are Unicode 11 everywhere, `mdLatency()` in the browser's console
+  measures key to echo (REMOTE "The web terminal", OPERATIONS "Measuring the web terminal").
+  Checked: typecheck, vitest, `npm run build`, `build:web`, the web preview in Chrome (WebGL on,
+  typing, the redraw after a hidden tab). **Not checked**: a real Mac and browser over the relay,
+  so no before/after figures yet. Open (TODO, both P1): the direct browser-to-Mac line, and the
+  size of a pane the Mac's window shows.
 - **Visualize a session (#189)** is built on branch
   `worktree-MasterDeck-Terminal-189-visualize-session` (draft PR, not merged, **not installed**:
   the rebuild of the real app waits for the user's word). A pinned **Visualize** tab per session

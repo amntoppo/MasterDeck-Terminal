@@ -1174,6 +1174,10 @@ here (needs `hooks.queue`).
   `builder`, `ticket-builder`, `pr-review`, `gh-login`, `claude-here`, `setup-claude`; command from `shared/paneCommand.ts`). Keeps a 200 KB replay buffer
   and a cumulative `seq` (characters emitted) so a view that mounts later replays and then drops
   data already covered. Output goes out as `pty:data:<id>` / `pty:exit:<id>` through `emit`.
+  It also keeps each pane's screen in a terminal with no display (`mirror`: `@xterm/headless`,
+  serialize and Unicode 11 addons, resized with the PTY): `snapshot(id)` answers the output that
+  draws the screen as it stands and its `seq`, and `attach` (what `pty:open` calls) gives a
+  browser that instead of the raw buffer (#192, [REMOTE § The web terminal](REMOTE.md#the-web-terminal-192)).
   Closing a pane kills only `claude attach`; the background session keeps running.
 - The Board's ticket builder (`ticket-builder` spec `{resume, prompt, tab?, account?}`): one account,
   pane `ticket-builder:<gen>`, `claude -n md-ticket-builder` in `<home>/ticket-builder/`, exactly as
@@ -2626,8 +2630,10 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
   On a phone the panel is a full-screen sheet (`web.css`, `.app.phone > .notes-panel`) and `App.tsx`
   closes it when a screen is chosen (another tab, the palette, a More dialog); unsaved text is saved
   first (the panel's unmount flushes).
-- Terminals: `TerminalView` (xterm 6 + fit + search; replay/seq handling; Cmd+C/V; size only from
-  the visible view; on the web all output goes through `predictiveEcho`).
+- Terminals: `TerminalView` (xterm 6 + fit + search + Unicode 11 widths; replay/seq handling;
+  Cmd+C/V; size only from the visible view; on the web all output goes through `predictiveEcho`,
+  the view on screen draws with WebGL, a tab shown again attaches afresh, and keys are timed for
+  `mdLatency()`: [REMOTE § The web terminal](REMOTE.md#the-web-terminal-192)).
 - Web gating: `web.ts` — `isWeb()` (`deck().platform === 'web'`), `can(method)`, `WEB_VIEWS`,
   `screenOk`, `shortcutOk`, `actionOk`, `keyPlatform`. `webConfirm.ts` + `WebConfirm.tsx` replace
   native dialogs on the web. `repoPicker.ts` + `RepoPicker.tsx` replace the folder picker (`listOnly`: the workspace repositories and no typed path, for the Start dialog).

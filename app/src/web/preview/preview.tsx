@@ -118,7 +118,8 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
   const echo = (id: string, d: string) => {
     // Show what was sent: printable text as is, control bytes as ^X / ESC[..
     const shown = d.replace(/\x1b/g, '⎋').replace(/[\x00-\x1f]/g, (c) => (c === '\r' ? '\r\n' : `^${String.fromCharCode(c.charCodeAt(0) + 64)}`))
-    for (const cb of pty.get(id) ?? []) cb(shown, ++seq)
+    seq += shown.length // as the Mac counts: characters so far
+    for (const cb of pty.get(id) ?? []) cb(shown, seq)
   }
   // Notes in memory: what the Mac's store does, in the shapes of DeckApi, so the panel can be looked at.
   const notes = new Map<string, Note>()

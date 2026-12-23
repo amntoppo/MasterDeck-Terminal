@@ -4457,7 +4457,8 @@ function registerIpc(): void {
       // Spec §4: a browser's size never resizes a pane the Mac's window shows.
       if (!isRemote(e)) macPanes.local(id, cols);
       else [cols, rows] = macPanes.remoteSize(id, cols, rows) ?? [0, 0];
-      return ptys.open(id, spec, cols, rows, isRemote(e));
+      // A browser gets the pane's screen as it stands, not its raw output (#192).
+      return ptys.attach(id, spec, cols, rows, isRemote(e));
     },
   );
   reg.on(CH.ptyWrite, (_e, id: string, data: string) =>

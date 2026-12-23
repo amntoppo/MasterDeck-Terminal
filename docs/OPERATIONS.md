@@ -845,6 +845,24 @@ Reference numbers: before patches ~145 MB / 55 min (busy sessions); after (web t
 715 bytes / 2 min. The web bridge sent 134 MB / 3 min before state patches; the after-number with
 a tab open is still to be measured (TODO).
 
+## Measuring the web terminal
+
+Key to echo, in the browser (#192). Open the web app, a session's terminal, and at an idle prompt
+(nothing printing) type about 30 characters, slowly enough to tell them apart. Then in the
+browser's console:
+
+```js
+mdLatency()          // { n, p50, p95, max } in ms: a key to the next output of its terminal
+mdLatency('reset')   // start over
+```
+
+It times the real echo from the Mac, so it reads the same with instant typing on or off. It is
+only in the web page, so it measures an older Mac too: for a before/after of a Mac-side change,
+read it with the old app, update the Mac, read it again from the same place on the same network.
+What to expect: about two round trips to Cloudflare (one for the key, one for the echo), plus up
+to 50 ms more on a Mac from before #192 (its batch held every echo). `curl -s
+https://dev.masterdeck.dev/cdn-cgi/trace | grep colo` names the Cloudflare site a machine reaches.
+
 ## Troubleshooting
 
 | Symptom | Fix |

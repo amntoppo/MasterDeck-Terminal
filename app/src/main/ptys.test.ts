@@ -6,14 +6,30 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 // node-pty is replaced for this whole file, before anything loads it: no test here can start a
 // process, whatever PtyManager does (a red test included).
 const spawned = vi.hoisted(() => [] as { file: string; args: string[]; cwd: string }[])
+/** What each started process "prints": call one to feed its pane output. */
+const outputs = vi.hoisted(() => [] as ((d: string) => void)[])
 vi.mock('node-pty', () => ({
   spawn: (file: string, args: string[], o: { cwd: string }) => {
     spawned.push({ file, args, cwd: o.cwd })
-    return { onData: () => {}, onExit: () => {}, write: () => {}, resize: () => {}, kill: () => {} }
+    return { onData: (cb: (d: string) => void) => void outputs.push(cb), onExit: () => {}, write: () => {}, resize: () => {}, kill: () => {} }
   },
 }))
 
+import { Terminal } from '@xterm/headless'
 import { PtyManager, startDir } from './ptys'
+
+/** The screen a terminal of that size shows after `raw`, and where its cursor is. */
+function drawn(raw: string, cols: number, rows: number): Promise<{ lines: string[]; x: number; y: number; alt: boolean }> {
+  const t = new Terminal({ cols, rows, allowProposedApi: true })
+  return new Promise((resolve) =>
+    t.write(raw, () => {
+      const b = t.buffer.active
+      const lines = Array.from({ length: rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) ?? '')
+      resolve({ lines, x: b.cursorX, y: b.cursorY, alt: b.type === 'alternate' })
+      t.dispose()
+    }),
+  )
+}
 
 
 describe('startDir', () => {
@@ -28,7 +44,36 @@ describe('startDir', () => {
 })
 
 describe('PtyManager', () => {
-  beforeEach(() => void (spawned.length = 0))
+  beforeEach(() => void ((spawned.length = 0), (outputs.length = 0)))
+  it('a browser that attaches late gets the screen as it stands, not the raw output (#192)', async () => {
+    const { m, tmp } = manager()
+    // A new pane has nothing to show yet.
+    expect(await m.attach('p1', { kind: 'shell', cwd: tmp }, 40, 6, true)).toMatchObject({ ok: true, replay: '', seq: 0 })
+    // A full-screen program: the alternate screen, colours, a box, then far more output than the raw replay keeps.
+    const start = '\x1b[?1049h\x1b[H\x1b[31m┌──┐\x1b[0m\r\n│hi│\r\n└──┘'
+    outputs[0](start)
+    const noise = '\x1b[5;1Hspin \x1b[K'
+    let total = start.length
+    for (let i = 0; i < 30_000; i++, total += noise.length) outputs[0](noise)
+    outputs[0]('\x1b[5;1Hdone\x1b[K')
+    total += '\x1b[5;1Hdone\x1b[K'.length
+    const r = await m.attach('p1', { kind: 'shell', cwd: tmp }, 0, 0, true)
+    expect(r).toMatchObject({ ok: true, seq: total })
+    expect(r.replay.length).toBeLessThan(2000) // one screen, not 200 KB of redraws
+    const screen = await drawn(r.replay, 40, 6)
+    expect(screen).toEqual({ lines: ['┌──┐', '│hi│', '└──┘', '', 'done', ''], x: 4, y: 4, alt: true })
+    // The Mac's window still gets the raw output: its own views replay it as before.
+    expect(m.open('p1', { kind: 'shell', cwd: tmp }, 0, 0).replay.endsWith('done\x1b[K')).toBe(true)
+  })
+  it('a snapshot follows the size of the pane', async () => {
+    const { m, tmp } = manager()
+    m.open('p1', { kind: 'shell', cwd: tmp }, 20, 4)
+    outputs[0]('0123456789abcdefghij0123456789')
+    m.resize('p1', 30, 4)
+    const s = await m.snapshot('p1')
+    expect((await drawn(s!.replay, 30, 4)).lines[0]).toBe('0123456789abcdefghij0123456789')
+    expect(await m.snapshot('nope')).toBeNull()
+  })
   function manager() {
     const sent: string[] = []
     const tmp = mkdtempSync(join(tmpdir(), 'ws-'))
