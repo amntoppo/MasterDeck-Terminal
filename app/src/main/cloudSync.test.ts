@@ -327,8 +327,9 @@ describe('CloudSync', () => {
     const srv = await server({ nopong: true })
     const { s } = sync(srv.url, { pingMs: 40 })
     s.start()
-    await until(() => srv.conns.length === 2, 3000)
-    expect(srv.got.filter((m) => m.t === 'hello').length).toBeGreaterThanOrEqual(2)
+    // The hello comes a moment after its connection: wait for it, not for the connection alone.
+    await until(() => srv.got.filter((m) => m.t === 'hello').length >= 2)
+    expect(srv.conns.length).toBeGreaterThanOrEqual(2)
   })
 
   it('a backend address the socket library rejects is an error, not a crash, and is retried', async () => {
