@@ -11,7 +11,7 @@ import { BoardFlow, LinkedSteps } from "./boardFlow";
 import { PrWatch, prStatesFor } from "./prWatch";
 import { canSend } from "@shared/send";
 import { resolveTheme, type ThemePref } from "@shared/themes";
-import { handedOver, parseWatchRequest } from "@shared/watches";
+import { canDeliver, handedOver, parseWatchRequest } from "@shared/watches";
 import { spawn, spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -57,6 +57,7 @@ import {
   type SetupTool,
 } from "@shared/ipc";
 import { diffEvents, newlyNeedsInput } from "@shared/notify";
+import { DEEP_LINK_SCHEME, deepLinkArg, findLinkedSession, parseDeepLink, type LinkOffer } from "@shared/deepLink";
 import { inboxNotice, type InboxItem } from "@shared/inbox";
 import { isSafeBgId } from "@shared/paneCommand";
 import { isClaudeCommand, tasklistImage } from "@shared/procs";
@@ -111,7 +112,20 @@ import {
 } from "@shared/clone";
 import { ModCatalog, ModOff } from "./modOff";
 import { SessionGroupStore } from "./sessionGroups";
+import { SharedPrStore } from "./sharedPrs";
+import { byPr, sharedMessage, sharedPrUrl, type SharedOutbox, type SharedPart, type SharedPrOp } from "@shared/sharedPr";
 import { NotesStore } from "./notes";
+import { ActivityLog } from "./activityLog";
+import {
+  activityAnswer,
+  diffActivity,
+  inboxEvent,
+  meetingEvent,
+  noteEvent,
+  releaseEvents,
+  runEvent,
+  type ActivityEvent,
+} from "@shared/activityLog";
 import { Scheduler } from "./sched";
 import { SCHED_TICK_MS } from "@shared/sched";
 import { guardSessions, MeetingsIpc } from "./meetingsIpc";
@@ -245,7 +259,7 @@ import { PeerStore } from "./peers";
 import { MAX_PEERS } from "@shared/peers";
 import { PeerSync } from "./peerSync";
 import { SessionProcs } from "./sessionProcs";
-import { isPortUrl } from "@shared/sessionProcs";
+import { isPortUrl, procsAllForRemote } from "@shared/sessionProcs";
 import { isWebLink } from "@shared/termLinks";
 import {
   installStatusline,
@@ -261,6 +275,29 @@ const keychain: SafeStore = SMOKE ? NO_KEYCHAIN : safeStorage;
 // Dev aid: a separate profile so a test run never shares storage with the installed app.
 if (process.env.MASTERDECK_USER_DATA)
   app.setPath("userData", process.env.MASTERDECK_USER_DATA);
+
+// masterdeck:// links (shared/deepLink.ts). macOS hands them to the running app (`open-url`, also
+// before it is ready). Windows and Linux start a second process with the link as an argument,
+// which hands it to the first one (`second-instance`) and quits; the lock is per user-data folder,
+// so an isolated test app is its own instance. Packaged builds only: `npm run dev` shares the
+// installed app's user data and must still start beside it.
+if (
+  process.platform !== "darwin" &&
+  app.isPackaged &&
+  !app.requestSingleInstanceLock()
+) {
+  console.log("MasterDeck is already running: handed it the arguments and quit");
+  app.exit(0);
+}
+app.on("open-url", (e, url) => {
+  e.preventDefault();
+  openDeepLink(url);
+});
+app.on("second-instance", (_e, argv) => {
+  const link = deepLinkArg(argv);
+  if (link) openDeepLink(link);
+  else showWindow();
+});
 
 let win: BrowserWindow | null = null;
 // The browser bridge (app.masterdeck.dev); every renderer event also goes to it.
@@ -318,6 +355,9 @@ const clones = new CloneStore(join(paths.home, "session-clones.json"));
 const modOff = new ModOff(join(paths.home, "mod-off.json"));
 /** The session list's tabs (#146). */
 const sessionGroups = new SessionGroupStore(join(paths.home, "session-groups.json"));
+// Shared PRs (Details → GitHub → Shared PR): a main session and contributor sessions on one PR.
+const sharedPrs = new SharedPrStore(join(paths.home, "shared-prs.json"), join(paths.home, "shared-prs"));
+sharedPrs.load();
 const modCatalog = new ModCatalog(join(paths.home, "mod-catalog.json"));
 // Test aid: MASTERDECK_MEETINGS_FIXTURE=<dir> (isolated launches only) puts a meeting and its note
 // on disk, before the notes are read.
@@ -369,12 +409,41 @@ async function reloadMods(): Promise<CliResult> {
     ? { ok: done > 0, message: `Reloading ${done} of ${idle.length}. ${failed.join("; ")}` }
     : { ok: true, message: `Reloading plugins in ${done} session${done === 1 ? "" : "s"}.` };
 }
+// The Dashboard's activity log (#183): <home>/activity.jsonl, read through activity:list only; never
+// in AppState or the remote snapshot. Fed by the state callback (diffActivity) and the stores' hooks
+// below, each through logActivity, so a failure there never breaks the callback or a store's write.
+/** When this process started: what the state carries from caches read before it is not news. */
+const processStart = Date.now();
+const activity = new ActivityLog(join(paths.home, "activity.jsonl"), {
+  onChange: () => emit(CH.activityChanged),
+});
+function logActivity(what: string, make: () => ActivityEvent | ActivityEvent[] | null): void {
+  try {
+    const e = make();
+    for (const x of Array.isArray(e) ? e : e ? [e] : []) activity.add(x);
+  } catch (err) {
+    console.error(`activity: ${what}: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
+  }
+}
+/**
+ * The release lines already logged (subjects), read from the log once, so a restart does not repeat
+ * them. The log keeps 14 days: an offer still pending after that may be logged once more.
+ */
+let releasesSeen: Set<string> | null = null;
+function logRelease(s: UpdateState): void {
+  logActivity("release", () => releaseEvents(s, (releasesSeen ??= activity.subjects("release")), Date.now()));
+}
+
 // The user's notes. They leave this process two ways only: as answers of the notes handlers below,
 // and in this change event (a note's NoteMeta: its title, 120-character preview, ticket, `link` (the
 // session's key and name, a ticket) and `meeting` (id, title, time), to the window and to web tabs
 // that subscribed; never the text). Sessions may add to them (pumpNoteRequests) but never read them.
+// The activity log gets "a note was added" and the note's id only (noteEvent).
 const notes = new NotesStore(join(paths.home, "notes"), {
-  onChange: (c) => emit(CH.notesChanged, c),
+  onChange: (c) => {
+    emit(CH.notesChanged, c);
+    logActivity("note", () => noteEvent(c, Date.now()));
+  },
   repoOf: (repo) => fullRepo(repo),
 });
 // Side questions (Tools → BTW): asked through a forked `claude -p`, and `/btw` typed in a
@@ -408,6 +477,7 @@ const scheduler = new Scheduler(join(paths.home, "schedules.json"), {
     emit(CH.schedChanged);
     sources.changed();
   },
+  onRun: (r) => logActivity("schedule", () => runEvent(r, Date.now())),
 });
 const btwStore = new BtwStore(join(paths.home, "btw"), (ev) => emit(CH.btwEvent, ev));
 const btwAsker = new BtwAsker(btwStore, () => claudeBin, env, paths.projectsDir);
@@ -1098,7 +1168,11 @@ const sources = new Sources(
     if (sources.isHealthy("agents") && state.sessions.length) {
       sessionGroups.claim(state.sessions);
       sessionGroups.prune(new Set(state.sessions.map((s) => s.key)));
+      // A merged or closed shared PR ends; a session no longer listed leaves it.
+      sharedPrs.prune(new Set(state.sessions.map((s) => s.key)), (url) => byPr(state.prLive, url)?.state ?? null);
     }
+    state.sharedPrs = sharedPrs.views();
+    deliverShared(state.sessions);
     state.sessionGroups = sessionGroups.all();
     state.held = heldViews(heldStore.list());
     const beats = deckHooks.modBeats();
@@ -1129,6 +1203,11 @@ const sources = new Sources(
           workflows().builtinsFor(s.sessionId).includes("pr-watch"),
         Date.now(),
         (url) => watchOwner(url, state),
+        // A shared PR's running main session takes its watch (one that ended takes nothing).
+        (url) => {
+          const main = sharedPrs.list().find((p) => p.url === sharedPrUrl(url))?.main;
+          return main && state.sessions.some((x) => x.key === main && x.state !== "done") ? main : null;
+        },
       );
     } catch (e) {
       console.error(`PR watch: ${String(e)}`);
@@ -1140,6 +1219,7 @@ const sources = new Sources(
       console.error(`queue after a loop: ${String(e)}`);
     }
     emit(CH.state, state);
+    resolveDeepLink();
     // The session list is in: commands that waited while MasterDeck was closed can run now.
     if (!sessionsLoaded && sources.isHealthy("agents")) {
       sessionsLoaded = true;
@@ -1164,6 +1244,7 @@ const sources = new Sources(
       console.error(`remote sync: ${String(e)}`);
     }
     notify(diffEvents(prev, state, focused));
+    logActivity("state", () => diffActivity(prev, state, Date.now(), processStart));
     // Dock badge: the Needs-you count.
     if (state.settings.dockBadge) app.setBadgeCount(state.inbox.open.length);
     else if (prev?.settings.dockBadge) app.setBadgeCount(0);
@@ -1187,6 +1268,59 @@ const sources = new Sources(
   () => readGhCacheStatus(undefined, undefined, isMulti(getConfig())),
 );
 sources.setPeerStore(peerStore);
+sources.setSharedPrs(sharedPrs);
+/** Sessions a shared-PR message is being typed into. */
+const sharingNow = new Set<string>();
+/** Per session: no new message before this time (after a send, and after a failed one). */
+const sharingWait = new Map<string, number>();
+/**
+ * Type what waits for each session on a shared PR (its roles, PRs it left) as one message once its
+ * turn is over. ponytail: after a send the session's state comes from the next agents poll, so a
+ * fixed 30 s pause keeps a second message out of the turn the first one started; an event from
+ * the session's own hooks would be exact.
+ */
+function deliverShared(sessions: Session[]): void {
+  const byKey = new Map<string, SharedOutbox[]>();
+  for (const o of sharedPrs.outbox()) byKey.set(o.key, [...(byKey.get(o.key) ?? []), o]);
+  for (const [key, items] of byKey) {
+    if (sharingNow.has(key) || (sharingWait.get(key) ?? 0) > Date.now()) continue;
+    const s = sessions.find((x) => x.key === key);
+    if (!s || s.state === "done" || !canDeliver(s)) continue;
+    const briefs = sources.sharedBriefsFor(key);
+    const parts: SharedPart[] = [];
+    const done: SharedOutbox[] = [];
+    for (const o of items) {
+      const ref = parsePrUrl(o.url);
+      const b = briefs.find((x) => x.pr.url === o.url);
+      if (o.kind === "left" && ref) parts.push({ kind: "left", pr: ref });
+      // A role whose PR it left before it was told is dropped.
+      else if (o.kind === "role" && b) parts.push({ kind: "role", brief: b.text });
+      done.push(o);
+    }
+    if (!parts.length) {
+      for (const o of done) sharedPrs.sent(o);
+      continue;
+    }
+    sharingNow.add(key);
+    sharingWait.set(key, Date.now() + 30_000);
+    void sender
+      .send(s, sharedMessage(parts), sendMasterUp(true, latest?.master.kind), { from: "Shared PR" })
+      .then(
+        (r) => {
+          if (r.ok) for (const o of done) sharedPrs.sent(o);
+          else {
+            sharingWait.set(key, Date.now() + 60_000);
+            console.error(`shared PR: could not tell ${s.name}: ${r.message}`);
+          }
+        },
+        (e) => {
+          sharingWait.set(key, Date.now() + 60_000);
+          console.error(`shared PR: could not tell ${s.name}: ${String(e)}`);
+        },
+      )
+      .finally(() => sharingNow.delete(key));
+  }
+}
 /** Summarize a session from its transcript (the Summary panel's button and PeerSync). */
 async function makeSummaryFor(key: string) {
   const s = latest?.sessions.find((x) => x.key === key);
@@ -1256,6 +1390,66 @@ function showWindow(): boolean {
   win.show();
   win.focus();
   return true;
+}
+
+/**
+ * A masterdeck:// link waiting for the window and the session list (a link can start the app), or
+ * a refused link's message waiting for the window.
+ */
+let pendingLink: { id: string; at: number } | { error: string } | null = null;
+const LINK_WAIT_MS = 60_000;
+
+/** A masterdeck:// link was opened: bring the app forward and, once the sessions are listed, open its session. */
+function openDeepLink(raw: string): void {
+  const link = parseDeepLink(raw);
+  // Never a window of its own: until whenReady has made it (it awaits the login shell first) the
+  // link waits in pendingLink, and the window is the one whenReady makes.
+  if (showWindow() && process.platform === "darwin")
+    // From a browser the app is in the background: a window brought forward alone stays behind it.
+    app.focus({ steal: true });
+  if (!link) console.error(`deep link refused: ${String(raw).slice(0, 200)}`);
+  pendingLink = link
+    ? { id: link.id, at: Date.now() }
+    : { error: "That MasterDeck link is not one MasterDeck can open." };
+  resolveDeepLink();
+  setTimeout(resolveDeepLink, LINK_WAIT_MS + 1_000);
+}
+
+/** Tell the window why a link opened nothing (a toast; never the web app). */
+function linkMissed(message: string): void {
+  win?.webContents.send(CH.linkMissed, message);
+}
+
+/**
+ * Open the waiting link's session once the window has loaded and `claude agents` has answered
+ * (called from the state callback too). A link to no listed session asks: Resume (its conversation
+ * found on disk) or New session; it never guesses another session.
+ * Sent to the window only: a link opened on the Mac does not move a browser's view.
+ */
+function resolveDeepLink(): void {
+  const p = pendingLink;
+  if (!p || !win || win.webContents.isLoading()) return;
+  if ("error" in p) {
+    pendingLink = null;
+    linkMissed(p.error);
+    return;
+  }
+  const loaded = latest !== null && sources.isHealthy("agents");
+  if (!loaded && Date.now() - p.at < LINK_WAIT_MS) return;
+  pendingLink = null;
+  const s = loaded ? findLinkedSession(latest?.sessions ?? [], p.id) : null;
+  if (s) win.webContents.send(CH.focusSession, s.key);
+  else if (loaded) {
+    const t = sources.linkTarget(p.id, latest?.sessions ?? []);
+    if (t.kind === "listed") win.webContents.send(CH.focusSession, t.key);
+    else if (t.kind === "hidden")
+      linkMissed("That session is running, but not in the session list (a builder or review session).");
+    else {
+      const offer: LinkOffer = { id: p.id, ended: t.kind === "ended" ? t.ended : null };
+      win.webContents.send(CH.linkOffer, offer);
+    }
+  } else
+    linkMissed("The session list did not load: open the link again in a moment.");
 }
 
 /** Bring the window forward, showing a Needs-you item (or a session, or the list). */
@@ -1357,8 +1551,11 @@ function notifyItem(entry: Parameters<typeof inboxNotice>[0]): void {
 }
 
 // Needs you: a new item announces itself (the inbox's events; items there at startup stay quiet).
+// A resolution is logged (not a dismissed one, nor an item the last run left that is gone at launch);
+// the inbox resolves nothing while it is silent.
 sources.inbox.on("event", (e) => {
   if (e.type === "added") notifyItem(e.entry);
+  else if (e.type === "resolved") logActivity("inbox", () => inboxEvent(e.entry, Date.now(), processStart));
 });
 
 /** Answer the menu on a session's screen, if it is still the question the user saw. */
@@ -2846,6 +3043,11 @@ function registerIpc(): void {
   });
   // Schedules (#140). The web asked with webConfirm before a delete; the window asks here.
   reg.handle(CH.schedList, () => scheduler.list());
+  // The Dashboard's Timeline (#183): activityAnswer checks the range (at most 31 days).
+  // A web tab gets meetings without their titles (forRemote): meetings are the Mac's only.
+  reg.handle(CH.activityList, (e, since: unknown, until: unknown) =>
+    activityAnswer((s, u) => activity.list(s, u), since, until, isRemote(e)),
+  );
   reg.handle(CH.schedSave, (_e, input: unknown) => scheduler.save(input));
   reg.handle(CH.schedEnable, (_e, id: unknown, on: unknown) =>
     typeof id === "string" ? scheduler.enable(id, on === true) : { ok: false, message: "no schedule" },
@@ -3935,6 +4137,16 @@ function registerIpc(): void {
     sources.changed();
     return { ok: true, message: `${mod} is ${on ? "on" : "off"} in this session.` };
   });
+  // Details → GitHub → Shared PR; the op is checked by applySharedOp. A join must name a running session.
+  reg.handle(CH.sharedPrAct, (_e, op: unknown) => {
+    const live = new Set((latest?.sessions ?? []).filter((s) => s.state !== "done").map((s) => s.key));
+    const r = sharedPrs.act(op as SharedPrOp, live);
+    if (r.ok) sources.changed();
+    return r;
+  });
+  reg.handle(CH.sharedPrLog, (_e, url: unknown) =>
+    typeof url === "string" && url.length < 300 ? sharedPrs.readLog(url) : { ok: false, message: "bad PR" },
+  );
   // The session list's tabs (#146); the op is checked by applyGroupOp. Shown with the next state.
   reg.handle(CH.sessionGroupsAct, (_e, op: unknown) => {
     const o = op as { op?: unknown; key?: unknown; group?: unknown } | null;
@@ -3999,6 +4211,19 @@ function registerIpc(): void {
       ? sessionProcs.output(key, pid as number)
       : { ok: false, message: "bad request" },
   );
+  // One read for every caller: concurrent asks share it, and an answer younger than 15 s is reused.
+  reg.handle(CH.procsAll, async (e) => {
+    const all = await sessionProcs.shared(() =>
+      (latest?.sessions ?? []).map((s) => ({
+        key: s.key,
+        pid: s.state === "done" ? null : s.pid,
+        cwd: s.cwd || null,
+        worktrees: (latest?.sessionWorktrees[s.key] ?? []).map((w) => w.path),
+      })),
+    );
+    // A stray was started by anyone, not a session: a web tab gets its name and folder's name only.
+    return isRemote(e) ? procsAllForRemote(all) : all;
+  });
   reg.on(CH.openPort, (e, url: unknown) => {
     if (!isRemote(e) && isPortUrl(url)) void shell.openExternal(url);
   });
@@ -4254,6 +4479,7 @@ function makeUpdater(): Updater {
     win?.webContents.send(CH.updateChanged, s);
     setAppMenu(s);
     announceUpdate(s);
+    logRelease(s);
   });
   return u;
 }
@@ -4397,6 +4623,7 @@ const confirmStopRecording = oneAtATime(async (parent: BrowserWindow | null, the
 // nothing at startup asks macOS for the microphone or the screen (spec §1, meetingsStartup.test.ts).
 const meetings = new MeetingsIpc({
   platform: process.platform,
+  onMeetingEnded: (m) => logActivity("meeting", () => meetingEvent(m, Date.now())),
   meetings: () => sources.getSettings().meetings,
   setMeetings: (m) => {
     sources.setSettings({ ...sources.getSettings(), meetings: m });
@@ -4681,6 +4908,7 @@ app.whenReady().then(async () => {
   claudeBin = await resolveClaude(env());
   updater = makeUpdater();
   setAppMenu(updater.state());
+  logRelease(updater.state());
   registerIpc();
   // masterdeck-media://meeting/<id>/audio → that meeting's audio.webm, nothing else. The window's
   // session only: the capture window's partition has no such scheme, and the web bridge never relays it.
@@ -4896,7 +5124,16 @@ app.whenReady().then(async () => {
   // The microphone and screen capture: never for the window, only for the meetings capture
   // partition and only while the user agrees. Sets handlers only; asks macOS nothing.
   guardSessions(app, session, () => meetingsAgreed(sources.getSettings()));
+  // Packaged builds own masterdeck:// (electron-builder's `protocols` declares it in the bundle and
+  // the installer too); a dev or isolated run never takes it from the installed app.
+  if (app.isPackaged && process.env.MASTERDECK_ISOLATED !== "1" && !SMOKE)
+    app.setAsDefaultProtocolClient(DEEP_LINK_SCHEME);
   createWindow();
+  // Started by a link (Windows/Linux pass it as an argument; so can a test run on any platform).
+  {
+    const link = deepLinkArg(process.argv.slice(1));
+    if (link) openDeepLink(link);
+  }
   // Meetings' Delete audio after timer: timers only now; the first look is minutes later.
   meetings.background();
   // The OS switching light/dark while the setting is System.

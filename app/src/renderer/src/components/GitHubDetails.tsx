@@ -17,6 +17,7 @@ import type { TrackedThread } from "@shared/prWatch";
 import type { NoteMeta } from "@shared/notes";
 import type { NoteTarget } from "@shared/noteEditor";
 import type { AppState, Session } from "@shared/types";
+import { byPr, samePr, sharedBrief, sharedLabel, sharedLogHeader, sharedPrUrl, type SharedLogAnswer, type SharedPrView, type SharedRole } from "@shared/sharedPr";
 import { deck, useNow } from "../deck";
 import { ticketNote } from "../notes";
 import { can } from "../web";
@@ -173,6 +174,7 @@ export function GitHubDetails({ session: s, state, notes, onNote }: Props) {
       <section className="dsec gh-list">
         <TicketRow session={s} state={state} ticket={t} notes={notes} onNote={onNote} {...rowProps} />
         <PrsRow urls={prUrls} state={state} watches={watches} now={now} {...rowProps} />
+        {can("sharedPrAct") && <SharedPrRows session={s} state={state} ownPrs={prUrls} {...rowProps} />}
         {monitors.length > 0 && <MonitorsRow monitors={monitors} now={now} {...rowProps} />}
         {!t && !prUrls.length && !monitors.length && (
           <Empty>Nothing on GitHub for this session yet: no ticket, PR or monitor.</Empty>
@@ -705,6 +707,314 @@ function WatchEvents({ watch: w, now }: { watch: WatchInfo; now: number }) {
         <Empty>
           The last {events.length} of {w.events}; earlier ones are not kept.
         </Empty>
+      )}
+    </div>
+  );
+}
+
+const ROLE: Record<SharedRole, string> = { main: "main session", contributor: "contributor" };
+
+/** A shared PR's work log, read while its row is open and every 15 s. */
+function useSharedLog(url: string): SharedLogAnswer | null {
+  const [log, setLog] = useState<SharedLogAnswer | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const read = () =>
+      Promise.resolve(deck().sharedPrLog(url)).then(
+        (r) => alive && setLog(r),
+        (e) => alive && setLog({ ok: false, message: String(e) }),
+      );
+    void read();
+    const t = setInterval(read, 15_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [url]);
+  return log;
+}
+
+type ShareNote = { ok: boolean; text: string } | null;
+type ShareOp = Parameters<ReturnType<typeof deck>["sharedPrAct"]>[0];
+
+/** Send one op; the note says how it went. */
+function useShareAct(): [ShareNote, (n: ShareNote) => void, (op: ShareOp) => Promise<boolean>] {
+  const [note, setNote] = useState<ShareNote>(null);
+  const act = (op: ShareOp) =>
+    Promise.resolve(deck().sharedPrAct(op)).then(
+      (r) => {
+        setNote({ ok: r.ok, text: r.message });
+        return r.ok;
+      },
+      (e) => {
+        setNote({ ok: false, text: String(e) });
+        return false;
+      },
+    );
+  return [note, setNote, act];
+}
+
+const prTitle = (u: string, state: AppState) => byPr(state.prLive, u)?.title ?? state.prs.find((p) => samePr(p.url, u))?.title ?? "";
+const prChoice = (u: string, state: AppState) => {
+  const m = /github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/.exec(u);
+  const t = prTitle(u, state);
+  return `${m ? `${m[1]}/${m[2]}#${m[3]}` : u}${t ? ` · ${t.slice(0, 60)}` : ""}`;
+};
+
+/**
+ * Details → GitHub → Shared PR: several sessions build on one PR. On each, this session is its main
+ * session (it alone handles review comments and gets the PR watch's news) or a contributor (pushes
+ * to its branch, logs what it pushed, leaves review comments alone). A session can be on several
+ * shared PRs, in any repositories: one row each, and a Share… row to add another.
+ */
+function SharedPrRows({ session: s, state, ownPrs, ...row }: RowProps & { session: Session; state: AppState; ownPrs: string[] }) {
+  const shared = state.sharedPrs ?? [];
+  const mine = shared.filter((p) => p.main === s.key || p.contributors.includes(s.key));
+  const live = s.state !== "done";
+  return (
+    <>
+      {mine.map((p) => (
+        <SharedPrItem key={p.url} session={s} state={state} pr={p} {...row} />
+      ))}
+      {(live || !mine.length) && <SharedPrAdd session={s} state={state} ownPrs={ownPrs} mine={mine} />}
+    </>
+  );
+}
+
+/** The Share… row: make this session the main session of a PR, or a contributor to one. */
+function SharedPrAdd({ session: s, state, ownPrs, mine }: { session: Session; state: AppState; ownPrs: string[]; mine: SharedPrView[] }) {
+  const shared = state.sharedPrs ?? [];
+  const [asking, setAsking] = useState<SharedRole | null>(null);
+  const [input, setInput] = useState("");
+  const [tell, setTell] = useState(true);
+  const [note, setNote, act] = useShareAct();
+  const live = s.state !== "done";
+  const nameOf = (k: string) => state.sessions.find((x) => x.key === k)?.name ?? null;
+  const on = new Set(mine.map((p) => p.url));
+  const join = (role: SharedRole, url: string) =>
+    void act({ op: "join", key: s.key, url, role, tell }).then((ok) => {
+      if (!ok) return;
+      setAsking(null);
+      setInput("");
+    });
+  // This session's open PRs it is not on yet and no other session leads; the shared PRs it is not on.
+  const lead = ownPrs.filter((u) => !on.has(sharedPrUrl(u) ?? u) && !prLineOf(u, state).done && !shared.some((p) => samePr(u, p.url) && p.main && p.main !== s.key));
+  const build = shared.filter((p) => !on.has(p.url));
+  const onPick = (v: string) => {
+    setNote(null);
+    const i = v.indexOf(":");
+    const [what, url] = [v.slice(0, i), v.slice(i + 1)];
+    if (what === "ask-main" || what === "ask-contributor") setAsking(what === "ask-main" ? "main" : "contributor");
+    else if (what === "main" || what === "contributor") join(what, url);
+  };
+  return (
+    <div className="gh-row">
+      <div className="gh-head">
+        <span className="gh-toggle static">
+          <span className="gh-caret" aria-hidden="true" />
+          <span className="gh-sum">
+            <span className="gh-title">
+              <b>Shared PR</b>{" "}
+              <span className="muted">
+                {mine.length ? "Share another PR with other sessions" : live ? "Not shared with other sessions" : "Not shared"}
+              </span>
+            </span>
+          </span>
+        </span>
+        {live && (
+          <select
+            className="fsel gh-share-menu"
+            value=""
+            aria-label="Share a PR with other sessions"
+            title="Several sessions on one PR: one main session handles its review comments, the others push to its branch. A session can be on several shared PRs."
+            onChange={(e) => onPick(e.target.value)}
+          >
+            <option value="" disabled>
+              Share…
+            </option>
+            <optgroup label="Make this the main session for">
+              {lead.map((u) => (
+                <option key={u} value={`main:${u}`}>
+                  {prChoice(u, state)}
+                </option>
+              ))}
+              <option value="ask-main:">Another PR…</option>
+            </optgroup>
+            <optgroup label="Build on (contributor)">
+              {build.map((p) => (
+                <option key={p.url} value={`contributor:${p.url}`}>
+                  {sharedLabel(p)}
+                  {p.main ? ` · main: ${nameOf(p.main) ?? "?"}` : " · no main session"}
+                </option>
+              ))}
+              <option value="ask-contributor:">Another PR…</option>
+            </optgroup>
+          </select>
+        )}
+      </div>
+      {(asking || note) && (
+        <div className="gh-share-foot">
+          {asking && (
+            <form
+              className="gh-share-ask"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const url = sharedPrUrl(input);
+                if (!url) return setNote({ ok: false, text: "Paste a PR link (https://github.com/owner/repo/pull/12) or owner/repo#12." });
+                join(asking, url);
+              }}
+            >
+              <input className="gh-share-input" autoFocus value={input} placeholder="PR link or owner/repo#12" aria-label="Pull request" onChange={(e) => setInput(e.target.value)} />
+              <button className="btn primary" type="submit">
+                {asking === "main" ? "Make main" : "Build on it"}
+              </button>
+              <button className="link-btn" type="button" onClick={() => setAsking(null)}>
+                Cancel
+              </button>
+            </form>
+          )}
+          {asking && live && (
+            <label className="gh-share-tell muted">
+              <input type="checkbox" checked={tell} onChange={(e) => setTell(e.target.checked)} /> Tell the session (typed in when its turn is over)
+            </label>
+          )}
+          {note && <div className={`gh-meta${note.ok ? " muted" : " error"}`}>{note.text}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One shared PR this session is on: its role, the sessions on it, the work log, and Change…. */
+function SharedPrItem({ session: s, state, pr, ...row }: RowProps & { session: Session; state: AppState; pr: SharedPrView }) {
+  const role: SharedRole = pr.main === s.key ? "main" : "contributor";
+  const [note, setNote, act] = useShareAct();
+  const live = s.state !== "done";
+  const nameOf = (k: string) => state.sessions.find((x) => x.key === k)?.name ?? null;
+  const brief = sharedBrief(pr, role, s.key, { name: nameOf, branch: byPr(state.prLive, pr.url)?.headRef ?? null, log: pr.log });
+  const onPick = (what: string) => {
+    setNote(null);
+    if (what === "tell") void act({ op: "tell", key: s.key, url: pr.url });
+    else if (what === "leave") void act({ op: "leave", key: s.key, url: pr.url, tell: live });
+    else if (what === "main" || what === "contributor") void act({ op: "join", key: s.key, url: pr.url, role: what, tell: true });
+    else if (what === "copy")
+      void navigator.clipboard.writeText(brief).then(
+        () => setNote({ ok: true, text: "Copied what the session is told." }),
+        () => setNote({ ok: false, text: "Could not copy." }),
+      );
+  };
+  const untold = pr.untold.includes(s.key);
+  const members = [...(pr.main ? [pr.main] : []), ...pr.contributors];
+  return (
+    <>
+      <GhRow
+        id={`shared:${pr.url}`}
+        {...row}
+        url={pr.url}
+        title={
+          <>
+            <b>Shared PR</b> <span className="mono gh-ref">{sharedLabel(pr)}</span> {prTitle(pr.url, state)}
+          </>
+        }
+        badges={
+          <>
+            <Badge tone={role === "main" ? "ok" : "info"}>{ROLE[role]}</Badge>
+            <Badge tone="off" title={members.map((k) => nameOf(k) ?? k).join(", ")}>
+              {members.length} session{members.length === 1 ? "" : "s"}
+            </Badge>
+            {untold && (
+              <Badge tone="wait" title="Typed in when its turn is over">
+                not told yet
+              </Badge>
+            )}
+          </>
+        }
+        actions={
+          <select
+            className="fsel gh-share-menu"
+            value=""
+            aria-label={`Shared PR ${sharedLabel(pr)} actions`}
+            onChange={(e) => onPick(e.target.value)}
+          >
+            <option value="" disabled>
+              Change…
+            </option>
+            {live && <option value="tell">Tell it its role again</option>}
+            <option value="copy">Copy what it is told</option>
+            {live && role === "contributor" && <option value="main">Make this the main session</option>}
+            {live && role === "main" && <option value="contributor">Make this a contributor</option>}
+            <option value="leave">Leave this shared PR</option>
+          </select>
+        }
+      >
+        <SharedMembers pr={pr} state={state} self={s.key} />
+        <div className="gh-meta muted">
+          {role === "main"
+            ? "This session handles the PR's review comments; MasterDeck sends the PR watch's news here only."
+            : "This session pushes to the PR's branch and logs each push; it leaves review comments to the main session."}
+        </div>
+        <SharedLog pr={pr} />
+        <details className="gh-share-brief">
+          <summary className="muted">What it is told</summary>
+          <pre>{brief}</pre>
+        </details>
+      </GhRow>
+      {note && (
+        <div className="gh-share-foot">
+          <div className={`gh-meta${note.ok ? " muted" : " error"}`}>{note.text}</div>
+        </div>
+      )}
+    </>
+  );
+}
+
+function SharedMembers({ pr, state, self }: { pr: SharedPrView; state: AppState; self: string }) {
+  const rows = [...(pr.main ? [{ key: pr.main, role: "main" as const }] : []), ...pr.contributors.map((key) => ({ key, role: "contributor" as const }))];
+  return (
+    <div className="gh-share-members">
+      {!pr.main && <Empty>No main session: review news goes to whichever session has the PR, as for any PR.</Empty>}
+      {pr.main && state.sessions.find((x) => x.key === pr.main)?.state === "done" && (
+        <Empty>The main session has ended: make another session the main one to keep review comments in one place.</Empty>
+      )}
+      {rows.map(({ key, role }) => {
+        const x = state.sessions.find((y) => y.key === key);
+        return (
+          <div key={key} className="gh-item">
+            <div className="gh-item-main">
+              <div className="gh-item-lead">
+                <b>{x?.name ?? key.slice(0, 8)}</b>
+                {key === self && <span className="muted"> (this session)</span>}
+                <span className="muted"> · {x ? x.state : "not listed"}</span>
+              </div>
+            </div>
+            {pr.untold.includes(key) && <Badge tone="wait">not told yet</Badge>}
+            <Badge tone={role === "main" ? "ok" : "info"}>{ROLE[role]}</Badge>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SharedLog({ pr }: { pr: SharedPrView }) {
+  const log = useSharedLog(pr.url);
+  // The header MasterDeck wrote is not news.
+  const head = sharedLogHeader(pr);
+  const body = log?.ok ? (log.text.startsWith(head) ? log.text.slice(head.length) : log.text).trim() : "";
+  const lines = body ? body.split("\n") : [];
+  return (
+    <div className="gh-share-log">
+      <div className="gh-meta muted">
+        Work log <span className="mono" title={pr.log}>{pr.log.split("/").slice(-2).join("/")}</span>
+      </div>
+      {!log && <Empty>Reading…</Empty>}
+      {log && !log.ok && <div className="gh-meta error">{log.message}</div>}
+      {log?.ok && !lines.length && <Empty>No pushes logged yet.</Empty>}
+      {log?.ok && lines.length > 0 && (
+        <pre className="gh-share-pre">
+          {log.cut ? "…\n" : ""}
+          {lines.slice(-40).join("\n")}
+        </pre>
       )}
     </div>
   );

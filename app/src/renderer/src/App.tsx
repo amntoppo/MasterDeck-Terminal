@@ -24,6 +24,7 @@ import {
 } from "./components/CommandPalette";
 import { CostsView } from "./components/CostsView";
 import { JanitorView } from "./components/HygieneViews";
+import { DashboardView } from "./components/DashboardView";
 import { MeetingsView, type MeetingTarget } from "./components/MeetingsView";
 import { meetingsHere, setMeetingOpener } from "./meetingLinks";
 import { PrsView } from "./components/PrsView";
@@ -52,7 +53,7 @@ import { SkillsDialog } from "./components/SkillsDialog";
 import { WorkflowView } from "./components/WorkflowView";
 import { SchedulesView } from "./components/SchedulesView";
 import { Sidebar, type View } from "./components/Sidebar";
-import { can, isWeb, keyPlatform, screenOk, shortcutOk, usePhone } from "./web";
+import { can, isWeb, keyPlatform, screenOk, shortcutOk, usePhone, webStartView } from "./web";
 import { accountLabel, isMulti } from "@shared/accounts";
 import { SessionAccount } from "./components/AccountBits";
 import { QUICK_KEYS } from "./quickKeys";
@@ -76,6 +77,8 @@ import { QuickOpen } from "./components/QuickOpen";
 import { sessionTabs, useSessionTabs } from "./sessionTabsStore";
 import { TERMINAL_ID, tabId } from "@shared/sessionTabs";
 import { resumedSession, type ResumeTarget } from "@shared/resumeOpen";
+import type { LinkOffer } from "@shared/deepLink";
+import { LinkOfferDialog } from "./components/LinkOfferDialog";
 import { relativeTo } from "@shared/filePath";
 import { deck, load, save, useAppState } from "./deck";
 import { pickGroup } from "./sessionGroupPick";
@@ -211,9 +214,12 @@ export function App() {
     load<boolean>("masterOpen", true),
   );
   const [view, setView] = useState<View>(() => {
+    // Open on (#183): the web's choice is this browser's; the Mac's comes with the first state (below).
+    if (isWeb() && webStartView() === "dashboard") return "dashboard";
     const v = load<string>("view", isWeb() ? "tasks" : "terminals");
     return (
       [
+        "dashboard",
         "terminals",
         "board",
         "prs",
@@ -229,6 +235,9 @@ export function App() {
       ? (v as View)
       : "terminals";
   });
+  // The view this launch opened on, and whether the Mac's Open on was applied (once; the web's is above).
+  const [bootView] = useState(view);
+  const [startApplied, setStartApplied] = useState(isWeb);
   // Phone only: the session list, the open screen (a terminal or a view), or master; and the panel sheet.
   const [phoneScreen, setPhoneScreen] = useState<PhoneScreen>(() =>
     view === "terminals" ? "list" : "main",
@@ -332,6 +341,12 @@ export function App() {
     null,
   );
   const needsYouRef = useRef<HTMLDivElement>(null);
+  /** A masterdeck:// link to a session not listed: Resume / New session. */
+  const [linkOffer, setLinkOffer] = useState<LinkOffer | null>(null);
+  /** The New Claude session dialog's folder when a link's offer opened it. */
+  const [newSessionCwd, setNewSessionCwd] = useState<string | null>(null);
+  /** A session onFocusSession asked for before this render's list had it. */
+  const pendingFocus = useRef<{ key: string; at: number } | null>(null);
   // A clicked notification's Needs-you item, for the Sidebar to open.
   const [showItem, setShowItem] = useState<{ id: string; at: number } | null>(
     null,
@@ -350,10 +365,12 @@ export function App() {
   useEffect(() => {
     if (!screenOk(view)) setView("tasks");
   }, [view]);
+  useEffect(() => save("view", view), [view]);
+  // Only once the start view is applied: on the Mac, Open on = Dashboard replaces a saved Board
+  // with the first state, and telling main the Board is open before that starts a wasted read.
   useEffect(() => {
-    save("view", view);
-    deck().setBoardOpen(view === "board");
-  }, [view]);
+    if (startApplied) deck().setBoardOpen(view === "board");
+  }, [view, startApplied]);
   // Phone: the Notes sheet covers the screen, so a screen chosen from anywhere (the palette, a result, a tab) must close
   // it. Closing unmounts the panel, which sends what is typed. The desktop panel stays open across views.
   const screenKey = `${view}/${phoneScreen}`;
@@ -819,7 +836,13 @@ export function App() {
     const offFocus = deck().onFocusSession((key) => {
       const s = state?.sessions.find((x) => x.key === key);
       if (s) openSession(s);
+      // Not in this render's list yet (a masterdeck:// link that started the app): opened when it is.
+      else pendingFocus.current = { key, at: Date.now() };
     });
+    const offLink = !isWeb()
+      ? deck().onLinkMissed((message) => flash(message, true))
+      : () => {};
+    const offOffer = !isWeb() ? deck().onLinkOffer(setLinkOffer) : () => {};
     const offNeeds = deck().onShowNeedsYou(() =>
       needsYouRef.current?.scrollIntoView({ behavior: "smooth" }),
     );
@@ -835,11 +858,22 @@ export function App() {
       offLogin();
       offClaude();
       offFocus();
+      offLink();
+      offOffer();
       offNeeds();
       offItem();
       offSched();
     };
-  }, [state, openSession, arm]);
+  }, [state, openSession, arm, flash]);
+
+  // A session asked for before the list had it: opened once it shows up (given up after 30 s).
+  useEffect(() => {
+    const p = pendingFocus.current;
+    if (!p || !state) return;
+    const s = state.sessions.find((x) => x.key === p.key);
+    if (s || Date.now() - p.at > 30_000) pendingFocus.current = null;
+    if (s) openSession(s);
+  }, [state, openSession]);
 
   const activeTab = tabs.find((t) => t.id === active) ?? null;
   const activeKey = activeTab?.kind === "session" ? activeTab.key : null;
@@ -1053,6 +1087,15 @@ export function App() {
       document.body.style.cursor = "";
     };
   }, [dragging, masterOpen, masterPct, state?.config.masterEnabled]);
+
+  // Open on (#183), the Mac: its setting comes with the first state, and nothing but "Loading
+  // sessions…" is drawn before it. Set during this render, before any view mounts, so another view
+  // never flashes (or attaches its terminals) first; skipped when the view already changed (a
+  // notification, a shortcut).
+  if (state && !startApplied) {
+    setStartApplied(true);
+    if (state.settings.startView === "dashboard" && view === bootView) setView("dashboard");
+  }
 
   if (!state) {
     return (
@@ -1387,6 +1430,44 @@ export function App() {
               state.prLive[url]?.title ?? "",
             );
           }}
+        />
+      )}
+      {view === "dashboard" && (
+        <DashboardView
+          state={state}
+          update={update}
+          onOpenSession={openSession}
+          onIssue={onIssue}
+          onTicket={(t) => {
+            const issue =
+              state.issues.find((i) => sameTicket(i, t)) ??
+              (() => {
+                const card = state.board?.cards.find((c) => sameTicket(c, t));
+                return card ? issueOf(card) : null;
+              })();
+            if (issue) onIssue(issue);
+            else setView("board");
+          }}
+          onStartWith={startWithInstructions}
+          onOpenMeeting={(id) => openMeeting(id, null)}
+          onPr={(url, title) => {
+            const s = state.sessions.find((x) =>
+              (state.sessionPrs[x.sessionId] ?? []).includes(url),
+            );
+            openPr(url, s ? sessionTicket(s) : null, title || (state.prLive[url]?.title ?? ""));
+          }}
+          onView={(v) => setView(v as View)}
+          onSettings={(section) => {
+            setSettingsAt({ section: section as SettingsSection, at: Date.now() });
+            setView("settings");
+          }}
+          onNeedsYou={() => {
+            setView("terminals");
+            if (phone) setPhoneScreen("list");
+            // After the Terminals screen is drawn, where the Needs-you list lives.
+            setTimeout(() => needsYouRef.current?.scrollIntoView({ behavior: "smooth" }), 0);
+          }}
+          onNote={(id) => setNotesAt({ id })}
         />
       )}
       {view === "costs" && (
@@ -1736,12 +1817,29 @@ export function App() {
       )}
       {newSession && (
         <NewSessionDialog
+          // A link's folder arriving while it is open starts it again on that folder.
+          key={newSessionCwd ?? "new"}
           state={state}
           taken={state.sessions
             .filter((x) => x.state !== "done")
             .map((x) => x.name)}
+          initialCwd={newSessionCwd}
           onStart={startClaude}
-          onClose={() => setNewSession(false)}
+          onClose={() => {
+            setNewSession(false);
+            setNewSessionCwd(null);
+          }}
+        />
+      )}
+      {linkOffer && (
+        <LinkOfferDialog
+          offer={linkOffer}
+          onResumed={openResumed}
+          onNew={(cwd) => {
+            setNewSessionCwd(cwd);
+            setNewSession(true);
+          }}
+          onClose={() => setLinkOffer(null)}
         />
       )}
       {historyOpen && (
