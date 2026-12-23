@@ -50,6 +50,9 @@ export function createLatency(keep = 500, timeoutMs = 2000): Latency {
   }
 }
 
+/** Whether this tab's frames go straight to the Mac now (a direct connection) or through the relay; set by the web's Gate. */
+export const lineState = { direct: false }
+
 /** The web app's one meter, over every terminal of the tab (`mdLatency()` in the browser's console). */
 export const termLatency = createLatency()
 
