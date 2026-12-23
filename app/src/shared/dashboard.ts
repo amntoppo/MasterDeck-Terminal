@@ -199,6 +199,8 @@ export function attentionItems(input: AttentionInput, now: number): AttentionLis
   for (const e of open) {
     const d = e.item.detail
     if (d.type === 'offer') cover(d.offer.pr.url, d.offer.kind === 'ci' ? ['ci'] : ['changes', 'threads'])
+    // Threads a session left open for the user (#177); its url is the PR's files or one thread on it.
+    if (d.type === 'threads') cover(d.url.replace(/(\/files|#.*)$/, ''), ['threads'])
   }
 
   const mine = mineSet(input.me, input.logins)

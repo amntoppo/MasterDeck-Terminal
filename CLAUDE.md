@@ -185,6 +185,7 @@ web tabs keep working.
 | Who can be assigned (Assign popup, Assignee filter) | `main/assignUsers.ts` (`AssignableUsers`: per repository, as its account, an hour), `GitHub.assignableUsers(force, repo)`, `shared/boardFilter.ts` (`assignChoices`, `assignSeed`, `tabFilterUsers`), `renderer/.../AssignPopup.tsx`; `state.users` is the primary issue repo's only. A card's GitHub calls go out as `accountClients.forCard` (its repository's account, else the account with that owner, else the account whose board holds it, else the primary; `cardBoardless` is the matching gate): use it, not `forRepo`, for anything done for a card; its board writes (status moves) as `forBoard` (the board's account); pass the card's `project` (`Ticket.project`, `knownProject` for input) where you have it |
 | A ticket's description and sub-issues in the Board's popups | `shared/subIssues.ts` (`parseSubIssues`, `subIssueRows`, `subIssueProgress`), `GitHub.subIssues` / `issueBody` in `main/github.ts` (`issue:subIssues`, `issue:body`), `renderer/.../SubIssues.tsx`, `AssignPopup.tsx`, `AssignDialog.tsx` |
 | Automate Review / Merge automatically (#157) | `shared/autoReview.ts` (`autoSearch`, `autoQuery`, `parseAutoAnswer`, `reconcile`, `readyToMerge`, `mergeGuard`, `mergeArgs`, `autoPrompt`, `inputBoxRows`, `autoStatusLine`), `main/autoReview.ts` (`AutoReview`, `paneReady`, `readTurn`; `auto-review.json`), the folder's turn hooks and `post-review.sh --auto` in `main/prReviewDirs.ts` (`prReviewSettings`, `prReviewTurn`, `prReviewAuto`, `writePrReviewAuto`, `writePrReviewFiles`), `CH.autoReviewSet` and the `review:` monitor in `main/index.ts`, `state.autoReview`, the `auto-review` notification type (`Notice.url`), `renderer/.../AutoReviewWidget.tsx`, `TerminalView` `onInputBox`, `PrsView.tsx` (`widgetPlace`, pane adoption) |
+| Review selected (several PRs reviewed in parallel, #176) | `shared/reviewBatch.ts` (`addToBatch`, `applyLine`, `cancelBatch`, `retryItem`, `activeEntries`, `batchSummary`, `parseLogLines`, `batchPrompt`), `main/reviewBatch.ts` (`ReviewBatch`: `review-batch.json`, `tick` reads the log), `post-review.sh --batch` / `--start` / `--skip` / `--fail` and `prReviewBatchFile` / `prReviewBatchLog` / `writePrReviewBatch` / `writePrReviewContextBatch` in `main/prReviewDirs.ts`, `prReviewSelected` / `prReviewBatch` and the briefing's "Batch reviews" in `shared/prReview.ts`, `CH.reviewBatchAdd` / `Cancel` / `Retry` and `withBatch` / `reviewTabAccount` in `main/index.ts`, `state.reviewBatch`, `PrsView.tsx` (ticks, `rowClick`, the selection bar), `renderer/.../ReviewBatch.tsx` (`BatchPanel`, `BatchChip`). The batch file is main's only: the post script trusts it, never context.json |
 | Review with Claude (Pull requests view, #149) | `shared/prReview.ts` (`prReviewContext`, `prReviewBriefing`, `prRef`, `reviewPrompt`, `prReviewSpecError`), `main/prReviewDirs.ts` (`prReviewDir`, `prReviewPane`, `writePrReviewDir`, `prReviewGuard` + `prReviewPost` (guard and post script, outside the session's folder), `prReviewScript`, `PR_REVIEW_SETTINGS`, `isPrReviewSession`), `CH.prReviewPrepare` in `main/index.ts`, the `pr-review` pane (`paneCommand`, `PtyManager`, `WEB_PANES`), `renderer/.../PrsView.tsx` (`keptReviews`, `openReview`, the panel), `PrPopup.tsx` (`onReviewWithClaude`, passed by `App.openPr`) |
 | Create a GitHub board | `main/boardCreate.ts` (`BoardCreator`, `accountGh`, `columnsOf`), `shared/boardCreate.ts`, `renderer/.../CreateBoardDialog.tsx` |
 | Create with Claude (Board ticket builder) | `main/ticketDirs.ts` (folders, one per tab with two or more accounts; request pump), `shared/ticketBuilder.ts`, `renderer/.../BoardView.tsx`; its settings bar (#68): `shared/ticketSettings.ts` (`readSettings`, `enforceSettings`: the pump puts the bar's values in place of the session's flags), `renderer/.../TicketSettingsBar.tsx`, `settingsFrom` / `changeSettings` / `boardSprints` in `NewTicket.tsx` |
@@ -473,6 +474,31 @@ buttons; it does not go through macOS window drag regions.
   subagents, in 1.5 s). Not checked: the Electron window, the real web app over the bridge, a
   real phone, Windows, a real session watched while it runs. Open points: TODO ("Visualize
   (#189): open points").
+
+- **Review selected (#176)** is built on branch `worktree-MasterDeck-Terminal-176-batch-review`
+  (PR, not merged, **not installed**: the rebuild of the real app waits for the user's word). Tick
+  PRs in the Pull requests view (checkbox, ⌘/Ctrl and Shift click, Select all), **Review
+  selected**: main writes the batch beside the guard (`tab-<id>.batch.json`) and into context.json,
+  the session reviews them with a subagent per PR and posts each with `post-review.sh --batch`
+  (comment only, batch PRs only, once per entry), and the script's log
+  (`tab-<id>.batch-log.jsonl`) gives each PR's status on the rows and in the panel (Retry, Cancel
+  batch, a summary). Design and plan: `docs/plans/2026-10-18-batch-review-{design,plan}.md`.
+  Checked: typecheck, vitest (all files), the post script with a stand-in `gh`, and the web preview
+  at 1400 and 390 px (ticks, ranges, ⌘-toggle, the header box, the bar, chips moving to posted and
+  skipped, the summary, a plain click still picking one PR). Not checked: a real Claude session
+  running the subagents, a real post, the Electron window. Open points: TODO ("Review selected").
+
+- **PR watch: sessions resolve the threads they handled (#177)** on branch
+  `worktree-MasterDeck-Terminal-177-resolve-threads` (PR, not merged, **not installed**: the
+  rebuild of the real app waits for the user's word). The message carries each thread's `PRRT_…`
+  id, file:line, link, the reply/resolve commands and the account; addressed and no-change threads
+  are replied to and resolved, ones needing the user replied to and left open (Needs you →
+  **REVIEW THREADS**); after the session's turn one reminder for threads with no reply; Details
+  lists each thread's outcome; the Dashboard lists such a PR once (ARCHITECTURE "PR watch", design and plan in
+  `docs/plans/2026-10-18-pr-watch-threads-*`). Checked: typecheck, vitest (260 files passed, 2
+  skipped; 3486 tests passed, 5 skipped), the new read query against GitHub (read-only), the
+  Details list and the Needs you card in the web preview (`/?preview`, 1400 px). Not checked: a live
+  session following the rule, the installed app, a phone. Open points: TODO ("PR watch, resolving threads").
 
 - **`masterdeck://` session links** are merged to `main` (PR from branch
   `worktree-session-deep-links`) and released by the automatic release. Details → **Copy link**; a click on `masterdeck://session/<key|session id|prefix|name>`

@@ -536,6 +536,29 @@ writes, the mods read, so one poller serves every session. `mods/` is a local-fo
   one `[MasterDeck PR watch]` message per PR is built from them (10 listed per kind, "and N more"),
   and the paste stops at 6 KB ("(N more PR updates — check MasterDeck)", the rest next time). Ends on merge/close (told), on another author (silent) or by Stop (told). On merge/close it also calls `deps.ended(url)` → `Sources.prEnded`, which reads that PR again past the gh cache so the session's lane (`prStage`) moves at once, not on the next review poll. Its messages, like `[MasterDeck monitor: …]` lines, are not the user writing (`isUserWords` in `shared/ask.ts`): the "merged" message arrives after the merge and would otherwise turn Merged into Rework.
   With two or more accounts each watched PR keeps its session's account (`PrWatchEntry.account`) and `poll` reads each account's PRs with that account's runner, so "me" (`viewer`) is that account.
+  Threads (#177): the heavy read takes each thread's `id path line`, its first comment's `url` (a
+  thread has no url field) and outdated threads too (kept for the follow-up, never items). A thread
+  item carries `PrItem.thread`; the message lists one per line (`PRRT_…` · path:line · who: text ·
+  link), the rule (`THREAD_RULE`: fixed → reply with the change and commit, resolve; no change needed
+  → reply with why, resolve; needs the user → reply "Waiting on the owner:", leave open, say so),
+  `REPLY_CMD` / `RESOLVE_CMD` (`gh api graphql` with `-f` variables) and "Post as <viewer>" (the
+  last full read's `viewer`, `PrWatchEntry.viewer`). A delivery that went sets `threads`
+  (`trackThreads`, newest 30, saved) and `follow` (ids, when). `deliver()`'s `watchTurn` marks the
+  follow-up `busy` once the session is seen at work and `dueAt` once its turn is over (`canDeliver`:
+  idle, or working only on background work), or 10 min after the delivery (`FOLLOW_MAX_MS`) when no turn was seen; a due follow-up
+  makes the next light poll read in full. Every full read updates outcomes (`threadOutcomes`:
+  resolved; `open` = unresolved with the session's own last comment, from `prItems`' `replied`,
+  and not the comment it was delivered for, `TrackedThread.comment`: the reviewer may share the
+  session's account; `pending`), and a due follow-up queues one note (`followUpMessage`) for the delivery's threads
+  still `pending`, not `reminded` and not waiting in `pending` items again (`unhandled`); they are
+  marked `reminded` (a later delivery of the thread clears it). `openThreads()` →
+  `Sources.setPrThreads` → `InboxInput.prThreads`: one `review` item per PR (`detail: threads`, id by
+  the open threads' ids) with Open and View on GitHub. `WatchInfo.threads` feeds Details' "Threads
+  sent to the session" list (not the remote snapshot). `REPLY_CMD` single-quotes the body, so
+  `shellWord` (`shared/ownPosts.ts`) reads `'\''` as an apostrophe inside it. Only a session gets
+  follow-ups: a manual watch (#182) that no session owns goes to its tab's review session as one
+  line (`deliverReview`, nothing tracked), and one whose session ends drops its `follow`,
+  as does a shared PR's watch that moves to another main session.
   Kept in `pr-watch.json` (`seen`, pending, ended URLs never re-watched); `sync`/save wait for
   `load()`, and an unreadable file is moved to `pr-watch.corrupt.<ts>.json`. Rows join
   `state.watches` with ids `pr:<url>` (`watchStop` routes them), so they count as monitors in
@@ -1234,6 +1257,41 @@ here (needs `hooks.queue`).
   (`watchStop` switches it off, `watchEvents` its log); `state.autoReview` (`AutoReviewView`) feeds
   `AutoReviewWidget.tsx`, placed by `TerminalView`'s `onInputBox` (`inputBoxRows` finds the rules
   around Claude's prompt).
+- Review selected (#176; `shared/reviewBatch.ts` pure, `main/reviewBatch.ts` `ReviewBatch`; design
+  `docs/plans/2026-10-18-batch-review-design.md`): PRs ticked in a PR tab (checkboxes, ⌘/Ctrl and
+  Shift click, the header's Select all of the open PRs shown) go to `CH.reviewBatchAdd` (remote;
+  the account checks of `prReviewPrepare`, shared as `reviewTabAccount`), which looks each URL up in
+  `state.teamPrs` of the tab's account (`addToBatch`: open PRs only, at most 30 active; one queued or
+  reviewing stays unless it is stuck, one that ended is queued again with a new `id`; when nothing runs a new batch
+  starts and the old log is emptied). Each change writes `pr-review-guard/tab-<id>.batch.json`
+  (`writePrReviewBatch`: `[{url, id}]` of the queued, reviewing and failed entries) and
+  context.json's `batch` (`writePrReviewContextBatch` replaces that key only and never touches the
+  guard; a context written whole gets it through `withBatch`). The window then types
+  `batchPrompt` (`[MasterDeck batch-review] Review these PRs as "Batch reviews" in CLAUDE.md says:
+  …`) into the tab's session, or starts it with that line. The briefing's **Batch reviews** has the
+  session run one subagent per PR, at most 4 at a time, each posting on its own with the post
+  script's `--batch` form (allowed unasked by `Bash(<post> --batch:*)`): a COMMENT only, only to an
+  entry of the batch file, once per id (the log has no `posted` for it, and the run claims the id
+  first with an atomic `mkdir <log>.d/<id>`, let go when the post fails; a second run in flight is
+  refused; the entry is looked up again right before the post, so a Cancel in between stops it). The session names its files by the entry's id (`batch-<id>.md`: two repositories can
+  share a number); `--batch --start`,
+  `--skip <why>` (unchanged since the account's last review) and `--fail <why>` log a step without
+  posting. Every batch step, and a failed post (GitHub refused, wrong account), appends one JSON line
+  to `pr-review-guard/tab-<id>.batch-log.jsonl`; `ReviewBatch.tick` (in the 2 s Automate Review
+  interval) reads every tab's log (also one whose PRs all ended: a post can land after Cancel batch;
+  a new batch reads it once more before emptying it and the claims) from the kept offset, whole
+  lines only, and folds each line in (`applyLine`: an
+  unknown or old id, or a cancelled entry, changes nothing; `posted` always counts). The asked form
+  accepts the selected PR or any entry (any event, the user approves the run) and logs `posted` for
+  an entry. `CH.reviewBatchCancel` marks what is not posted `cancelled` and drops it from the batch
+  file (a running subagent's post is then refused; `forget` on a tab close, the window only, which also
+  empties the log and claims: tab ids repeat); `CH.reviewBatchRetry` (the checks of
+  `reviewBatchAdd`, `batchGate`) queues one ended or stuck entry with a new id and answers its line.
+  Stuck (`isStuck`, `STUCK_MS` 15 min): a reviewing PR with no log line for that long, or a queued one
+  while nothing in the batch moved (its session died, New chat). If the old subagent still lives, the
+  new id's claim lets only one of them post. Kept with the log
+  offsets in `<home>/review-batch.json`; `state.reviewBatch` (`BatchView`) feeds the row chips and the
+  panel's `BatchPanel` (`renderer/.../ReviewBatch.tsx`).
 - The workflow builder (`builder` spec) runs as the primary account with two or more: the
   `builderSettings` callback of `PtyManager` gives `AccountEnv.settingsArgs(null)`'s `--settings`,
   and nothing while the primary needs to log in again (gh's active account then, as master).
@@ -2661,6 +2719,7 @@ Under `MASTERDECK_HOME` (default `~/.claude/masterdeck`):
 | `setup-claude/` | Setup's "Let Claude do it" session: `CLAUDE.md`, `md-setup.sh`, `.claude/settings.json` (written fresh by `prepareSetupDir`), the session's `review.json`, `requests/` and `answers/` (see "Setup with Claude") |
 | `pr-review-guard/` | per PR tab, outside the session's folder: `tab-<tabId>.json` (the selected PR's URL and the account) and `post-review-<tabId>.sh` (the post script that checks them) |
 | `auto-review.json` | Automate Review's switches per PR tab and the PRs it follows (#157) |
+| `review-batch.json` | Review selected's batch per PR tab, each PR's id and status, and how far each tab's log was read (#176); the batch file and log are `pr-review-guard/tab-<tabId>.batch.json` / `.batch-log.jsonl` |
 | `pr-review/tab-<tabId>/` | the PR view's review sessions (Review with Claude): `CLAUDE.md`, `context.json`, `.claude/settings.json`, and the review files the session writes |
 | `workflow-builder/`, `ticket-builder/`, `installer/`, `editor-probe` | the builder sessions' folders, Setup's installer folder, editor detection. `ticket-builder/` (two or more accounts: each `ticket-builder/tab-<tabId>/`) also holds `requests/` (`<id>.req`, NUL-separated flags from `create-ticket.sh`; `.taken` once MasterDeck claims it) and `answers/` (`<id>.json`) |
 | `settings.backup.<ts>.json` | Claude settings backups |
