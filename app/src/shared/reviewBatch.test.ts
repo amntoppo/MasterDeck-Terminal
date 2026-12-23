@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { activeEntries, addToBatch, applyLine, BATCH_MAX, batchPrompt, batchSummary, batchTabView, cancelBatch, parseLogLines, retryItem, type BatchTab } from './reviewBatch'
+import { activeEntries, addToBatch, applyLine, BATCH_MAX, batchPrompt, batchSummary, batchTabView, cancelBatch, parseLogLines, retryItem, STUCK_MS, type BatchTab } from './reviewBatch'
 import type { TeamPr } from './teamPrs'
 
 const pr = (n: number, o: Partial<TeamPr> = {}): TeamPr =>
@@ -104,6 +104,32 @@ describe('the batch file, cancel and retry', () => {
   })
 })
 
+describe('a PR with no news (its session died)', () => {
+  it('a reviewing one may be queued again after STUCK_MS, by Retry or Review selected', () => {
+    const t = start([1, 2])
+    applyLine(t, { id: t.items[0].id, url: url(1), status: 'reviewing' }, 10)
+    applyLine(t, { id: t.items[1].id, url: url(2), status: 'reviewing' }, 1000)
+    const late = 10 + STUCK_MS
+    expect(batchTabView(t, late - 1).stuck).toEqual([])
+    expect(retryItem(t, url(1), late - 1, id)).toBeNull()
+    // Only the one that is quiet, though the other moved since.
+    expect(batchTabView(t, late).stuck).toEqual([url(1)])
+    const r = addToBatch(t, [url(1), url(2)], [pr(1), pr(2)], late, id)
+    expect(r.added.map((i) => i.url)).toEqual([url(1)])
+    expect(r.kept).toEqual([url(2)])
+    const old = t.items[0].id
+    expect(retryItem(t, url(1), late, id)).toMatchObject({ status: 'queued', at: late })
+    expect(t.items[0].id).not.toBe(old)
+  })
+  it('a queued one waits its turn: stuck only when nothing in the batch moved', () => {
+    const t = start([1, 2])
+    applyLine(t, { id: t.items[0].id, url: url(1), status: 'reviewing' }, 1000)
+    expect(batchTabView(t, 999 + STUCK_MS).stuck).toEqual([])
+    expect(retryItem(t, url(2), 999 + STUCK_MS, id)).toBeNull()
+    expect(batchTabView(t, 1000 + STUCK_MS).stuck).toEqual([url(1), url(2)])
+  })
+})
+
 describe('batchSummary', () => {
   it('says nothing while a PR runs, then what happened', () => {
     const t = start([1, 2, 3])
@@ -115,7 +141,7 @@ describe('batchSummary', () => {
     expect(batchSummary(u.items)).toBeNull()
     applyLine(u, { id: c.id, url: c.url, status: 'skipped', note: 'no changes' }, 2)
     expect(batchSummary(u.items)).toBe('Reviewed 3: 2 posted, 1 skipped (no changes)')
-    expect(batchTabView(u)).toMatchObject({ running: false, summary: 'Reviewed 3: 2 posted, 1 skipped (no changes)' })
+    expect(batchTabView(u, 3)).toMatchObject({ running: false, summary: 'Reviewed 3: 2 posted, 1 skipped (no changes)' })
   })
   it('counts failed and cancelled', () => {
     const t = start([1, 2])

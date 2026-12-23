@@ -3332,24 +3332,31 @@ function registerIpc(): void {
   });
   // Review selected (#176): the ticked PRs join the tab's batch, each looked up in MasterDeck's own
   // list of the tab's account (a browser names only URLs). The window types the answered line.
-  reg.handle(CH.reviewBatchAdd, (e, raw: unknown) => {
-    const o = (raw ?? {}) as Record<string, unknown>;
+  const batchGate = (remote: boolean, tabId: unknown, want: unknown) => {
     const cfg = latest?.config;
-    if (!cfg || !latest) return { ok: false, message: "the PRs are not loaded yet" };
+    if (!cfg || !latest) return { error: "the PRs are not loaded yet" };
     let dir: string;
     try {
-      dir = prReviewDir(paths.home, typeof o.tabId === "string" ? o.tabId : null);
+      dir = prReviewDir(paths.home, typeof tabId === "string" ? tabId : null);
     } catch (err) {
-      return { ok: false, message: (err as Error).message };
+      return { error: (err as Error).message };
     }
-    if (!prReviewDirOk(paths.home, dir)) return { ok: false, message: "refusing a PR review folder that is a link" };
-    const who = reviewTabAccount(isRemote(e), cfg, o.tabId as string, o.account, "a batch review");
-    if ("error" in who) return { ok: false, message: who.error };
-    return reviewBatch.add(o.tabId, o.urls, who.account ? prsForAccount(latest.teamPrs, who.account, primaryLogin(cfg)) : latest.teamPrs);
+    if (!prReviewDirOk(paths.home, dir)) return { error: "refusing a PR review folder that is a link" };
+    const who = reviewTabAccount(remote, cfg, tabId as string, want, "a batch review");
+    if ("error" in who) return who;
+    return { prs: who.account ? prsForAccount(latest.teamPrs, who.account, primaryLogin(cfg)) : latest.teamPrs };
+  };
+  reg.handle(CH.reviewBatchAdd, (e, raw: unknown) => {
+    const o = (raw ?? {}) as Record<string, unknown>;
+    const g = batchGate(isRemote(e), o.tabId, o.account);
+    return "error" in g ? { ok: false, message: g.error } : reviewBatch.add(o.tabId, o.urls, g.prs);
   });
   // A browser cancels a batch, never forgets a tab (its tabs are its own, with the window's ids).
   reg.handle(CH.reviewBatchCancel, (e, tabId: unknown, forget: unknown) => reviewBatch.cancel(tabId, forget === true && !isRemote(e)));
-  reg.handle(CH.reviewBatchRetry, (_e, tabId: unknown, url: unknown) => reviewBatch.retry(tabId, url));
+  reg.handle(CH.reviewBatchRetry, (e, tabId: unknown, url: unknown, account: unknown) => {
+    const g = batchGate(isRemote(e), tabId, account);
+    return "error" in g ? { ok: false, message: g.error } : reviewBatch.retry(tabId, url);
+  });
   // Watch any PR (#182): the eye and the Watched PRs list, for a PR tab, as its account. A browser
   // asked with webConfirm before stopping a session's own watch; the window asks here.
   reg.handle(CH.prWatchSet, async (e, raw: unknown) => {

@@ -282,6 +282,15 @@ exit 9
       // Its claim was let go: the session may post it once GitHub answers.
       expect(existsSync(`${prReviewBatchLog(prReviewGuard(w.home, 'a'))}.d/b1`)).toBe(false)
     })
+    it('cancelled between its start and the post: refused, nothing posted, the claim let go', () => {
+      const w = batched()
+      const guard = prReviewGuard(w.home, 'a')
+      // The user cancels while the script asks GitHub who it is.
+      writeFileSync(join(w.home, 'bin', 'gh'), `#!/usr/bin/env bash\nif [ "$1 $2" = "api user" ]; then echo '[]' > '${prReviewBatchFile(guard)}'; echo alice; exit 0; fi\ntouch '${join(w.home, 'posted.json')}'; echo '{}'\n`)
+      expect(w.run(['--batch', '--pr', P1, '--body-file', 'review.md']).out.error).toMatch(/no longer in the batch/)
+      expect(existsSync(join(w.home, 'posted.json'))).toBe(false)
+      expect(existsSync(`${prReviewBatchLog(guard)}.d/b1`)).toBe(false)
+    })
     it('a post already claimed for an entry (another run in flight) is refused', () => {
       const w = batched()
       mkdirSync(`${prReviewBatchLog(prReviewGuard(w.home, 'a'))}.d/b1`, { recursive: true })

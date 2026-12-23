@@ -591,8 +591,10 @@ fixes it, and move the item here to "Recently done".
   (with a stand-in `gh`) are tested, and the web preview at 1400 and 390 px drove the ticks, the
   bar, the chips and the panel against the stub. The first real batch (subagents, posts, the
   skip check) is the user's.
-- **A `reviewing` PR whose session died stays `reviewing`** until Cancel batch or a new Review
-  selected after it. A timeout (as Automate Review's `STALL_MS`) would end it.
+- **A PR whose session died is not ended by itself**: after 15 minutes with no news it gets **Retry**
+  (`STUCK_MS`), but the batch counts as running until then. A single review slower than that shows
+  Retry too; pressing it costs a second review, never a second post.
+- **A Cancel while GitHub takes the post** still lets that review land (it then shows as posted).
 - **Cancel does not stop a running subagent**, only its post (the script refuses it). Sending Esc
   to the pane would stop the whole turn, also the user's own question.
 - **The skip check is the session's** (the account's latest review's commit against the head); the

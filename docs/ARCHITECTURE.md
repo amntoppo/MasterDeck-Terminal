@@ -1199,7 +1199,7 @@ here (needs `hooks.queue`).
   Shift click, the header's Select all of the open PRs shown) go to `CH.reviewBatchAdd` (remote;
   the account checks of `prReviewPrepare`, shared as `reviewTabAccount`), which looks each URL up in
   `state.teamPrs` of the tab's account (`addToBatch`: open PRs only, at most 30 active; one queued or
-  reviewing stays, one that ended is queued again with a new `id`; when nothing runs a new batch
+  reviewing stays unless it is stuck, one that ended is queued again with a new `id`; when nothing runs a new batch
   starts and the old log is emptied). Each change writes `pr-review-guard/tab-<id>.batch.json`
   (`writePrReviewBatch`: `[{url, id}]` of the queued, reviewing and failed entries) and
   context.json's `batch` (`writePrReviewContextBatch` replaces that key only and never touches the
@@ -1210,7 +1210,7 @@ here (needs `hooks.queue`).
   script's `--batch` form (allowed unasked by `Bash(<post> --batch:*)`): a COMMENT only, only to an
   entry of the batch file, once per id (the log has no `posted` for it, and the run claims the id
   first with an atomic `mkdir <log>.d/<id>`, let go when the post fails; a second run in flight is
-  refused). The session names its files by the entry's id (`batch-<id>.md`: two repositories can
+  refused; the entry is looked up again right before the post, so a Cancel in between stops it). The session names its files by the entry's id (`batch-<id>.md`: two repositories can
   share a number); `--batch --start`,
   `--skip <why>` (unchanged since the account's last review) and `--fail <why>` log a step without
   posting. Every batch step, and a failed post (GitHub refused, wrong account), appends one JSON line
@@ -1221,8 +1221,12 @@ here (needs `hooks.queue`).
   unknown or old id, or a cancelled entry, changes nothing; `posted` always counts). The asked form
   accepts the selected PR or any entry (any event, the user approves the run) and logs `posted` for
   an entry. `CH.reviewBatchCancel` marks what is not posted `cancelled` and drops it from the batch
-  file (a running subagent's post is then refused; `forget` on a tab close, the window only);
-  `CH.reviewBatchRetry` queues one ended entry with a new id and answers its line. Kept with the log
+  file (a running subagent's post is then refused; `forget` on a tab close, the window only, which also
+  empties the log and claims: tab ids repeat); `CH.reviewBatchRetry` (the checks of
+  `reviewBatchAdd`, `batchGate`) queues one ended or stuck entry with a new id and answers its line.
+  Stuck (`isStuck`, `STUCK_MS` 15 min): a reviewing PR with no log line for that long, or a queued one
+  while nothing in the batch moved (its session died, New chat). If the old subagent still lives, the
+  new id's claim lets only one of them post. Kept with the log
   offsets in `<home>/review-batch.json`; `state.reviewBatch` (`BatchView`) feeds the row chips and the
   panel's `BatchPanel` (`renderer/.../ReviewBatch.tsx`).
 - The workflow builder (`builder` spec) runs as the primary account with two or more: the

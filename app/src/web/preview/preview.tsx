@@ -225,7 +225,7 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
       const r = addToBatch(tabs[req.tabId], req.urls, state.teamPrs, Date.now(), () => `p${++batchSeq}`)
       tabs[req.tabId] = r.tab
       const push = () => {
-        state.reviewBatch = Object.fromEntries(Object.entries(tabs).map(([k, t]) => [k, batchTabView(t)]))
+        state.reviewBatch = Object.fromEntries(Object.entries(tabs).map(([k, t]) => [k, batchTabView(t, Date.now())]))
         for (const cb of stateCbs) cb({ ...state })
       }
       r.added.forEach((i, k) => {
@@ -250,7 +250,7 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
     reviewBatchCancel: (tabId: string) => {
       const t = batchTabs?.[tabId]
       const n = t ? cancelBatch(t, Date.now()) : 0
-      if (t) state.reviewBatch = { ...state.reviewBatch, [tabId]: batchTabView(t) }
+      if (t) state.reviewBatch = { ...state.reviewBatch, [tabId]: batchTabView(t, Date.now()) }
       for (const cb of stateCbs) cb({ ...state })
       return { ok: true, message: `Cancelled ${n} PRs` }
     },

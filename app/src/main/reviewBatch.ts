@@ -130,6 +130,8 @@ export class ReviewBatch {
     const n = cancelBatch(this.tabs[tabId], this.now())
     if (forget) {
       this.write(tabId)
+      // A tab with the same id later (they repeat) must not read this one's log.
+      this.resetLog(tabId)
       delete this.tabs[tabId]
       delete this.offsets[tabId]
       this.save()
@@ -140,7 +142,7 @@ export class ReviewBatch {
     return { ok: true, message: n ? `Cancelled ${n} PR${n === 1 ? '' : 's'}` : 'nothing to cancel' }
   }
 
-  /** Retry one PR (failed, skipped or cancelled): queued again, and its line to type. */
+  /** Retry one PR (failed, skipped, cancelled or stuck): queued again, and its line to type. */
   retry(tabId: unknown, url: unknown): BatchResult {
     if (typeof tabId !== 'string' || !TICKET_TAB.test(tabId) || !Object.hasOwn(this.tabs, tabId) || typeof url !== 'string') return { ok: false, message: 'no such PR in the batch' }
     const i = retryItem(this.tabs[tabId], url, this.now(), this.id)
@@ -167,6 +169,8 @@ export class ReviewBatch {
    */
   private read(tabId: string): boolean {
     const t = this.tabs[tabId]
+    // A log left by a tab no longer kept (review-batch.json lost): nothing to fold it into.
+    if (!t) return false
     const file = this.deps.logFile(tabId)
     let size: number
     try {
@@ -214,7 +218,7 @@ export class ReviewBatch {
 
   view(): BatchView {
     const out: BatchView = {}
-    for (const [tabId, t] of Object.entries(this.tabs)) if (t.items.length) out[tabId] = batchTabView(t)
+    for (const [tabId, t] of Object.entries(this.tabs)) if (t.items.length) out[tabId] = batchTabView(t, this.now())
     return out
   }
 }

@@ -20,7 +20,7 @@ export function BatchChip({ item }: { item: BatchItem }) {
 
 /**
  * The tab's batch in the Review with Claude panel: each PR's status (a posted one links to its
- * review), Retry for one that failed, was skipped or cancelled, Cancel batch while it runs, and the
+ * review), Retry for one that failed, was skipped or cancelled or has had no news for a while, Cancel batch while it runs, and the
  * summary once it ended.
  */
 export function BatchPanel({ batch, onRetry, onCancel }: { batch: BatchTabView; onRetry: (url: string) => void; onCancel: () => void }) {
@@ -44,7 +44,8 @@ export function BatchPanel({ batch, onRetry, onCancel }: { batch: BatchTabView; 
       {open && (
         <ul className="batch-list">
           {batch.items.map((i) => {
-            const d = detail(i)
+            const stuck = batch.stuck.includes(i.url)
+            const d = stuck ? 'no news for a while' : detail(i)
             return (
               <li key={i.url}>
                 <span className={`b-mark b-${i.status}`} aria-hidden>
@@ -62,7 +63,7 @@ export function BatchPanel({ batch, onRetry, onCancel }: { batch: BatchTabView; 
                     {d}
                   </span>
                 )}
-                {(i.status === 'failed' || i.status === 'skipped' || i.status === 'cancelled') && (
+                {(i.status === 'failed' || i.status === 'skipped' || i.status === 'cancelled' || stuck) && (
                   <button className="link-btn" onClick={() => onRetry(i.url)} title="Review it again">
                     Retry
                   </button>

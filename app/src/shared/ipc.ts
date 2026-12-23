@@ -678,8 +678,8 @@ export interface DeckApi {
   }): Promise<CliResult & { prompt?: string }>;
   /** Cancel batch: no more posts for what is not posted yet; `forget`: the tab was closed (the window only). */
   reviewBatchCancel(tabId: string, forget?: boolean): Promise<CliResult>;
-  /** Retry one PR of the batch (failed, skipped or cancelled); `prompt`: the line to type. */
-  reviewBatchRetry(tabId: string, url: string): Promise<CliResult & { prompt?: string }>;
+  /** Retry one PR of the batch (failed, skipped, cancelled or stuck), as the tab's account (two or more accounts); `prompt`: the line to type. */
+  reviewBatchRetry(tabId: string, url: string, account?: string): Promise<CliResult & { prompt?: string }>;
   /**
    * Watch a PR, or stop watching it (#182), for a PR tab, as its account. `pr`: a link,
    * `owner/repo#123`, or `#123` / `123` in the tab's primary repository (its Repo filter `repo`,

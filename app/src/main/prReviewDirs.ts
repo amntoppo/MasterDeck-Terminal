@@ -136,9 +136,9 @@ export const PR_REVIEW_SETTINGS = {
       'Bash(gh run list:*)',
       'Bash(gh issue view:*)',
     ],
-    // The post script (outside this folder) is the one way to write, and only its --auto form is
-    // allowed (prReviewSettings: Automate Review's queue, checked by the script): Claude Code asks the
-    // user before every other run, after the session showed what it will post.
+    // The post script (outside this folder) is the one way to write, and only its --auto and
+    // --batch forms are allowed (prReviewSettings: Automate Review's queue and Review selected's
+    // batch, checked by the script): Claude Code asks the user before every other run, after the session showed what it will post.
     deny: [
       'Edit(./context.json)',
       'Edit(./CLAUDE.md)',
@@ -384,6 +384,10 @@ if [ -n "$acct" ]; then
   a="$(printf '%s' "$acct" | tr '[:upper:]' '[:lower:]')"
   w="$(printf '%s' "$who" | tr '[:upper:]' '[:lower:]')"
   [ "$a" = "$w" ] || fail "refusing: this session is $who on GitHub, the tab's account is $acct"
+fi
+# Asked again right before the post: the user may have cancelled (or retried) it since the start.
+if [ -n "$batch" ] && [ "$(entry "$pr")" != "$bid" ]; then
+  fail "refusing: $pr is no longer in the batch MasterDeck holds (cancelled); ask the user"
 fi
 res="$(gh api -X POST "$path" --input "$tmp" 2>&1)" || fail "GitHub refused the review: $(printf '%s' "$res" | head -c 400)"
 url="$(printf '%s' "$res" | jq -r '.html_url // empty' 2>/dev/null)"

@@ -1156,7 +1156,8 @@ nothing for, they show nothing. To remove them all: **Remove** in Settings → M
       A PR with no new commits since your last review is skipped, and says so.
     - Each row shows where its PR is (queued, reviewing, posted, skipped, failed, cancelled), and a
       **Review selected** block above the chat lists them: a posted one links to its review with
-      its comment count, a skipped or failed one says why and has **Retry**. **Cancel batch** stops
+      its comment count, a skipped or failed one says why and has **Retry**; so has one with no news
+      for 15 minutes (its session was closed, say). **Cancel batch** stops
       every PR not posted yet. When the last one ends it says, e.g., "Reviewed 4: 3 posted, 1 skipped
       (no changes since the last review)".
     - Ticking or picking other PRs while a batch runs changes nothing in it; **Review selected**

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { BatchItem } from '@shared/reviewBatch'
+import { STUCK_MS, type BatchItem } from '@shared/reviewBatch'
 import type { TeamPr } from '@shared/teamPrs'
 import { ReviewBatch } from './reviewBatch'
 
@@ -162,5 +162,41 @@ describe('ReviewBatch', () => {
     const broken = w.make()
     broken.load()
     expect(broken.view()).toEqual({})
+  })
+
+  it('a tab forgotten, or its batch lost, with lines left in the log: the same tab id starts a new batch', () => {
+    const w = world()
+    const b = w.make()
+    b.add('t', [url(1)], PRS)
+    w.log('t', { id: 'id1', url: url(1), status: 'reviewing' })
+    mkdirSync(`${w.deps.logFile('t')}.d/id1`, { recursive: true })
+    b.cancel('t', true)
+    expect(readFileSync(w.deps.logFile('t'), 'utf8')).toBe('')
+    expect(existsSync(`${w.deps.logFile('t')}.d`)).toBe(false)
+    // A post that was in flight when the tab closed.
+    w.log('t', { id: 'id1', url: url(1), status: 'posted', review: 'r' })
+    expect(b.add('t', [url(1)], PRS).ok).toBe(true)
+    expect(b.view().t.items.map((i) => i.status)).toEqual(['queued'])
+
+    w.log('t', { id: 'id2', url: url(1), status: 'reviewing' })
+    writeFileSync(join(w.home, 'review-batch.json'), 'not json')
+    const lost = w.make()
+    lost.load()
+    expect(lost.add('t', [url(2)], PRS).ok).toBe(true)
+    expect(lost.view().t.items.map((i) => [i.number, i.status])).toEqual([[2, 'queued']])
+  })
+
+  it('a PR whose session died: Retry takes it after a while, with a new id', () => {
+    const w = world()
+    const b = w.make()
+    b.add('t', [url(1)], PRS)
+    w.log('t', { id: 'id1', url: url(1), status: 'reviewing' })
+    b.tick()
+    expect(b.retry('t', url(1)).ok).toBe(false)
+    w.tick(STUCK_MS)
+    expect(b.view().t.stuck).toEqual([url(1)])
+    expect(b.retry('t', url(1))).toMatchObject({ ok: true, prompt: expect.stringContaining('acme/web#1') })
+    expect(w.batches.t).toEqual([{ url: url(1), id: 'id2' }])
+    expect(b.view().t.stuck).toEqual([])
   })
 })

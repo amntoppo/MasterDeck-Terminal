@@ -254,6 +254,9 @@ export function PrsView({ state, onOpenSession, onPr, onStartWith }: Props) {
   const batchOf = useMemo(() => new Map((batch?.items ?? []).map((i) => [i.url, i])), [batch])
   /** Review selected: the ticked PRs join the tab's batch; the panel opens and the session is told. */
   const reviewSelected = async () => {
+    // The folder first: PRs queued with no session to tell would wait for nothing.
+    const ready = await prepare(tab.selected, false)
+    if (!ready.ok) return flash(ready.message)
     const r = await deck().reviewBatchAdd({ tabId: tab.id, urls: ticks, ...(acct ? { account: acct } : {}) })
     flash(r.message, !r.ok)
     if (!r.ok) return
@@ -261,7 +264,9 @@ export function PrsView({ state, onOpenSession, onPr, onStartWith }: Props) {
     await openReview(undefined, false, false, r.prompt)
   }
   const retryBatch = async (url: string) => {
-    const r = await deck().reviewBatchRetry(tab.id, url)
+    const ready = await prepare(tab.selected, false)
+    if (!ready.ok) return flash(ready.message)
+    const r = await deck().reviewBatchRetry(tab.id, url, acct ?? undefined)
     if (!r.ok) return flash(r.message)
     await openReview(undefined, false, false, r.prompt)
   }

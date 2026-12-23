@@ -48,6 +48,12 @@ const ACTIVE = new Set<BatchStatus>(['queued', 'reviewing', 'failed'])
 /** Still to be done by the session: the batch runs while one is. */
 const RUNNING = new Set<BatchStatus>(['queued', 'reviewing'])
 
+/**
+ * A PR with no news for this long may be queued again: its session or subagent died, or never got
+ * the line. If the old one is still alive after all, the post script lets only one of them post.
+ */
+export const STUCK_MS = 15 * 60_000
+
 export const BATCH_MAX = 30
 export const NOTE_MAX = 300
 
@@ -61,6 +67,13 @@ const clean = (v: unknown, max: number): string =>
     .slice(0, max)
 
 export const isRunning = (t: BatchTab | undefined): boolean => !!t?.items.some((i) => RUNNING.has(i.status))
+
+/**
+ * Whether a queued or reviewing PR looks abandoned. A reviewing one by its own last line; a queued one
+ * waits its turn (a few at a time), so only when nothing in the whole batch moved.
+ */
+export const isStuck = (t: BatchTab, i: BatchItem, now: number): boolean =>
+  RUNNING.has(i.status) && now - (i.status === 'reviewing' ? i.at : Math.max(...t.items.map((x) => x.at))) >= STUCK_MS
 
 /** The batch file's entries: what the post script accepts. */
 export const activeEntries = (t: BatchTab | undefined): { url: string; id: string }[] =>
@@ -78,8 +91,8 @@ export interface AddResult {
 
 /**
  * The user's Review selected: each URL looked up in MasterDeck's own list (`prs`), never taken on
- * the caller's word. One already queued or reviewing stays; one that ended is queued again with a
- * new id. When nothing runs, the ended ones go and a new batch starts.
+ * the caller's word. One already queued or reviewing stays; one that ended, or is stuck, is queued
+ * again with a new id. When nothing runs, the ended ones go and a new batch starts.
  */
 export function addToBatch(prev: BatchTab | undefined, urls: string[], prs: TeamPr[], now: number, newId: () => string): AddResult {
   const fresh = !isRunning(prev)
@@ -99,7 +112,7 @@ export function addToBatch(prev: BatchTab | undefined, urls: string[], prs: Team
       continue
     }
     const have = items.find((i) => i.url === url)
-    if (have && RUNNING.has(have.status)) {
+    if (have && RUNNING.has(have.status) && !(prev && isStuck(prev, have, now))) {
       kept.push(url)
       continue
     }
@@ -150,10 +163,10 @@ export function cancelBatch(t: BatchTab, now: number): number {
   return n
 }
 
-/** Retry one PR that failed, was skipped or cancelled: queued again with a new id. */
+/** Retry one PR that failed, was skipped or cancelled, or is stuck (isStuck): queued again with a new id. */
 export function retryItem(t: BatchTab, url: string, now: number, newId: () => string): BatchItem | null {
   const i = t.items.find((x) => x.url === url)
-  if (!i || RUNNING.has(i.status) || i.status === 'posted') return null
+  if (!i || i.status === 'posted' || (RUNNING.has(i.status) && !isStuck(t, i, now))) return null
   Object.assign(i, { id: newId(), status: 'queued', note: null, reviewUrl: null, comments: 0, at: now })
   return i
 }
@@ -208,11 +221,19 @@ export interface BatchTabView {
   running: boolean
   summary: string | null
   startedAt: number
+  /** URLs of the queued or reviewing PRs with no news for STUCK_MS: Retry is offered. */
+  stuck: string[]
 }
 
 export type BatchView = Record<string, BatchTabView>
 
-export const batchTabView = (t: BatchTab): BatchTabView => ({ items: t.items, running: isRunning(t), summary: batchSummary(t.items), startedAt: t.startedAt })
+export const batchTabView = (t: BatchTab, now: number): BatchTabView => ({
+  items: t.items,
+  running: isRunning(t),
+  summary: batchSummary(t.items),
+  startedAt: t.startedAt,
+  stuck: t.items.filter((i) => isStuck(t, i, now)).map((i) => i.url),
+})
 
 /** Words for a status in the panel and the rows. */
 export const BATCH_STATUS_TEXT: Record<BatchStatus, string> = {
