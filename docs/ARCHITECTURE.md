@@ -547,8 +547,9 @@ writes, the mods read, so one poller serves every session. `mods/` is a local-fo
   follow-up `busy` once the session is seen at work and `dueAt` once its turn is over (`canDeliver`:
   idle, or working only on background work), or 10 min after the delivery (`FOLLOW_MAX_MS`) when no turn was seen; a due follow-up
   makes the next light poll read in full. Every full read updates outcomes (`threadOutcomes`:
-  resolved; `open` = unresolved with the session's own last comment, from `prItems`' `replied`;
-  `pending`), and a due follow-up queues one note (`followUpMessage`) for the delivery's threads
+  resolved; `open` = unresolved with the session's own last comment, from `prItems`' `replied`,
+  and not the comment it was delivered for, `TrackedThread.comment`: the reviewer may share the
+  session's account; `pending`), and a due follow-up queues one note (`followUpMessage`) for the delivery's threads
   still `pending`, not `reminded` and not waiting in `pending` items again (`unhandled`); they are
   marked `reminded` (a later delivery of the thread clears it). `openThreads()` →
   `Sources.setPrThreads` → `InboxInput.prThreads`: one `review` item per PR (`detail: threads`, id by
@@ -556,7 +557,8 @@ writes, the mods read, so one poller serves every session. `mods/` is a local-fo
   sent to the session" list (not the remote snapshot). `REPLY_CMD` single-quotes the body, so
   `shellWord` (`shared/ownPosts.ts`) reads `'\''` as an apostrophe inside it. Only a session gets
   follow-ups: a manual watch (#182) that no session owns goes to its tab's review session as one
-  line (`deliverReview`, nothing tracked), and one whose session ends drops its `follow`.
+  line (`deliverReview`, nothing tracked), and one whose session ends drops its `follow`,
+  as does a shared PR's watch that moves to another main session.
   Kept in `pr-watch.json` (`seen`, pending, ended URLs never re-watched); `sync`/save wait for
   `load()`, and an unreadable file is moved to `pr-watch.corrupt.<ts>.json`. Rows join
   `state.watches` with ids `pr:<url>` (`watchStop` routes them), so they count as monitors in

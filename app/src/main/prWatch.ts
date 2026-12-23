@@ -367,6 +367,8 @@ export class PrWatch {
       if (!s || s.state === 'done') continue
       w.sessionKey = main
       delete w.own
+      // The threads were sent to the session before it: no reminder to one that never got them (#177).
+      delete w.follow
       // Read it as the main session's account from now on (the user's own watch keeps its account).
       if (!w.manual) {
         if (s.account) w.account = s.account
@@ -600,7 +602,8 @@ export class PrWatch {
             t.w.notes.splice(0, t.notes)
             t.w.nudges = t.nudges
             const ids = t.items.flatMap((x) => (x.kind === 'thread' && x.thread?.id ? [x.thread.id] : []))
-            if (!ids.length) continue
+            // Moved to another session while this went out: its follow-up is not the new one's.
+            if (!ids.length || t.w.sessionKey !== key) continue
             t.w.threads = trackThreads(t.w.threads ?? [], t.items, at)
             t.w.follow = { at, ids: [...new Set([...(t.w.follow?.ids ?? []), ...ids])], busy: false }
           }

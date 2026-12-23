@@ -284,6 +284,8 @@ export interface TrackedThread {
   text: string
   /** When it was delivered. */
   at: number
+  /** The comment it was delivered for (databaseId): while that is still its last one, nobody replied. */
+  comment?: string
   /** pending: no reply from the session yet; open: replied and left open (needs the user); resolved. */
   outcome: ThreadOutcome
   /** Its one reminder went (cleared when it is delivered again). */
@@ -298,17 +300,21 @@ export function trackThreads(tracked: TrackedThread[], items: PrItem[], now: num
   const ids = new Set(add.map((i) => i.thread!.id))
   return [
     ...tracked.filter((t) => !ids.has(t.id)),
-    ...add.map((i) => ({ ...i.thread!, by: i.by ?? '', text: clip(i.text).slice(0, TRACK_TEXT_MAX), at: now, outcome: 'pending' as const })),
+    ...add.map((i) => ({ ...i.thread!, by: i.by ?? '', text: clip(i.text).slice(0, TRACK_TEXT_MAX), at: now, comment: i.key.split(':')[1], outcome: 'pending' as const })),
   ].slice(-TRACK_MAX)
 }
 
-/** Each tracked thread's outcome from a full read; one the read does not return keeps its last. */
+/**
+ * Each tracked thread's outcome from a full read; one the read does not return keeps its last. A
+ * reviewer on the session's own account can look like its reply (an outdated thread, no transcript),
+ * so a thread that still ends with the comment it was delivered for is never "replied".
+ */
 export function threadOutcomes(tracked: TrackedThread[], threads: Thread[], replied: Set<string>): TrackedThread[] {
   const byId = new Map(threads.filter((t) => t.id).map((t) => [t.id!, t]))
   return tracked.map((t) => {
     const now = byId.get(t.id)
     if (!now) return t
-    const outcome: ThreadOutcome = now.isResolved ? 'resolved' : replied.has(t.id) ? 'open' : 'pending'
+    const outcome: ThreadOutcome = now.isResolved ? 'resolved' : replied.has(t.id) && !(t.comment && String(now.last?.id) === t.comment) ? 'open' : 'pending'
     return outcome === t.outcome ? t : { ...t, outcome }
   })
 }

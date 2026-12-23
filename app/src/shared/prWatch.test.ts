@@ -208,7 +208,7 @@ describe('threads the session resolves (#177)', () => {
     const items = prItems({ ...base, threads: [t('PRRT_a1', 'a'), t('PRRT_b2', 'b'), t('PRRT_c3', 'c'), t('PRRT_e5', 'e')] }, 'me', NOW).items
     const tracked = trackThreads([], items, NOW)
     expect(tracked.map((x) => x.outcome)).toEqual(['pending', 'pending', 'pending', 'pending'])
-    const next = threadOutcomes(tracked, [{ ...t('PRRT_a1', 'a'), isResolved: true }, t('PRRT_b2', 'b'), t('PRRT_c3', 'c')], new Set(['PRRT_b2']))
+    const next = threadOutcomes(tracked, [{ ...t('PRRT_a1', 'a'), isResolved: true }, { ...t('PRRT_b2', ''), last: note(99, 'me', 'Waiting on the owner: which?') }, t('PRRT_c3', 'c')], new Set(['PRRT_b2', 'PRRT_c3']))
     expect(next.map((x) => [x.id, x.outcome])).toEqual([['PRRT_a1', 'resolved'], ['PRRT_b2', 'open'], ['PRRT_c3', 'pending'], ['PRRT_e5', 'pending']])
   })
   it('the follow-up reminds about threads without a reply only, once, and never about ones left open', () => {
@@ -226,6 +226,6 @@ describe('threads the session resolves (#177)', () => {
   it('a thread delivered again starts over (pending, not reminded)', () => {
     const tracked: TrackedThread[] = [{ id: 'PRRT_a1', path: 'a.ts', line: 1, url: 'u1', by: 'bob', text: 'old', at: 1, outcome: 'open', reminded: true }]
     const again = trackThreads(tracked, prItems({ ...base, threads: [t('PRRT_a1', 'still wrong')] }, 'me', NOW).items, NOW)
-    expect(again).toEqual([{ id: 'PRRT_a1', path: 'src/a.ts', line: 7, url: 'https://github.com/acme/web/pull/12#discussion_rPRRT_a1', by: 'bob', text: 'still wrong', at: NOW, outcome: 'pending' }])
+    expect(again).toEqual([{ id: 'PRRT_a1', path: 'src/a.ts', line: 7, url: 'https://github.com/acme/web/pull/12#discussion_rPRRT_a1', by: 'bob', text: 'still wrong', at: NOW, comment: '1', outcome: 'pending' }])
   })
 })

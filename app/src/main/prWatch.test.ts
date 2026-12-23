@@ -620,10 +620,10 @@ describe('prStatesFor', () => {
 })
 
 describe('PrWatch: threads the session handles (#177)', () => {
-  /** A thread with an id; `last` is who wrote its last comment and what. */
+  /** A thread with an id; `by` and `body`: its last comment (another body is another comment, with its own id). */
   const idThread = (id: string, by: string, body: string, resolved = false) => ({
     id, path: 'src/a.ts', line: 3, isResolved: resolved, first: { nodes: [{ url: `https://github.com/acme/web/pull/1#${id}` }] },
-    comments: { nodes: [{ databaseId: Number(id.slice(-1)), updatedAt: `u-${by}`, author: { login: by }, body }] },
+    comments: { nodes: [{ databaseId: Number(id.slice(-1)) + 10 * body.length, updatedAt: `u-${by}`, author: { login: by }, body }] },
   })
   /** GitHub whose threads (and updatedAt) the test changes between polls. */
   function liveGh() {
@@ -684,6 +684,40 @@ describe('PrWatch: threads the session handles (#177)', () => {
     await tick()
     expect(sent).toHaveLength(2)
     expect(w.info([sess()])[0].threads?.find((t) => t.id === 'PRRT_2')).toMatchObject({ outcome: 'pending', reminded: true })
+  })
+  it('a reviewer on the same account, fixed without a reply (outdated now): pending and reminded, never "replied"', async () => {
+    const g = liveGh()
+    g.pr.threads = [idThread('PRRT_1', 'me', 'rename x')]
+    const { w, sent } = make(g.gh, undefined, false, { ownPost })
+    w.sync(one(NOW - 60_000), () => true, NOW)
+    await w.poll(NOW)
+    w.deliver([sess()], NOW)
+    await tick()
+    expect(sent).toHaveLength(1)
+    w.deliver([sess('working')], NOW + 5_000)
+    g.pr.threads = [{ ...idThread('PRRT_1', 'me', 'rename x'), isOutdated: true }]
+    g.pr.updatedAt = '2026-10-03T10:40:00Z'
+    w.deliver([sess()], NOW + 60_000)
+    await w.poll(NOW + 61_000)
+    expect(w.info([sess()])[0].threads?.[0].outcome).toBe('pending')
+    expect(w.openThreads()).toEqual([])
+    w.deliver([sess()], NOW + 62_000)
+    await tick()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]).toContain('1 review thread you were sent still has no reply')
+  })
+  it('a shared PR that moved to another main session: no reminder to one that never got the threads', async () => {
+    const { w, sent } = await delivered()
+    const main: Session = { ...sess(), key: 'k2', bgId: 'k2', sessionId: '66666666-6666-4666-8666-666666666666' }
+    w.deliver([sess('working'), main], NOW + 5_000)
+    w.sync({ sessions: [sess(), main], sessionPrs: {}, prLive: {} }, () => true, NOW + 6_000, undefined, () => 'k2')
+    for (const at of [NOW + 60_000, NOW + 11 * 60_000, NOW + 12 * 60_000]) {
+      w.deliver([sess(), main], at)
+      await w.poll(at + 1_000)
+    }
+    w.deliver([sess(), main], NOW + 13 * 60_000)
+    await tick()
+    expect(sent).toHaveLength(1)
   })
   it('no check while the turn goes on; a turn never seen starting is checked after 10 minutes', async () => {
     const { w, sent } = await delivered()
