@@ -17,6 +17,7 @@ import { BUILTIN_WORKFLOWS } from '@shared/builtinWorkflows'
 import { parsePrInput } from '@shared/watchPr'
 import { emptyState, fakeScreen, fixtureCosts, fixtureState, SESSIONS } from './fixture'
 import { fixtureActivity, fixtureJanitor, fixtureProcsAll } from './dashboardFixture'
+import { previewVizDetail, previewVizRead } from './vizFixture'
 import { localZone, normalizeSchedule, schedView, type Schedule, type SchedRun } from '@shared/sched'
 
 type Fn = (...a: never[]) => unknown
@@ -505,6 +506,13 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
     },
     onBtwEvent: (cb: (e: BtwEvent) => void) => (btwCbs.add(cb), () => btwCbs.delete(cb)),
     // A session's folder: a few files, two changed, one new (session tabs, Details → Diff / Files).
+    // Visualize (#189): made-up transcripts through the real parser; a running session gains a step per look.
+    vizRead: async (key: string, since: number, epoch: string) => {
+      const ses = state.sessions.find((x) => x.key === key)
+      if (!ses) return { ok: false, message: 'That session is not listed.' }
+      return previewVizRead(key, ses.cwd, since, epoch, ses.state === 'working')
+    },
+    vizDetail: async (key: string, id: string, around?: boolean) => previewVizDetail(key, id, around === true),
     filesList: async () => ({ ok: true, paths: Object.keys(PREVIEW_FILES).sort(), truncated: false }),
     filesRead: async (_key: string, path: string) => {
       const text = PREVIEW_FILES[path]

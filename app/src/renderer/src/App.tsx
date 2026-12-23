@@ -75,7 +75,8 @@ import { SessionTabBody, SessionTabRow } from "./components/SessionTabs";
 import { HeldBar } from "./components/HeldBar";
 import { QuickOpen } from "./components/QuickOpen";
 import { sessionTabs, useSessionTabs } from "./sessionTabsStore";
-import { TERMINAL_ID, tabId } from "@shared/sessionTabs";
+import { TERMINAL_ID, VISUALIZE_ID, tabId } from "@shared/sessionTabs";
+import { VisualizeTab } from "./components/visualize/VisualizeTab";
 import { resumedSession, type ResumeTarget } from "@shared/resumeOpen";
 import type { LinkOffer } from "@shared/deepLink";
 import { LinkOfferDialog } from "./components/LinkOfferDialog";
@@ -2084,6 +2085,15 @@ function SessionPane(p: {
       {!onTerminal && openTab && openTab.kind !== "terminal" && (
         <div className="stab-body">
           <SessionTabBody session={s} tab={openTab} visible={p.visible} />
+        </div>
+      )}
+      {own.active === VISUALIZE_ID && (
+        <div className="stab-body">
+          <VisualizeTab
+            session={s}
+            visible={p.visible}
+            contextPct={p.state.stats[s.sessionId]?.contextPct ?? null}
+          />
         </div>
       )}
       <div className={`stab-body${onTerminal ? "" : " hidden"}`}>

@@ -147,6 +147,7 @@ import { CloudSync } from "./cloudSync";
 import { IpcRegistry, isRemote } from "./ipcRegistry";
 import { chosenFolder, claudeFolder, inboxActCall, knownDirsOnly, MacPanes, remoteSettings, sessionFileCall, updateHandlers, worktreeFolder } from "./remoteGuards";
 import { SessionFiles } from "./sessionFiles";
+import { VizIndex } from "./visualize";
 import { webFit, type ChangeList, type DiffRead, type FileList, type FileRead } from "@shared/sessionFiles";
 import { createWorktree, worktreeInfo } from "./startWorktree";
 import { isPermissionMode } from "@shared/startOptions";
@@ -2781,6 +2782,17 @@ async function readTranscript(path: string): Promise<TranscriptMessage[]> {
   return messages;
 }
 
+/** Visualize (#189): items per answer. A web tab's must fit one bridge frame (~1 MB of JSON; an item is ~250 bytes). */
+const VIZ_LOCAL_MAX = 20_000;
+const VIZ_REMOTE_MAX = 1_500;
+const vizIndex = new VizIndex(
+  (sessionId) => sources.transcriptOf(sessionId),
+  async (path, uuid) => {
+    const w = transcriptWindow(await readTranscript(path), "", uuid, 24);
+    return { messages: w.messages, focus: w.focus };
+  },
+);
+
 async function openEditor(dir: string): Promise<CliResult> {
   return openInEditor(run, dir, join(paths.home, "editor-probe"), (p) =>
     shell.openPath(p),
@@ -4197,6 +4209,24 @@ function registerIpc(): void {
     if (isWebLink(url)) void shell.openExternal(url);
   });
   reg.handle(CH.openEditor, (_e, dir: string) => openEditor(dir));
+  // Visualize (#189): the session is a listed one, looked up by key; its transcript is read only
+  // when a window asks (nothing between asks). A web tab gets smaller answers (the bridge's frame).
+  reg.handle(CH.vizRead, (e, key: unknown, since: unknown, epoch: unknown) => {
+    const s = typeof key === "string" ? latest?.sessions.find((x) => x.key === key) : undefined;
+    if (!s) return { ok: false, message: "That session is not listed." };
+    return vizIndex.read(
+      s.key,
+      s.sessionId,
+      typeof since === "number" ? since : 0,
+      typeof epoch === "string" ? epoch : "",
+      isRemote(e) ? VIZ_REMOTE_MAX : VIZ_LOCAL_MAX,
+    );
+  });
+  reg.handle(CH.vizDetail, (_e, key: unknown, id: unknown, around: unknown) => {
+    const s = typeof key === "string" ? latest?.sessions.find((x) => x.key === key) : undefined;
+    if (!s || typeof id !== "string") return { ok: false, message: "That session is not listed." };
+    return vizIndex.detail(s.key, id, around === true);
+  });
   reg.handle(CH.procsList, (_e, key: unknown) => {
     const s = typeof key === "string" ? latest?.sessions.find((x) => x.key === key) : undefined;
     if (!s) return { ok: false, message: "session not found" };

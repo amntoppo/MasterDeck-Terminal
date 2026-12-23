@@ -1,3 +1,4 @@
+import { sessionTabs } from "../sessionTabsStore";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AskPanel } from "./AskPanel";
 import { StatusDialog } from "./StatusDialog";
@@ -451,6 +452,15 @@ export function SessionDetails({
           )}
         </div>
         <div className="d-actions">
+          {can("vizRead") && (
+            <button
+              className="btn"
+              title="What it did: a timeline of its steps, the flow of its work and the files it touched"
+              onClick={() => sessionTabs.visualize(s.key)}
+            >
+              Visualize
+            </button>
+          )}
           <button
             className={`btn ${(stats?.contextPct ?? 0) >= state.settings.contextWarnPct ? "danger" : ""}`}
             title="Types /compact into the session"
