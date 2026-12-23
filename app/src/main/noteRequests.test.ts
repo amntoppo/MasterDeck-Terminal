@@ -120,6 +120,8 @@ describe.skipIf(process.platform === 'win32')('note.sh', () => {
         if (t) clearInterval(t)
         done({ code, out, err })
       })
+      // A usage error exits without reading stdin: the write then fails (EPIPE), which is fine.
+      p.stdin.on('error', () => {})
       p.stdin.end(input)
     })
   const alive = () => writeFileSync(join(deck, 'alive'), '')
