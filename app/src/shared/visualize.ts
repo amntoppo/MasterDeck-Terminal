@@ -634,7 +634,11 @@ export function feedLine(state: VizState, laneId: string, line: string, ref: Lin
   // After the line is read: a new prompt closes the turn before it at that turn's own last line.
   if (laneId === MAIN) {
     const t = openTurn(state)
-    if (t && at > t.last) t.last = at
+    // Resent with its new end: a window that follows a session which stops mid-turn has the turn's real length.
+    if (t && at > t.last) {
+      t.last = at
+      t.rev = touch(state)
+    }
   }
 }
 
@@ -661,7 +665,7 @@ export interface VizDelta {
 export type VizAnswer = VizDelta | { ok: false; message: string }
 
 /** Everything changed after `since`, oldest change first, at most `max` items. */
-export function vizDelta(state: VizState, epoch: string, since: number, max: number): VizDelta {
+export function vizDelta(state: VizState, epoch: string, since: number, max: number, maxChars = Infinity): VizDelta {
   type Tagged = { rev: number; put: (d: VizDelta) => void }
   const changed: Tagged[] = []
   const add = <T extends { rev: number }>(items: Iterable<T>, pick: (d: VizDelta) => T[]) => {
@@ -675,7 +679,21 @@ export function vizDelta(state: VizState, epoch: string, since: number, max: num
   add(state.todos, (d) => d.todos)
   add(state.lanes.values(), (d) => d.lanes)
   changed.sort((a, b) => a.rev - b.rev)
-  const cut = changed.slice(0, Math.max(1, max))
+  let cut = changed.slice(0, Math.max(1, max))
+  // A count alone does not bound a page: a to-do list is kilobytes, a command can name hundreds of
+  // files. With a budget, the page ends before the item that would pass it (one item always goes).
+  if (Number.isFinite(maxChars)) {
+    let size = 0
+    let n = 0
+    for (const c of cut) {
+      const one: VizDelta = { ok: true, epoch: '', cursor: 0, more: false, steps: [], markers: [], turns: [], usage: [], costs: [], todos: [], lanes: [] }
+      c.put(one)
+      size += JSON.stringify(one).length
+      if (n > 0 && size > maxChars) break
+      n++
+    }
+    cut = cut.slice(0, n)
+  }
   const out: VizDelta = { ok: true, epoch, cursor: cut.length ? cut[cut.length - 1].rev : Math.max(since, 0), more: changed.length > cut.length, steps: [], markers: [], turns: [], usage: [], costs: [], todos: [], lanes: [] }
   if (!changed.length) out.cursor = Math.min(Math.max(since, 0), state.rev)
   for (const c of cut) c.put(out)

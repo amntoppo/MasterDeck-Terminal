@@ -2810,6 +2810,8 @@ async function readTranscript(path: string): Promise<TranscriptMessage[]> {
 /** Visualize (#189): items per answer. A web tab's must fit one bridge frame (~1 MB of JSON; an item is ~250 bytes). */
 const VIZ_LOCAL_MAX = 20_000;
 const VIZ_REMOTE_MAX = 1_500;
+/** A web answer's size in characters of JSON: at three bytes a character still under the bridge's frame. */
+const VIZ_REMOTE_CHARS = 250_000;
 const vizIndex = new VizIndex(
   (sessionId) => sources.transcriptOf(sessionId),
   async (path, uuid) => {
@@ -4263,6 +4265,7 @@ function registerIpc(): void {
       typeof since === "number" ? since : 0,
       typeof epoch === "string" ? epoch : "",
       isRemote(e) ? VIZ_REMOTE_MAX : VIZ_LOCAL_MAX,
+      isRemote(e) ? VIZ_REMOTE_CHARS : Infinity,
     );
   });
   reg.handle(CH.vizDetail, (_e, key: unknown, id: unknown, around: unknown) => {

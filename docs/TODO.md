@@ -22,6 +22,14 @@ fixes it, and move the item here to "Recently done".
 - **Files outside the session's folder** (another worktree) are listed but do not open in a tab.
 - **The timeline is a canvas**: a screen reader gets nothing from it. Flow is the text
   alternative; an accessible summary of the timeline is open.
+- **From the review of the PR, left as they are** (none harms a normal session): the main
+  process keeps a looked-at session's parsed state until the next ask of any session (no timer by
+  design); a single transcript line far over 1 MB is rescanned per chunk (slow, never a freeze);
+  the timeline's axis draws at most 4,000 ticks from a stretch's start, so a stretch over about an
+  hour zoomed to 1 s ticks loses its labels past that; the flow tree recomputes on every model
+  change (`todosAt` per step), which would stutter at tens of thousands of steps with thousands of
+  to-do snapshots; "Show in the conversation" reads the whole transcript per click, as History
+  does; paths are shortened assuming `/` (Windows).
 - **Not checked**: the Electron window, the real web app over the bridge, a real phone, Windows,
   a session that is live while watched (the preview's fixture only).
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { emptyModel, mergeViz, type VizModel } from '@shared/visualize'
+import { emptyModel, mergeViz, type VizAnswer, type VizModel } from '@shared/visualize'
 import { deck } from './deck'
 import { usePull } from './usePull'
 
@@ -40,7 +40,8 @@ export function useViz(key: string, on: boolean, trigger: unknown): VizData {
     let m = cache.get(key) ?? emptyModel()
     let error: string | null = null
     for (let i = 0; i < MAX_ASKS; i++) {
-      const d = await deck().vizRead(key, m.cursor, m.epoch)
+      // A rejected ask (the bridge dropped it, the window is closing) is shown, not waited on for ever.
+      const d = await deck().vizRead(key, m.cursor, m.epoch).catch((e: unknown): VizAnswer => ({ ok: false, message: e instanceof Error ? e.message : 'The session could not be read.' }))
       if (!d.ok) {
         error = d.message
         break

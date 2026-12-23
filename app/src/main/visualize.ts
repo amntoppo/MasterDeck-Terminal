@@ -156,7 +156,7 @@ export class VizIndex {
    * What changed after `since` for the window that holds `epoch`'s model (another epoch, or none:
    * everything), at most `max` items; the files are brought up to date first.
    */
-  async read(key: string, sessionId: string, since: number, epoch: string, max: number): Promise<VizAnswer> {
+  async read(key: string, sessionId: string, since: number, epoch: string, max: number, maxChars = Infinity): Promise<VizAnswer> {
     const first = this.entry(key, sessionId)
     if (!first) return { ok: false, message: 'This session has no transcript yet.' }
     return this.run(first, async () => {
@@ -173,7 +173,7 @@ export class VizIndex {
       } catch (err) {
         return { ok: false, message: `The transcript could not be read: ${err instanceof Error ? err.message : String(err)}` }
       }
-      return vizDelta(e.state, e.epoch, epoch === e.epoch && Number.isFinite(since) ? since : 0, max)
+      return vizDelta(e.state, e.epoch, epoch === e.epoch && Number.isFinite(since) ? since : 0, max, maxChars)
     })
   }
 

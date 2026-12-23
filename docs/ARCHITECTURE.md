@@ -1134,8 +1134,8 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   starts over.
 - **The wire** (`viz:read`, `viz:detail`; both `remote`). Every item carries the revision it last
   changed at; `vizRead(key, since, epoch)` answers the items changed since `since`, at most 20,000
-  to the window and 1,500 to a web tab per answer (`more` says to ask again), so a web answer
-  stays far below the bridge's frame. `mergeViz` folds an answer into the tab's `VizModel` by id.
+  to the window; a web tab gets at most 1,500 and at most 250,000 characters of JSON per answer
+  (`more` says to ask again), so a web answer stays below the bridge's frame whatever the items hold. `mergeViz` folds an answer into the tab's `VizModel` by id.
   A step's full input and output are not in the model: `vizDetail` reads them back from the
   transcript by the byte offsets kept per step (cut at 30,000 characters), and with `around` the
   messages before and after it ("Show in the conversation").

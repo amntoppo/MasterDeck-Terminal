@@ -425,6 +425,32 @@ describe('TimeScale', () => {
     expect(flat.x(T0 + 1_000_000)).toBeCloseTo(10_000)
     expect(flat.gaps()).toEqual([])
   })
+  it('cuts a page by size too, and still sends one item that is over it', () => {
+    const state = build([prompt(0, 'go'), ...Array.from({ length: 40 }, (_, i) => use(1 + i, `t${i}`, 'Read', { file_path: `/work/acme/src/file-${i}.ts` }))])
+    const all = vizDelta(state, 'e', 0, 1000)
+    const small = vizDelta(state, 'e', 0, 1000, 2000)
+    expect(small.more).toBe(true)
+    expect(JSON.stringify(small).length).toBeLessThan(2600)
+    expect(small.steps.length + small.markers.length + small.turns.length + small.lanes.length).toBeGreaterThan(0)
+    // Asking on from each page's cursor gives everything, once.
+    let m = emptyModel()
+    for (let i = 0; i < 200; i++) {
+      const d = vizDelta(state, 'e', m.cursor, 1000, 2000)
+      m = mergeViz(m, d)
+      if (!d.more) break
+    }
+    expect(m.steps.length).toBe(all.steps.length)
+    expect(vizDelta(state, 'e', 0, 1000, 1).steps.length + vizDelta(state, 'e', 0, 1000, 1).lanes.length + vizDelta(state, 'e', 0, 1000, 1).markers.length + vizDelta(state, 'e', 0, 1000, 1).turns.length).toBe(1)
+  })
+
+  it('sends an open turn again when it grows', () => {
+    const state = build([prompt(0, 'go'), use(1, 'a', 'Read', { file_path: '/work/acme/a.ts' })])
+    const first = vizDelta(state, 'e', 0, 1000)
+    build([result(9, 'a', 'ok')], 'main', state)
+    const next = vizDelta(state, 'e', first.cursor, 1000)
+    expect(next.turns.map((t) => t.last - T0)).toEqual([9000])
+  })
+
   it('folds the hours a background command ran and a question waited', () => {
     const m = model(
       build([
