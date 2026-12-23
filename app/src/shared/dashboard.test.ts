@@ -157,6 +157,14 @@ describe('attentionItems', () => {
     expect(l.items[0].actions[1]).toEqual({ type: 'open', label: 'Open session', target: { session: 'k1' } })
   })
 
+  it('threads a session left open for the user are listed once: the inbox item, not the PR row too (#177)', () => {
+    for (const url of ['https://github.com/acme/web/pull/7/files', 'https://github.com/acme/web/pull/7#discussion_r1']) {
+      const inbox = { open: [entry('th', 'review', 50, { sessionKey: 'k1', detail: { type: 'threads', url, count: 1 } })], snoozed: [], history: [] }
+      const l = attentionItems(attn({ inbox, teamPrs: [tpr(7, { unresolvedThreads: 2 })] }), NOW)
+      expect(l.items.map((i) => i.id)).toEqual(['th'])
+    }
+  })
+
   const offerEntry = (id: string, kind: 'ci' | 'review', n: number, sessionKey: string | null = null) => {
     const p = lpr(n, { url: `https://github.com/acme/web/pull/${n}` })
     return entry(id, kind, kind === 'ci' ? 70 : 50, { sessionKey, detail: { type: 'offer', offer: { id, pr: p, kind, owner: null, proposal: null, message: '' } } })
