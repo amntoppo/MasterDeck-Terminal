@@ -79,3 +79,8 @@ win:
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
+# masterdeck://session/<id> links open MasterDeck on that session (shared/deepLink.ts): the bundle's
+# CFBundleURLTypes on macOS, the installer's registry entry on Windows.
+protocols:
+  - name: MasterDeck
+    schemes: [masterdeck]

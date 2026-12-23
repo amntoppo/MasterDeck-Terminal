@@ -1,4 +1,5 @@
 import type { Ticket } from "./ticket";
+import type { LinkOffer } from "./deepLink";
 import type {
   BoardCreateResult,
   BoardPlanResult,
@@ -27,6 +28,7 @@ import type { SetupWindowRequest } from "./setupClaude";
 import type { Note, NoteChange, NoteInput, NoteMeta, SaveResult } from "./notes";
 import type { BtwAskResult, BtwEntry, BtwEvent } from "./btw";
 import type { SchedInput, SchedList } from "./sched";
+import type { ActivityEvent } from "./activityLog";
 import type { ChangeList, DiffRead, FileList, FileRead } from "./sessionFiles";
 import type { DiffBase } from "./sessionTabs";
 import type { HookEntry } from "./workflow";
@@ -85,7 +87,7 @@ export interface WorkflowStatus extends FlowProgress {
   from: string | null;
 }
 import type { SessionSummary } from "./summary";
-import type { ProcsAnswer } from "./sessionProcs";
+import type { ProcsAll, ProcsAnswer } from "./sessionProcs";
 
 export type SetupTool = "claude" | "gh" | "python" | "git" | "jq";
 
@@ -145,6 +147,7 @@ export const CH = {
   openEditor: "app:openEditor",
   procsList: "procs:list",
   procsOutput: "procs:output",
+  procsAll: "procs:all",
   openPort: "procs:openPort",
   copy: "app:copy",
   stopSession: "session:stop",
@@ -204,6 +207,8 @@ export const CH = {
   peersSync: "peers:sync",
   modSet: "mod:set",
   sessionGroupsAct: "sessionGroups:act",
+  sharedPrAct: "sharedPr:act",
+  sharedPrLog: "sharedPr:log",
   modsInstall: "mods:install",
   modsUninstall: "mods:uninstall",
   modsReload: "mods:reload",
@@ -255,7 +260,13 @@ export const CH = {
   schedEnable: "sched:enable",
   schedRunNow: "sched:runNow",
   schedChanged: "sched:changed",
+  activityList: "activity:list",
+  activityChanged: "activity:changed",
   showSchedules: "app:showSchedules",
+  /** A masterdeck:// link matched no session (the window only). */
+  linkMissed: "app:linkMissed",
+  /** A masterdeck:// link's session is not listed: offer Resume / New session (the window only). */
+  linkOffer: "app:linkOffer",
   meetingsSetup: "meetings:setup",
   meetingsConsent: "meetings:consent",
   meetingsPermission: "meetings:permission",
@@ -532,8 +543,16 @@ export interface DeckApi {
   schedRunNow(id: string): Promise<{ ok: boolean; message: string }>;
   /** A schedule or run changed: list again. */
   onSchedChanged(cb: () => void): () => void;
+  /** The Dashboard's activity log (#183): events with since ≤ at ≤ until, newest first; [] for a bad or over-31-day range. */
+  activityList(since: number, until: number): Promise<ActivityEvent[]>;
+  /** The activity log changed (at most every 2 s): list again. */
+  onActivityChanged(cb: () => void): () => void;
   /** A schedule's notification without a session was clicked: show Schedules. */
   onShowSchedules(cb: () => void): () => void;
+  /** A masterdeck:// link (shared/deepLink.ts) opened no session: what to tell the user. */
+  onLinkMissed(cb: (message: string) => void): () => void;
+  /** A masterdeck:// link's session is not listed: the window asks to resume it or start a new one. */
+  onLinkOffer(cb: (offer: LinkOffer) => void): () => void;
   /**
    * Settings → Meetings' state (macOS, the window only). Reads macOS's grants without asking
    * anything (getMediaAccessStatus).
@@ -884,6 +903,10 @@ export interface DeckApi {
   peersSync(sessionKey: string): Promise<CliResult>;
   /** Tools → Mods: switch one mod (plugin name) on or off in this session (Session.key). */
   modSet(sessionKey: string, mod: string, on: boolean): Promise<CliResult>;
+  /** Details → GitHub → Shared PR: make this session a PR's main session or a contributor to it, leave it, or tell it its role again. */
+  sharedPrAct(op: import("./sharedPr").SharedPrOp): Promise<CliResult>;
+  /** The newest lines of a shared PR's work log (what contributor sessions pushed). */
+  sharedPrLog(url: string): Promise<import("./sharedPr").SharedLogAnswer>;
   /** The session list's tabs: add, rename, move or remove one, or put a session in one (shared/sessionGroups GroupOp). */
   sessionGroupsAct(op: import("./sessionGroups").GroupOp): Promise<CliResult & { id?: string }>;
   /** Settings / Setup → Mods: install MasterDeck's mods in Claude Code (marketplace, every mod, prependPlugins). */
@@ -911,6 +934,8 @@ export interface DeckApi {
   procsList(key: string): Promise<ProcsAnswer>;
   /** The last few KB one of them wrote, when its output goes to a file (a background command). */
   procsOutput(key: string, pid: number): Promise<{ ok: true; text: string } | { ok: false; message: string }>;
+  /** Every session's running processes, and the strays listening in their folders (the Dashboard). */
+  procsAll(): Promise<ProcsAll>;
   /** Open a local server in the browser: `http://localhost:<port>` (or an IP literal); anything else is refused. */
   openPort(url: string): void;
   openEditor(dir: string): Promise<CliResult>;

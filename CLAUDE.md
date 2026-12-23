@@ -70,14 +70,22 @@ Specs, plans and reports for the remote/account/web work live in the **backend**
   `claude plugin validate mods/<name>` and `claude plugin test mods/<name>`.
 - `docs/` — see the table above. `README.md` — install, first run, config fields.
 - `install.sh` — the one-line macOS installer (downloads the latest release DMG).
-- `.github/workflows/` — `ci.yml` (pull requests only: Python tests, typecheck, vitest, unpublished
-  DMG/EXE builds), `release.yml` (a `v*` tag, or called: build, attach, then `ota-release.yml`, which
-  signs and publishes the in-app update) and `ota-main.yml`: **every merge to `main` that changes
+- `.github/workflows/` — PR → checks → merge → release → OTA (#178). `ci.yml` (pull requests:
+  checks only, on ubuntu: Python tests, typecheck + vitest, actionlint for workflow changes; what
+  runs is `app/scripts/ci-changes.mjs`; a new push cancels the old run; the job **CI** is the one
+  required check, branch protection on `main`), `package.yml` (a PR's mac/win build, only for
+  packaging files or the `build` label), `build.yml` (the one build, mac ∥ win; whisper-cli and
+  md-mute cached, `.github/actions/native-helpers`), `release.yml` (a `v*` tag, or called: tests on
+  the tag's commit, `build.yml`, attach, then `ota-release.yml`, which signs, publishes the in-app
+  update and smoke-checks it, `app/scripts/release-smoke.mjs`), `web-deploy.yml` (app.masterdeck.dev
+  on merges that change the web app, once the Cloudflare secrets exist) and `ota-main.yml`: **every merge to `main` that changes
   the app is released to users** (Actions: **Auto release**; runs on the push, its build runs the
   tests again; patch + 1 from the latest tag, or `package.json`'s
   higher minor/major; a release commit only the tag holds; channel/rollout from the repo variables
   `OTA_MAIN_CHANNEL` / `OTA_MAIN_ROLLOUT`, `OTA_MAIN=off` pauses it; logic in
-  `app/scripts/auto-release.mjs`). See [OPERATIONS § Release](docs/OPERATIONS.md#release).
+  `app/scripts/auto-release.mjs`; after a release it comments the link on the PRs and moves their
+  tickets to Done with `BOARD_TOKEN`). See [OPERATIONS § Release](docs/OPERATIONS.md#release)
+  (pause: `OTA_MAIN=off`; yank: `PATCH … {"yanked":true}`).
 
 ## Commands
 
@@ -150,7 +158,9 @@ It never opens the Keychain (a new ad-hoc build would put a dialog up that block
 Never edit it by hand: change the backend file, then `app/scripts/sync-protocol.sh` (reads
 `$MASTERDECK_BACKEND`, default `../../masterdeck-backend` from `app/scripts`). The drift test
 `app/src/shared/remote.drift.test.ts` compares the two; it resolves the backend as the sibling
-checkout (or `MASTERDECK_BACKEND`) and **skips** when that is missing (so it never runs in CI).
+checkout (or `MASTERDECK_BACKEND`) and **skips** when the sibling is missing; a `MASTERDECK_BACKEND`
+without the file fails. CI checks backend `master` out for it once the secret `BACKEND_DEPLOY_KEY`
+exists (until then it skips there too, with a notice).
 `session.start.account` (2026-10-03) is optional; desktops before it refuse a command that sets it.
 It fails when the backend checkout is on a branch with a different `protocol.ts`.
 `PROTOCOL_VERSION` is 3 (`MIN_PROTOCOL` 2); keep changes additive so old desktops, servers and
@@ -208,9 +218,12 @@ web tabs keep working.
 | The rail's icon order (drag, ⌥↑ / ⌥↓, Reset icon order) | `shared/railOrder.ts` (`RAIL_DEFAULT`, `railOrder`, `moveTo`, `moveStep`, `dropBefore`, `toSaved`), `Settings.railOrder`, `renderer/.../Rail.tsx`, Settings → General → Rail icons in `SettingsView.tsx` |
 | Themes (Settings → General → Appearance: Light / Dark / System) | `shared/themes.ts` (`TOKENS`, `DARK`, `LIGHT`, `THEMES`, `resolveTheme`, `xtermTheme`, `contrast`), `renderer/src/theme.ts` (`applyTheme`, `bootTheme`, `useTheme`, `onTheme`, the web app's own `useWebThemePref`), `applyNativeTheme` in `main/index.ts` (`nativeTheme.themeSource`, window background), `Settings.theme`, `remoteSettings` (a browser never changes the Mac's theme); CSS reads only `var(--token)`: never write a colour literal in `renderer/src` or `src/web` (`themes.lint.test.ts` fails); light AA checks in `themes.test.ts` |
 | Session details tabs (Session · GitHub, #103; Mods moved to Tools) | `renderer/.../SessionDetails.tsx` (tabs, `md.detailsTab`), `renderer/.../GitHubDetails.tsx` (rows: ticket, PRs, monitors; `prLineOf`, `sessionPrUrls`), `shared/prDetail.ts` (`pr:detail`, `GitHub.prDetail`), events rings `pushEvents` in `shared/watches.ts` → `Watches.events` / `PrWatch.events` (`watch:events`) |
+| Shared PRs (Details → GitHub → Shared PR: a main session and contributors on one PR) | `shared/sharedPr.ts` (`applySharedOp`, `pruneShared`, `sharedPrUrls`, `sharedBrief`, `sharedMessage`), `main/sharedPrs.ts` (`SharedPrStore` → `shared-prs.json`, work logs in `shared-prs/`), `Sources.prUrlsFor` / `sharedBriefsFor` / `writeTicketContext` (the `## Shared PR` block), `deliverShared` and `CH.sharedPrAct` / `sharedPrLog` in `main/index.ts`, `PrWatch.sync`'s `sharedMain`, `SharedPrRows` / `SharedPrItem` / `SharedPrAdd` in `renderer/.../GitHubDetails.tsx`; a session can be on several shared PRs (`sharedAll`), so look one up by session and PR (`sharedOn`). A shared PR with a main session is in that session's `sessionPrs` only: never read a contributor's PRs to find who owns it |
 | A session's running processes and ports (Details → Session → Processes) | `shared/sessionProcs.ts` (`parsePs`, `sessionGroups`, `isClaudeShell`, `parseLsof`, `transcriptTasks`, `isPortUrl`), `main/sessionProcs.ts` (`SessionProcs`: `ps` + `lsof` on demand, exited ones kept 60 s), `CH.procsList` / `procsOutput` / `openPort` in `main/index.ts` (`openPort` blocked on the web), `renderer/.../SessionProcs.tsx` |
 | In-app updates (#122: check, download, verify, install; Settings → Updates; the app menu) | `shared/updates.ts` (model, `compareVersions`, `signedMessage`, `statusLine`, `shouldPrompt`, `badge`), `shared/releaseKey.ts` (the public key; `releaseKey` / `updateBase`: `MASTERDECK_UPDATE_PUBKEY` and `MASTERDECK_UPDATE_URL` only in an update-test build, `MASTERDECK_UPDATE_TEST_BUILD=1` → define `__MD_UPDATE_TEST__`), `shared/updateHelper.ts` (the macOS helper script, bash 3.2), `main/updater.ts` (`Updater`, `updatesOffReason`), `main/updateMac.ts` (`MacInstaller`), `main/updateWin.ts` (`WinInstaller`, `electron-updater` on win32 only), `main/updateVerify.ts` (hash + Ed25519), `main/appMenu.ts`, `makeUpdater` / `restartToUpdate` / `setAppMenu` and the `update:*` handlers in `main/index.ts`; files in `<userData>/updates/`. Never in `AppState`; every `update:*` is `blocked` for the web. Off unless packaged; `MASTERDECK_UPDATES=0` turns it off; the `update:*` handlers are `updateHandlers` in `main/remoteGuards.ts`; MasterDeck's own Restart (`relaunching`) never installs on quit |
 | Working hours (Costs → Hours) | `shared/hours.ts` (`estimateHours`, `hoursAccount`, `hoursCsv`), activity spans in `shared/tokens.ts` / `main/tokens.ts` (`TokenIndex.activity`, `tokens.json` v2), `Sources.hoursActivity`, `CH.hoursActivity` / `CH.hoursExport` in `main/index.ts` (blocked on the web), `renderer/.../HoursView.tsx` |
+| Dashboard (#183: Needs attention, Now, Timeline, Delivery, Usage and cost, Health; Customise; Open MasterDeck on) | `shared/dashboard.ts` (`attentionItems`, `nowView`, `deliveryView`, `usageView`, `healthView`, `pruneDismissed`, `relTime`: every card's figures, pure), `shared/dashboardLayout.ts` (Customise's order, `md.dashboard.layout`), `renderer/.../DashboardView.tsx` (slices, pulls, module caches for `procs:all` and the janitor; no timers), `renderer/.../dashboard/*` (`Card`, `AttentionCard`, `NowCard`, `TimelineCard`, `DeliveryCard`, `UsageCard`, `HealthCard`, `Sparkline`, `nav.ts` `DashNav`, `customise.ts` `useCustomise`), `renderer/.../InboxCard.tsx` (the Needs-you card, also under Reply…), `renderer/src/useStable.ts` (keep a derived value's reference while its JSON is the same), `Settings.startView` (`shared/settings.ts`; the web's `md.startView` in `renderer/src/web.ts`; `remoteSettings` keeps the Mac's), `CostEntry.account` (`shared/costs.ts`), `procs:all`: `SessionProcs.listAll` / `strayFolders` (`main/sessionProcs.ts`), `ProcsAll` / `findStrays` / `commandName` (`shared/sessionProcs.ts`); preview `src/web/preview/dashboardFixture.ts` |
+| The activity log (the Dashboard's Timeline) | `shared/activityLog.ts` (`diffActivity` from two states, the stores' mappers `runEvent` / `meetingEvent` / `noteEvent` / `releaseEvents` / `inboxEvent`, `coalesce`, `filterActivity`, `mergeActivity`, `cleanEvent`, `forRemote`), `main/activityLog.ts` (`ActivityLog` → `activity.jsonl`: 14 days, 5000 events, coalesced per 15 minutes, atomic rewrites), `logActivity` / `processStart` and the `CH.activityList` handler in `main/index.ts`, the stores' hooks (`Scheduler` `onRun`, `MeetingStore` `onEnded`, `NotesStore` `created`); never in `AppState` |
 
 ## Adding a feature
 
@@ -275,6 +288,8 @@ buttons; it does not go through macOS window drag regions.
   session (`claude rm` deletes its worktree too): the old side of a copy is listed in
   `superseded-sessions.json` (`main/superseded.ts`) and hidden while it does not run.
 - **Shell scripts run under macOS bash 3.2**: write `${var}` before non-ASCII text (`"$chip…"` breaks).
+  Their tests also run on Linux in CI (#178): where BSD and GNU tools differ, try GNU's form first
+  (`stat -c %Y f || stat -f %m f`: GNU reads `-f` as "file system" and prints instead of failing).
 - **A ticket session MasterDeck starts sits in its repository's main checkout** until it makes its
   worktree (a PR review stays there), on whatever branch was left checked out. `master spawn`
   records it (`parked-sessions.json`); before giving a session anything that belongs to "the branch
@@ -411,6 +426,16 @@ buttons; it does not go through macOS window drag regions.
   session's key and name, a ticket) and `meeting` (the meeting's id, title and time): anything new
   in `Note` reaches the web unless `noteMeta` leaves it out.
 
+- **The activity log is not state, and what it keeps is chosen.** It lives in `activity.jsonl` and
+  its own channels (`activity:list`, `activity:changed`), never in `AppState` or
+  `toRemoteSnapshot`. A note's entry carries only the note's id and a ticket's number and repo ("A
+  note was added to #42"): never its title, preview or text (`noteEvent`, asserted by a test). A
+  meeting's entry carries its title on the Mac, but a web tab gets it without title or target
+  (`forRemote` in the `activity:list` handler), since meetings are the Mac's only. A new event type
+  must keep to that: nothing private in `title` / `detail`, and anything the web may not see
+  stripped in `forRemote`. Events are recorded from state diffs and store hooks through
+  `logActivity` (try/catch), and anything read from a cache before `processStart` is not news.
+
 - **Meetings ask macOS nothing before consent.** No startup path may call `askForMediaAccess`,
   `getUserMedia`, `getDisplayMedia` or `desktopCapturer`; `main/meetings/` is loaded only by
   dynamic `import()` in `main/meetingsIpc.ts` (no static import anywhere), and
@@ -445,6 +470,72 @@ buttons; it does not go through macOS window drag regions.
   at 1400 and 390 px (ticks, ranges, ⌘-toggle, the header box, the bar, chips moving to posted and
   skipped, the summary, a plain click still picking one PR). Not checked: a real Claude session
   running the subagents, a real post, the Electron window. Open points: TODO ("Review selected").
+
+- **`masterdeck://` session links** are merged to `main` (PR from branch
+  `worktree-session-deep-links`) and released by the automatic release. Details → **Copy link**; a click on `masterdeck://session/<key|session id|prefix|name>`
+  in a browser opens MasterDeck on that session (ARCHITECTURE "Startup", GUIDE "Open a session
+  from a link"). Checked: typecheck, vitest (258 files passed, 2 skipped; 3428 tests passed, 5
+  skipped), and the isolated app with a stand-in `claude` listing two sessions: started with a
+  link by name, it opened that session's tab; with a link to no session, the toast said so.
+  A link to a session not listed asks (branch `session-link-resume`): **Resume** when its
+  conversation is on disk (`Sources.endedSession`), **New session…** in its folder
+  (`LinkOfferDialog`). Checked: typecheck, vitest (3466 passed, 5 skipped), the isolated app (the
+  offer for a real ended conversation, New session… opening on its folder, the offer without
+  Resume for an unknown id; Resume itself not pressed: it would start a real session).
+  Not checked: a click in a real browser (needs the packaged app's `CFBundleURLTypes`), a link
+  reaching an already running app (`open-url` / `second-instance`), Windows.
+- **Shared PRs** are built on branch `worktree-shared-pr-sessions` (2026-12-14; not merged, not
+  pushed; **installed locally 2026-12-14**). Details → GitHub → **Shared PR**: a dropdown makes the
+  session a PR's main session (it alone gets the PR's review comments, PR watch, offers and board
+  moves) or a contributor (pushes to its branch, logs each push, leaves review comments alone),
+  tells it again, copies what it is told, swaps the main session, or leaves. A session can be on up
+  to 8 shared PRs in any repositories, with a role on each (one row per PR). The rules are typed in
+  when the session is idle and given at every SessionStart (ARCHITECTURE "Shared PRs"). Checked:
+  typecheck, vitest (259 files passed, 2 skipped; 3456 tests passed, 4 skipped), the web preview at
+  1400 px (the row for a main session, joining through **Another PR…** with a bad and a good link,
+  the brief; one session on two shared PRs in two repositories, leaving one from its row and joining
+  it again from Share…), and the packaged app's smoke test. Not checked: real sessions on a real PR, the row in
+  the Electron window, a phone, Windows. Open points: TODO ("Shared PRs: open points").
+
+- **The Dashboard (#183)** is built on branch `worktree-MasterDeck-Terminal-183-dashboard` (PR
+  pending, not merged, **not installed**: the rebuild of the real app waits for the user's word).
+  A view first on the rail: Needs attention (Needs-you items and what MasterDeck sees itself, in
+  tiers, with Reply… opening the real Needs-you card, dismiss per device), Now, a Timeline from a
+  new activity log (`activity.jsonl`; recording starts with this version, no backfill), Delivery,
+  Usage and cost per account, Health (strays from the new `procs:all`, worktrees on demand);
+  Customise per device; Settings → General → **Open MasterDeck on**; the web app and the phone. No
+  timers: reads on open, on a click or on an existing event. Spec and plan:
+  `docs/superpowers/{specs,plans}/2026-10-18-dashboard*`; ARCHITECTURE "The Dashboard and the
+  activity log", GUIDE "Dashboard".
+  Checked: typecheck, vitest (251 files passed, 2 skipped; 3359 tests passed, 5 skipped),
+  `build:web`; the web preview over CDP (`/?preview`, `/?preview=empty`) at 1400 and 390 px in
+  dark and light (each card, Reply…, Customise with real pointer drags, ⌥ arrows, hide/show, Reset,
+  kept after a reload, drag while scrolling, the phone's filter sheet); the isolated Electron app
+  with a stand-in `claude` and a board fixture (first rail icon and the palette, Open on →
+  Dashboard after a relaunch with no other view drawn first, `activity.jsonl` gaining
+  session-started and ticket-moved and keeping them after a relaunch, `procs:all` against this
+  Mac's real `ps`/`lsof` finding a detached `http.server` as a stray); idle renderer CPU over 2
+  minutes equal on Terminals and Dashboard (0.3–0.4 %, ~160 wakeups/min). Not checked: the real
+  web app over the bridge, a real phone, Windows, real sessions and GitHub data in the installed app.
+  Open points: TODO ("Dashboard (#183): open points").
+
+- **CI/CD for a fast cycle (#178)** is merged to `main` (PR #185, 0ae7f36; its nine review comments
+  are answered on branch `worktree-185-review-followups`: the release tests on macOS and Windows
+  too, the base's `ci-changes.mjs`, the deploy key not kept, web deploy tests first and a pinned
+  wrangler, a report that says when the update is live).
+  PR CI is checks only on ubuntu (Python, typecheck + vitest, actionlint) behind one required job
+  **CI**, cancels older runs, and skips docs-only PRs (`app/scripts/ci-changes.mjs`); installers are
+  built by `build.yml` only at release and in `package.yml` (packaging files or the `build` label),
+  whisper-cli and md-mute cached; `release.yml` tests on ubuntu before building; `ota-release.yml`
+  smoke-checks the published update (`release-smoke.mjs`); Auto release's **announce** comments the
+  release on the PRs and moves tickets to Done; `web-deploy.yml` deploys app.masterdeck.dev. Spec and
+  plan: `docs/superpowers/{specs,plans}/2026-10-18-ci-cd-fast-cycle*`. For the owner after the merge:
+  branch protection (OPERATIONS § Protecting main) and the optional secrets `BOARD_TOKEN` (+ variable
+  `BOARD_PROJECT`), `BACKEND_DEPLOY_KEY`, `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`; each part
+  says in a notice when its secret is missing. The backend's deploy on merge waits on #4. Checked:
+  actionlint, vitest for the two scripts, the full suite and typecheck, the PR's own CI run. Not
+  checked: a real release through the new `build.yml`, the smoke check against a real publish, the
+  announce job, a web deploy (all need a merge and the secrets). Open points: TODO ("CI/CD (#178)").
 
 - **Watch any PR (#182)** on branch `worktree-182-watch-any-pr` (PR, not merged, **not
   installed**: the rebuild of the real app waits for the user's word). The eye on every open PR

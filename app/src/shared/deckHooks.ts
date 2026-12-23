@@ -292,6 +292,7 @@ export function ticketContext(
   ticket: { label: string; title: string | null; url: string | null } | null,
   earlier: { name: string; at: number; text: string }[],
   peers: PeerFact[] = [],
+  shared: string | null = null,
 ): object | null {
   const parts: string[] = [];
   if (ticket) {
@@ -310,6 +311,8 @@ export function ticketContext(
   }
   const pb = peersBlock(peers);
   if (pb) parts.push(pb);
+  // A shared PR's rules (shared/sharedPr.ts sharedBrief): who handles review comments, where to push.
+  if (shared) parts.push(`## Shared PR\n${shared}`);
   if (!parts.length) return null;
   return {
     hookSpecificOutput: {

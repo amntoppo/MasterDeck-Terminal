@@ -48,6 +48,28 @@ never throws: missing binary = code -1, timeout = -2), `MasterCli`, `PtyManager`
    handlers: nothing at startup asks macOS for anything (see "Meetings: the permission gate").
 8. `createWindow()`, then the accounts (`refreshAccounts`, awaiting only the local `gh auth token` reads; the `gh api user` checks, and `migrateAccounts` once, run in the background — an older config becomes one account from gh's active login and the global git identity, `config.backup.<ts>.json` kept), `sources.start()`, `syncRemote()`.
 
+**`masterdeck://` links** (`shared/deepLink.ts`: `parseDeepLink`, `findLinkedSession`,
+`sessionLink`, `deepLinkArg`). electron-builder's `protocols` declares the scheme (macOS
+`CFBundleURLTypes`, the Windows installer's registry key); a packaged, non-isolated run also calls
+`app.setAsDefaultProtocolClient`. macOS delivers a link as `open-url` (registered at module scope,
+so a link that starts the app arrives before `ready`); Windows/Linux take a single-instance lock
+(packaged builds only, per user-data folder; not on macOS, so `npm run dev` beside the installed app still starts) and
+get the link through `second-instance` argv, or `process.argv` on a cold start (also how a test run
+passes one). `openDeepLink` brings an existing window forward (never makes one: during startup the window is `whenReady`'s) and keeps the link, or a refused link's message, in `pendingLink`;
+`resolveDeepLink` (after each state emit) waits for the window's load and the first healthy
+`claude agents` (60 s at most), then sends `CH.focusSession` with the matched key to **the window
+only** (not the bridge). A link that matches no listed session by its own ids goes through
+`Sources.linkTarget`: `endedCandidates` widens it to its whole conversation (`session-history.json`
+and `TranscriptIndex.withPrefix`), and `groupOwner` looks for a session that owns those ids. A
+listed one (an earlier id, or the copy that replaced it) is focused; a running one MasterDeck hides
+(a builder's, a review's) gets a toast and is never resumed. Only then is it ended:
+`CH.linkOffer` (`LinkOffer`) with the newest transcript that has a folder, and the window's
+`LinkOfferDialog` offers Resume (`deck.resumeSession`, then `openResumed`), and always New
+session… (`NewSessionDialog initialCwd`). A malformed link, or a session list that never loaded,
+sends `CH.linkMissed`, a toast. The
+renderer keeps a key it cannot find yet (`pendingFocus` in `App.tsx`, 30 s) and opens it when the
+list has it.
+
 Env aids handled here: `MASTERDECK_USER_DATA`, `MASTERDECK_SMOKE`, `MASTERDECK_CAPTURE`
 (+ `_JS`, `_WAIT`, and a `test:shot` IPC handler while capturing). `will-quit` stops the cloud line,
 the sender's hidden attaches, watches, PTYs and sources.
@@ -560,7 +582,9 @@ writes, the mods read, so one poller serves every session. `mods/` is a local-fo
   the last 12 KB of the stdout file of a process the last list found (never a path from the
   caller), ANSI and `\r` redraws cleaned (`cleanOutput`). `deck.openPort(url)` (`procs:openPort`,
   blocked on the web and refused for a remote call) opens only `http://localhost|<IP>:<port>`
-  (`isPortUrl`). Windows answers `supported: false`.
+  (`isPortUrl`). Windows answers `supported: false`. The Dashboard reads every session's processes
+  at once through `procs:all` (`SessionProcs.listAll`, see "The Dashboard" below), which only reads
+  the groups `list()` saw and never changes what Details shows.
 - **Session details → GitHub** (#103, `renderer/.../GitHubDetails.tsx`; the tab is kept in
   localStorage `md.detailsTab`, open rows in a module map per `Session.key`): ticket, PRs and
   monitors as rows that open. What is not in `AppState` is read on demand, never added to it (the web
@@ -939,6 +963,48 @@ IPC: `CH.peersSet` (add or remove one link) and `CH.peersSync`, both open to rem
 Renderer: `PeersDialog.tsx` and `PeerPicker.tsx` (`peersView.ts`), the "Linked sessions" section of
 `SessionDetails.tsx`, and a "Link to sessions" field in `AssignDialog` and `NewSessionDialog`.
 Unlinking stops further sharing but retracts nothing already in a transcript.
+
+### Shared PRs (several sessions on one PR)
+
+A main session and contributor sessions on one PR (Details → GitHub → **Shared PR**). The model is
+`shared/sharedPr.ts`: `SharedPr` (`url`, `owner`, `repo`, `number`, `main` and `contributors` by
+`Session.key`), `applySharedOp` (`join` with a role, `leave` and `tell` with a PR or, without one,
+every PR the session is on; a session can be on several shared PRs, once per PR, at most 8; a new
+main session turns the old one into a contributor; at most 12 sessions per PR and 50 shared PRs),
+`sharedAll` / `sharedOn` (a session's shared PRs and its role on each), `pruneShared` (sessions no longer
+listed, merged or closed PRs), `sharedPrUrls`, `sharedBrief` (the rules for a role on one PR), `sharedBriefs` (all of a session's
+briefs, with a line to keep each PR's work in its own worktree when there are two or more), `sharedMessage`,
+`sharedPrUrl` (a link or `owner/repo#n` → the canonical URL, owner and repository lower-cased since
+GitHub ignores their case; compare URLs from elsewhere with `samePr`, read `prLive` with `byPr`). `main/sharedPrs.ts` `SharedPrStore`
+keeps `<home>/shared-prs.json` (`{version: 1, prs, outbox}`, atomic write, a corrupt file moved aside
+as `.corrupt-<ts>`) and starts each PR's work log `<home>/shared-prs/<owner>__<repo>__<n>.md` (never
+overwritten; contributor sessions append to it); `readLog` returns its last 32 KB from a whole line.
+
+How the roles take effect:
+- **Ownership:** `Sources.prUrlsFor` passes every session's PR list through `sharedPrUrls`: a shared
+  PR with a running main session is in the main session's list alone (each one it leads added if
+  missing, so `pollPrs` reads it) and in no contributor's, even when the contributor's branch is the
+  PR's. A main session that ended owns nothing: the PR stays with whoever has it, so its news still
+  reaches a session (the GitHub tab says to pick another main session). Everything that reads
+  `sessionPrs` (the PR watch, `ownerOf` and its review/CI offers, board moves, the band) follows.
+  `PrWatch.sync` takes `sharedMain(url)` (a running main session only) and moves a running watch
+  to it, read as its account from then on.
+- **What a session is told:** `Sources.sharedBriefsFor(key)` builds one `sharedBrief` per shared PR
+  with session names, the PR's `headRef` from `prLive` and the log path. `sharedBriefs` of them goes
+  into the SessionStart context as a `## Shared PR` block (`ticketContext`'s 4th argument; written for any live session on a shared PR),
+  and is typed in by `deliverShared` in `main/index.ts`: everything in the store's `outbox` (`{key,
+  url, kind: 'role' | 'left'}`, one per session and PR) for a session goes as one `sharedMessage`
+  through `Sender` once the session `canDeliver`, then nothing more for 30 s (its state comes from the
+  next agents poll, so a second paste could land in the turn the first started); a failed send waits
+  a minute. A role is built when it is sent; one whose session left that PR meanwhile is dropped.
+- The state callback prunes the store against a healthy, non-empty agents list and sets
+  `AppState.sharedPrs` (`SharedPrView`: the PR, `untold` keys, `log`). Not in `toRemoteSnapshot`.
+
+IPC: `sharedPr:act` (`DeckApi.sharedPrAct`, a `SharedPrOp`; a join must name a running session) and
+`sharedPr:log` (`sharedPrLog(url)`), both `remote` in `DECK_ACCESS`. Renderer: `SharedPrRows` (a
+`SharedPrItem` per shared PR the session is on, with its own Change… menu, then `SharedPrAdd`, the
+Share… row), `SharedMembers`, `SharedLog` in `GitHubDetails.tsx` (the dropdowns are `<select>`s, `.gh-share-*` in
+`styles.css`); the web preview has an in-memory stand-in.
 
 ### Tabs in the session list (issue #146)
 
@@ -2194,6 +2260,150 @@ figure from `[from, to)`; the ticket table's All time column stays all-time (the
 `HoursView` takes the same `from`/`to`: `estimateHours` cuts the joined spans to it before the
 per-day split.
 
+### The Dashboard and the activity log (issue #183)
+
+Spec and plan: `docs/superpowers/{specs,plans}/2026-10-18-dashboard*`. The Dashboard is a view
+(`View` `"dashboard"`, first in `RAIL_DEFAULT`, so a saved rail order gains it on top; `WEB_VIEWS`
+with no needs; the palette's `view:dashboard`; first in the phone bar's More) built from what the
+renderer already has, plus one new store, the activity log. Nothing new is polled (#160).
+
+**The view** (`renderer/src/components/DashboardView.tsx`): Needs attention full width, then a grid
+of the other five cards (`dashboard/{AttentionCard,NowCard,TimelineCard,DeliveryCard,UsageCard,HealthCard,Card,Sparkline}.tsx`).
+- Every card's figures come from a pure function of `shared/dashboard.ts`: `attentionItems`
+  (Needs-you items in tiers by priority: ≥ 80 `now`, 30–79 `soon`, < 30 `info`, and a `ci` item
+  `now` like the derived CI row; derived PR, review request, failed run, monitor / PR-watch error and
+  update rows; a `ci` / `review` offer hides only its own PR's matching reason (CI, or changes
+  requested and threads); one row per PR; a review request has one fingerprint (its `updatedAt`)
+  from either source, and a PR the team's read has as draft or closed is left out; sort tier, rank,
+  oldest first, id; `max` 8, 5 compact),
+  `nowView`, `deliveryView`, `usageView`, `healthView`, `pruneDismissed`, `relTime`.
+- **Slices, not the state:** each card's input is a `useMemo` on the slices it reads, passed
+  through `useStable` (`renderer/src/useStable.ts`: keeps the last reference while the value's JSON
+  is the same), and every card is `memo()`'d, so a state push that changes nothing a card shows
+  does not draw it. `now` is `useNow(60_000)` rounded to the minute. Navigation goes through one
+  stable `DashNav` object (`dashboard/nav.ts`, `go()`), which calls App's latest callbacks.
+- **Reply…** draws the real Needs-you card (`InboxCard.tsx`, moved out of `Sidebar.tsx`
+  unchanged) under its row; it acts through `inboxAct` → `runInboxAction` like the Needs-you list.
+  A derived row's dismissal is `{id, fingerprint}` in localStorage `md.dashboard.dismissed` (200 at
+  most; pruned of subjects gone, except those of a source still loading); an inbox row is dismissed
+  through `inboxAct(id, "dismiss")`.
+- **Pulls, never a timer** (no `setInterval` anywhere in the view; no animation but the drag
+  transform; skeletons are static):
+  - `sched:list` on mount and on `sched:changed`.
+  - `procs:all` on mount, on **Refresh**, and when the set of sessions at work changes, at most
+    once a minute (a one-off `setTimeout` to the end of the minute, dropped if the set changes
+    again or the view closes); never two at once.
+  - `janitor(liveDirs(state), false)` only on **Check worktrees**.
+  - `tokensByDay` when the set of ids in the cost book changes, as Costs does.
+  - `activity:list` for the range on mount, on a range change and on Retry; on
+    `activity:changed` only from 15 minutes before the newest event shown, merged in by id
+    (`mergeActivity`), and only while the range is still open (not Yesterday). The web reads at
+    most every 15 s.
+  - The last `procs:all` and janitor answers are module-level caches for the window's life, so
+    switching views and back within a minute reads nothing.
+- **Compact:** `usePhone()` in the web app, or the view's own width ≤ 760 px (a `ResizeObserver`
+  on its body) in the window: one column, Needs attention 5 rows, trimmed cards. Phone CSS in
+  `web/web.css` under `.app.phone.view-dashboard` (40 px targets, no drag handle).
+- **Customise** (`dashboard/customise.ts` `useCustomise`, the layout logic in
+  `shared/dashboardLayout.ts`: `CardId`, `DASH_DEFAULT`, `cleanLayout`, `layoutOrder`, `moveTo`,
+  `moveStep`, `dropNearest`, `isDefault`, `toSaved`): localStorage `md.dashboard.layout`
+  (`{order: [], hidden: []}` is the default, so a later default applies in full). A drag works on
+  the DOM alone (the card's transform and the marker's box) from the handle, after 4 px, with
+  pointer capture, like the rail's (#170); the other cards' boxes are measured when the drag
+  starts, relative to the grid, and a scroll during the drag is followed. ⌥ arrows call `moveStep`
+  and keep the focus; Esc cancels a drag, then leaves the mode. Needs attention is not in the layout.
+- **Open on:** `Settings.startView: "last" | "dashboard"` (default `"last"`, `normalizeSettings`),
+  applied once, on the first state, while the view is still the one it booted with
+  (`App.tsx`). The web app keeps its own in localStorage `md.startView` (`webStartView` /
+  `setWebStartView` in `renderer/src/web.ts`), read in the `view` initialiser; `remoteSettings`
+  (`main/remoteGuards.ts`) keeps the Mac's `startView` against a browser's patch.
+- **The Timeline's first week:** "The timeline starts recording on *date*" uses localStorage
+  `md.dashboard.since`, the first time this device showed the Dashboard (ponytail: asking main for
+  its first event is the exact answer). The filters are kept in `md.dashboard.timeline`.
+- **Usage and cost per account:** `CostEntry.account` (`shared/costs.ts`), set by `Sources` from
+  the session's `account`; `recordCosts` stores it on `SessionCost.account` and keeps an older one
+  when an entry has none; `validBook` accepts it as optional (a GitHub login, ≤ 39 characters).
+  Entries without one show as Unknown account.
+- **Web preview:** `src/web/preview/dashboardFixture.ts` gives every card data (activity over two
+  days, `procsAll` with a stray, a failed run, PRs in every stage, a failing monitor, costs over two
+  accounts); `?preview=empty` shows the empty states.
+
+**The activity log** (`shared/activityLog.ts`, pure; `main/activityLog.ts` `ActivityLog`, the
+store): `<home>/activity.jsonl`, one `ActivityEvent` per line (`id`, `at`, `type`, `title`,
+`detail?`, `account?`, `repo?`, `subject`, `target?`). Never in `AppState` or `toRemoteSnapshot`.
+- **From the state:** `diffActivity(prev, next, now, since)` in the state callback, through
+  `logActivity` (try/catch: a failure never breaks the callback). `prev` null (a restart) gives
+  nothing; a slice not loaded in either state says nothing (sessions need `sources.agents` ok in
+  both). `since` is `processStart`: PRs and the board load from the gh cache at launch, so a slice
+  whose `prev` was read before this process started is not news.
+  - `session-started` (a new key, not ended), `session-finished` (`working` → `idle` without
+    `busyWith`), `session-ended` (→ `done` / `suspended`, or a key gone whose name is not listed
+    under another key: a copy is not an end).
+  - `pr-opened` (a new `teamPrs` url created within the hour), `pr-reviewed` (decision became
+    APPROVED or CHANGES_REQUESTED, or a new review), `pr-merged` / `pr-closed` (newly set, within
+    the hour): only PRs of the user's logins or in a listed session's `sessionPrs`.
+  - `ticket-moved`: a board card's `status` changed, same sprint, not derived cards, not a card
+    new or gone.
+  - `commit-pushed`: `git[id].ahead` went from > 0 to 0 on the same branch and folder. A branch
+    with no upstream has ahead 0 (a first `git push -u` is not seen), git is read for visible
+    sessions only, and a `git reset` to the upstream reads as a push.
+- **From the stores**, each a pure mapper wired through `logActivity`: `runEvent` (`Scheduler`'s
+  new `onRun`, once per ended run: done, failed, skipped (subject `schedskip:<id>`, so skips
+  coalesce), stopped), `meetingEvent` (`MeetingStore`'s `onEnded`, through `MeetingsIpc`'s
+  `onMeetingEnded`; dated at the meeting's `ended`, so a recording recovered at launch lands on
+  its own day, and one older than 14 days is not logged; an empty failed recording is skipped), `noteEvent` (`NotesStore` passes
+  `created: true` on a note's first write; meeting notes are left out), `releaseEvents` (from the
+  update state: "Updated to x (from y)" and "MasterDeck x is available", once per version, the
+  logged subjects read back once from the log), `inboxEvent` (the inbox's `resolved` event, not a
+  dismissal, and not an item last seen before `processStart`; a meeting's item has the subject
+  `meeting-item:<id>`, since its title is the meeting's).
+- **Backdated events** (a merge GitHub reports at its own time) are inserted in order: memory stays
+  newest first, so `list(since, until)` stops at the first event before `since` without missing one.
+- **Notes are private:** a note's event is "A note was added" or "… to #42", with `target: {note:
+  id}` and a ticket's repo: never its title, preview or text (a test asserts it). A new event type
+  must keep to that.
+- **Coalescing** (`coalesce`): an event of the same `type` and `subject` within 15 minutes of the
+  last one replaces it in memory (keeping its id: time and title move) and is appended; on load
+  (`replay`) the newer line wins the same way. One busy session makes one "finished" line per 15
+  minutes.
+- **Load:** lines that do not parse or fail `cleanEvent` (strings cut to 300, a bad target dropped)
+  are skipped; 14 days and 5000 events are kept. When memory holds fewer lines than the file
+  (trimmed, skipped, coalesced) or the last line is torn, the file is rewritten from memory (temp
+  file + rename). After 5000 appends since the last load or rewrite it is rewritten the same way.
+- **Errors:** a write or rewrite failure is logged once a minute with its code only (no path) and
+  dropped; nothing throws into a caller.
+- **Channels:** `activity:list(since, until)` (`CH.activityList`, `remote`; `activityAnswer`): two
+  finite numbers, `since ≤ until`, at most 31 days apart, else `[]`; newest first, at most 1000. A
+  remote call gets `forRemote(events)`: meetings are the Mac's only, so a meeting's line becomes "A
+  meeting was recorded (*n* min)" with no target, and a meeting's Needs-you item that closed "A
+  meeting item was answered" with no target or detail. The Timeline's account and repository
+  filters (`filterActivity`) ignore case. `activity:changed` (`CH.activityChanged`, `event`, no
+  payload), throttled to once per 2 s.
+
+**`procs:all`** (`CH.procsAll`, `remote`; `SessionProcs.shared` → `listAll` in `main/sessionProcs.ts`;
+callers during a read share it, and an answer under 15 s old (`PROCS_ALL_REUSE_MS`) is given again,
+to the window and web tabs alike): every
+listed session (`pid` null when `done`, its `cwd` and `sessionWorktrees`) in three spawns: one `ps`,
+one `lsof +c 0 -iTCP -sTCP:LISTEN` for the machine's listeners (with their process names), one `lsof -d cwd,1` for the folders and
+stdouts of the sessions' processes and the listeners. Answers `ProcsAll` (`shared/sessionProcs.ts`:
+`at`, `sessions` by `Session.key`, running processes only, `strays`, `error?`). It only reads the
+groups `list()` saw (`seen`), so Details is unchanged by it.
+- A **stray** (`findStrays`) is a listening process whose cwd is inside a session folder or
+  worktree (`insideFolder`, whole path segments; `folderOf` the deepest), that is neither a session
+  pid nor below one, and not in a session's process group; a listener below another stray is
+  folded into the topmost one. `strayFolders` adds each folder's real path (lsof reports
+  `/private/tmp`) and drops `/`, the home folder and its parents (ponytail: a session in `~` finds
+  no strays, since nearly every listener sits below it). Only processes with ports are found.
+- `ps` failing answers empty lists with `error` ("ps failed (exit 1)"; either `lsof` that fails with
+  nothing read gives "lsof failed (exit n)" or "… timed out"; never output or paths; the
+  machine-wide one's exit 1 with nothing on stderr is "nothing listens", not a failure). The cards then
+  say the read failed rather than "nothing running".
+- A remote call gets `procsAllForRemote(all)`: each stray's `command` is its process name (lsof's
+  `c` field, else the executable's base name, `commandName`), `cwd` null and `folderOf` the folder's
+  base name: a stray was started by anyone, not a session, so its argv and paths stay on the Mac.
+  Session processes pass as they are (`procs:list` sends them already). Windows (or no sessions)
+  answers `{at, sessions: {}, strays: []}`.
+
 ### In-app updates (issue #122)
 
 Spec: backend repo, `docs/superpowers/specs/2026-10-16-in-app-updates-design.md` (§1 the release
@@ -2294,6 +2504,7 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
 | Needs you | `inbox.ts`, `notify.ts`, `nudge.ts`, `offers.ts`, `send.ts` |
 | GitHub, board | `board.ts`, `boardFilter.ts`, `repoView.ts`, `teamPrs.ts`, `prSummary.ts`, `accounts.ts`, `ticket.ts`, `ticketBuilder.ts`, `sprintSummary.ts`, `standup.ts`, `ghAuth.ts`, `detect.ts`, `git.ts`, `janitor.ts`, `cleanup.ts` |
 | Schedules | `sched.ts` (schedules, slots in a time zone, a tick's plan, how a run is going) |
+| Dashboard | `dashboard.ts` (each card's view: `attentionItems`, `nowView`, `deliveryView`, `usageView`, `healthView`), `dashboardLayout.ts` (Customise's order and hidden cards), `activityLog.ts` (`diffActivity`, the stores' mappers, `coalesce`, `filterActivity`, `forRemote`), `sessionProcs.ts` (`ProcsAll`, `findStrays`, `procsAllForRemote`) |
 | Workflows, hooks | `flow.ts`, `flowFrame.ts`, `flowBuilder.ts`, `flowTrack.ts`, `flowWatch.ts`, `workflow.ts`, `deckHooks.ts`, `skillInfo.ts`, `install.ts`, `models.ts` |
 | Remote | `remote.ts` (wire protocol copy), `remoteSnapshot.ts`, `remoteGuard.ts`, `remoteDeck.ts`, `remotePresence.ts`, `deviceInfo.ts`, `account.ts`, `bridgeWire.ts`, `e2e.ts`, `b64.ts`, `wordlist.ts` (BIP-39) |
 | Misc | `format.ts`, `fuzzy.ts` |
@@ -2331,7 +2542,7 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
   order is drawn at once (local state keyed by the saved one) and saved over a fresh `getSettings`
   with the unknown ids put back (`toSaved(order, saved)`); a browser may change it (`remoteSettings`
   passes it). `PhoneBar` does not read it.
-- Views (`View` in `Sidebar.tsx`): `terminals`, `board` (`BoardView`), `prs` (`PrsView`), `tasks`
+- Views (`View` in `Sidebar.tsx`): `dashboard` (`DashboardView`, see "The Dashboard" above), `terminals`, `board` (`BoardView`), `prs` (`PrsView`), `tasks`
   (`TasksView`), `costs` (`CostsView`; its Hours choice is `HoursView`), `janitor` (`HygieneViews`), `workflow` (`WorkflowView` +
   `FlowEditor`), `settings` (`SettingsView` + `AccountPanel`), `history` (`HistoryDialog`).
 - Notes is a panel over the current view, not a view: the Rail's button (`notesOpen` / `onNotes`,
@@ -2396,6 +2607,7 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
 | `browsers`, `browserRequests` | `BrowserBridge` via `publishBrowsers()` |
 | `account` | `Account.state()` |
 | `peers` | `PeerStore` (`session-peers.json`) through `of(key)`: symmetric links between sessions by `Session.key`, pruned on each agents poll |
+| `sharedPrs` | the state callback, from `SharedPrStore` (`shared-prs.json`): each shared PR, its main session and contributors by `Session.key`, keys not told yet, the work log's path |
 | `modLive` | the state callback in `main/index.ts`, from `DeckHooks.modBeats()`: sessions MasterDeck's core mod runs in (fresh heartbeat), by `Session.key`, `{version, claude, mods}` (the mods it saw load in that session) |
 | `modOff` | the state callback, from `ModOff` (`mod-off.json`): the mods switched off per session, `Session.key` → plugin names |
 | `sessionGroups` | the state callback, from `SessionGroupStore` (`session-groups.json`, #146): the session list's tabs and `Session.key` → tab id; pruned there (10 minutes missing from a real agents list) |
@@ -2419,10 +2631,12 @@ Under `MASTERDECK_HOME` (default `~/.claude/masterdeck`):
 | `session-history.json`, `session-prs.json`, `session-status.json`, `running-sessions.json` | session ids per background session, PRs per session, manual statuses, restart list |
 | `summaries/`, `templates.json`, `skills.json` | session summaries, Start-dialog templates, removed skills |
 | `watches.json` | monitors MasterDeck runs |
+| `activity.jsonl` | The Dashboard's activity log (#183): one event per line, appended; 14 days and 5000 events, rewritten from memory (temp file + rename) on load when it held more, and after 5000 appends (`main/activityLog.ts`). A note's line carries its id and ticket only |
 | `schedules.json` | Schedules (#140): `{version: 1, schedules, runs}` (50 runs per schedule), temp file + rename by `main/sched.ts`; an unreadable one is copied aside as `schedules.json.unreadable-<ts>` |
 | `mod-off.json`, `mod-catalog.json` | the mods switched off per session (`{Session.key: [names]}`) and every mod seen (`main/modOff.ts`) |
 | `mods/`, `mods-installed.json` | MasterDeck's copy of its mods, the local-folder marketplace Claude Code reads (`.masterdeck-mods.json` marks the copied hash), and when MasterDeck last installed them (`main/mods.ts`) |
 | `session-groups.json` | the session list's tabs: `{version: 1, groups: [{id, name}], of: {Session.key: id}}` (`main/sessionGroups.ts`); a file that cannot be read is moved aside as `.corrupt-<ts>` |
+| `shared-prs.json`, `shared-prs/` | shared PRs: `{version: 1, prs, outbox}` by `Session.key` (`main/sharedPrs.ts`), and one work log per PR (`<owner>__<repo>__<n>.md`) that contributor sessions append to |
 | `session-peers.json` | linked sessions: `{version: 1, edges, seen}` by `Session.key` (`main/peers.ts`); a file that cannot be read is moved aside as `.corrupt-<ts>` |
 | `btw/` | Side questions (Tools → BTW): `<session key>.json` per session (`{version, entries}`), `history-offset.json` (how far `history.jsonl` was read). `main/btw.ts` |
 | `notes/` | One JSON file per note (`n-<32 hex>.json` a global note, `t-<owner>~<name>~<number>.json` a ticket's): title, text, ticket, created, updated. Written as temp file + rename by `main/notes.ts`. Private: never in `AppState`, a snapshot, a prompt or a GitHub call |

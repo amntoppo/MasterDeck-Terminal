@@ -8,6 +8,15 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Session links (`masterdeck://`): open points (2026-12-15)
+
+- First check in the installed app: a click in Chrome on a copied link, with MasterDeck closed and
+  running (`open-url`); then the same on Windows (`second-instance`, the NSIS registry entry).
+- The web app could offer an https link (`app.masterdeck.dev/session/<key>`) that opens the session
+  there, with a button to hand off to the desktop app; today the link is the desktop's only.
+- Links to a Board card or a Needs-you item (`masterdeck://ticket/…`, `masterdeck://item/…`) would
+  reuse `parseDeepLink` and `reveal`.
+
 ## Shipping / ops
 
 - **masterdeck.dev in Google (2026-10-10).** The site is live but not indexed yet, and "masterdeck"
@@ -542,6 +551,21 @@ fixes it, and move the item here to "Recently done".
 - **The phone API `session.start` has no `peers`.** A session started from a phone cannot be linked at
   start; it can be linked after, from its details.
 
+## Shared PRs: open points (2026-12-14)
+
+- **A convention, not a guard.** Contributors are told not to touch review comments, force-push or
+  open a PR; nothing stops one that does. A deck hook that refuses `gh pr create` and review
+  replies in a contributor session would enforce it.
+- **The work log is a plain file** each contributor appends to by hand; two pushes at once can
+  interleave lines. MasterDeck could write the line itself from the session's `git push` (a
+  PostToolUse hook), with the commits it pushed.
+- **No phone API**: `toRemoteSnapshot` and the backend's commands have no shared PRs.
+- **Not checked live**: a real main session and contributor pushing to one PR, the typed role
+  message in a real session, a session's SessionStart block after a resume, the phone layout of the
+  row (only the web preview at 1400 px was looked at), Windows.
+- **A copy made by a resume** (another `Session.key`) leaves the shared PR with the old key; it
+  could be carried as `PeerStore.carry` does.
+
 ## Automate Review: open points (2026-10-17, issue #157)
 
 - **Not run against GitHub or a real Claude session.** The poller ran with a fake gh and fake
@@ -958,9 +982,8 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   after this PR is its first run (and, if no tag came before it, the first real upload to R2). Look
   at: the commit status on the merge commit, the tag's release commit, the GitHub release's text,
   Settings → Updates on an installed 0.9.x (installs before #122's updater need one manual update).
-- **P2 · Branch protection.** CI runs on pull requests only, so a push straight to `main` (or a
-  PR merged with red CI) is checked only by the release build's tests. Require CI on `main`
-  (repository → Settings → Branches) so every merge has passed it.
+- **P2 · Branch protection.** Moved to "CI/CD (#178)" below: the command is in OPERATIONS
+  § Protecting main, for the owner to run.
 - **P3 · The non-app file list is fixed** (`isAppFile` in `app/scripts/auto-release.mjs`): a new
   docs or tooling folder releases once until it is added there (and to `IGNORED_PATHS` /
   `paths-ignore`).
@@ -1110,6 +1133,51 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   shows on the card only, and the user tells Claude. An answer file the session could read would let
   it react by itself.
 
+## Dashboard (#183): open points (2026-10-18)
+
+- No merge action: **Merge…** on a ready PR opens the PR popup (the web app: GitHub). Adding one
+  means a GitHub write from MasterDeck, with its own confirmation.
+- No Claude plan or rate-limit usage in Usage and cost: there is no source for it. Only what
+  MasterDeck sees (a turn that ended on a rate limit, GitHub paused, tickets over budget).
+- #176's parallel reviews: add their rows to Now → Watching when it lands.
+- A live process list (Now, Health's strays) waits for #160's shared scheduler; until then
+  `procs:all` is read on open, on Refresh and when the sessions at work change, at most once a minute.
+- Strays without a port are not seen (`findStrays` starts from the listening sockets); finding
+  them means a full process table walk per read. A session started in `~` finds no strays at all
+  (`strayFolders`).
+- The layout, dismissals and Timeline filters are per device (localStorage); nothing syncs them
+  between the Mac and browsers.
+- The activity log has no backfill: history starts when this version first runs. The "starts
+  recording on" date is when this device first showed the Dashboard (`md.dashboard.since`); asking
+  main for its first event would be exact.
+- A first `git push -u` of a new branch is not recorded (no upstream, so `ahead` is 0), nor pushes
+  from sessions whose git is not read (not on screen); a `git reset` to the upstream reads as a push.
+- Customise's drop targets are the other cards' boxes measured when the drag starts (a scroll
+  during the drag is followed, a layout change during it is not).
+- **Review** on a review request opens the PR popup (where **Review with Claude** is) rather than
+  starting Review with Claude directly.
+
+## CI/CD (#178): open points (2026-10-18)
+
+- **P1 · Branch protection on `main`** (the owner, once, after the merge): OPERATIONS § Protecting
+  main. Until then a PR can still be merged with a red **CI**.
+- **P1 · The first real runs.** `build.yml` through a release, the native-helpers cache (the first
+  release builds whisper-cli and md-mute once and saves them), `release-smoke.mjs` against a real
+  publish, the announce comment and a web deploy have not run on GitHub yet. Look at the first app
+  merge's Auto release run.
+- **P2 · Optional secrets** (each part says in a notice while it is missing): `BOARD_TOKEN` + the
+  variable `BOARD_PROJECT` (`amntoppo/1`) for tickets to Done, `BACKEND_DEPLOY_KEY` for the drift
+  test (#5), `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` for the web deploy.
+- **P2 · The backend's side** (#4, #137): deploy `masterdeck-backend` (Worker + D1 migrations) on
+  merge to `master` once its Cloudflare token works, and its own drift check (#5).
+- **P3 · A Needs you item for a failed release.** CI can only comment and set a status today: the
+  backend has no route for a CI job to raise an inbox item on the owner's Mac.
+- **P3 · `OTA_MAIN_CHANNEL` is `beta`** in the repository's variables (2026-10-18), so merges go to
+  the beta channel; the default (unset) is stable at 100 %. Remove it when merges should reach
+  everyone.
+- **P3 · Lists to keep in step.** `ci-changes.mjs` (docs-only and packaging files) and
+  `web-deploy.yml`'s `paths` are fixed lists: a new folder of either kind needs adding there.
+
 ## Recently done
 
 - **Review selected (#176)**: tick several PRs in the Pull requests view and **Review selected**;
@@ -1118,7 +1186,28 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   file, once each; per-PR status on the rows and in the panel, Retry, Cancel batch and a summary.
   Fixes the "only the last PR clicked was reviewed" bug. (branch
   `worktree-MasterDeck-Terminal-176-batch-review`)
-
+- **Dashboard (#183)**: a view first on the rail with Needs attention (tiers, Reply… with the real
+  Needs-you card, dismiss per device), Now (sessions at work, ports, watches, next runs), a
+  Timeline from a new activity log (`activity.jsonl`, `activity:list` / `activity:changed`),
+  Delivery, Usage and cost per account (`CostEntry.account`) and Health (strays from the new
+  `procs:all`, worktrees on demand); Customise (drag, ⌥ arrows, hide, Reset, per device);
+  Settings → General → **Open MasterDeck on**; the web app and the phone. Branch
+  `worktree-MasterDeck-Terminal-183-dashboard`, main commits 1a0a5f3 / ab6e860 (the log), 3b4d497
+  (`procs:all`), 7c78d4e (cost accounts), 907a66c (layout), bed6ede (view, Open on), 654a553
+  (recording), d3c5239 (card logic), bc003ba (cards), 0dd971d (Customise), d8ae2bc (phone and
+  web), 672fa2a (final review fixes). Spec and plan:
+  `docs/superpowers/{specs,plans}/2026-10-18-dashboard*`.
+- **CI/CD for a fast cycle (#178)**: PR CI is checks only (ubuntu, parallel, one required job
+  **CI**, older runs cancelled, docs-only PRs skip), installers built once per release by
+  `build.yml` and on PRs only for packaging changes (`package.yml`, the `build` label), whisper-cli
+  and md-mute cached, release tests before the builds, a smoke check after every publish
+  (`release-smoke.mjs`), the release link on the PRs and tickets to Done (announce), the web app
+  deployed on merge (`web-deploy.yml`), the drift test wired for CI (`BACKEND_DEPLOY_KEY`). PR #185
+  (0ae7f36). Its review comments, on branch `worktree-185-review-followups`: release tests on
+  macOS and Windows too, `ci-changes.mjs` taken from the base commit, the backend deploy key not
+  kept in the job, the web deploy running typecheck and vitest first with an exact wrangler, a
+  report that tells a live update from a failed publish, the TDD check's tests taking exactly 1 or
+  123.
 - **Watch any PR (#182)**: an eye on every open PR in the Pull requests view and its popup (filled:
   watched, with where events go), and **Watched PRs** with an **Add** field in the Review with
   Claude card. A manual watch goes to the session that owns the PR, else to the tab's review
