@@ -434,10 +434,12 @@ fixes it, and move the item here to "Recently done".
 
 ## Remote / web
 
-- **P2 · Web state budget (#168 follow-ups).** The rest of the state is still unbudgeted: a
-  very large board or `costBook` next to a long PR list can still pass the frame (then the web
-  says "Too much to send"). Approach: split the state over several frames, or move history-like
-  parts (`costBook`, `teamPrs`, finished proposals) behind their own calls. The Mac's Settings →
+- **P2 · Web state budget (#168 follow-ups).** Large messages now travel compressed (see
+  Recently done), which moves the limit to about 4 MB of state; past that the cuts and "Too much
+  to send" are back. Still worth doing: move history-like parts (`costBook`, `teamPrs`, finished
+  proposals) behind their own calls, so the state stays small for the browser too (it clones
+  each state it gets). A `z` that fails to inflate is taken for a state (resync): one that held a
+  `ret` leaves that call waiting until the channel closes, and the inflate has no time limit. The Mac's Settings →
   Remote does not yet say a browser got a cut or no state; and the hub does not send the Mac's
   protocol, only `appVersion` (a mismatch is still found at hello). Not checked live: the
   installed app with the real web app, `wrangler tail` (the backend was not touched).
@@ -1254,6 +1256,11 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 
 ## Recently done
 
+- **"Too much to send" on a Mac with a lot on it**: a 2.8 MB state (a large board, a long cost
+  history, many proposals) was still 1.33 MB after every cut of #168, over the frame. Large bridge
+  messages are now compressed for a browser that can read them (`shared/zmsg.ts`, `caps` / `z`),
+  and such a browser's state budget is 4 MB (REMOTE "Large messages travel compressed"). Branch
+  `fix-web-state-too-large`.
 - **Visualize, design polish (#198, 2026-12-24)**: a top line for what the session does now, figures
   in one line, the steps as a list under the timeline, Flow and Files on the same rows, four colour
   families, icons per kind, a compact layout for narrow panes, loading / empty / error states,

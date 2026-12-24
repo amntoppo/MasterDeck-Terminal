@@ -8,6 +8,7 @@ import { App } from '@renderer/App'
 import { afterClose, approve, browserName, type Api, type Outcome, type Res } from './approval'
 import { deleteKeys, deleteOtherAccounts, ensureKeys, saveKeys, StorageUnavailable, type KeyRec } from './keys'
 import { createRemoteDeck } from './remoteDeck'
+import { canInflate } from '@shared/zmsg'
 import { createLine, LINE_OVERHEAD, type Line } from '@shared/line'
 import { MAX_FRAME } from '@shared/remote'
 import { createPeer, type Peer } from '@shared/rtcPeer'
@@ -418,6 +419,8 @@ function connect(rec: KeyRec, h: Hooks): () => void {
           reached = true
           // The hello was the Mac's first frame; the line takes it from there.
           const l = (line = createLine({ relay: (d) => void sendFrame(d), deliver: (d) => onFrame?.(d), onBroken: () => sock.close(), taken: 1 }))
+          // Before anything subscribes: the Mac may then send a large state compressed (older Macs ignore it).
+          if (canInflate()) void ch.seal({ k: 'caps', z: 1 }).then(sendSealed, () => {})
           const io = { send: sendSealed, onFrame: (cb: (d: string) => void) => void (onFrame = cb), onClose: (cb: () => void) => void (onClose = cb) }
           window.deck = createRemoteDeck(
             io,
