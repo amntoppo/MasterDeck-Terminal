@@ -85,7 +85,7 @@ describe('TeamClient', () => {
     const early = c.presence([{ repo: 'acme/web', number: 42 }])
     c.forget() // signed out
     release()
-    expect(await early).toEqual({ ok: true, entries: [] })
+    expect(await early).toMatchObject({ ok: false }) // the Board keeps what it shows and asks again
     await c.presence([{ repo: 'acme/web', number: 42 }])
     expect(calls).toHaveLength(2)
   })

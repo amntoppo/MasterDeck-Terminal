@@ -22,8 +22,6 @@ fixes it, and move the item here to "Recently done".
 - **A Board tab with more than 500 cards** gets chips for the first 500 only (`cleanTickets`), without a word.
 - **A repository whose name starts with `.` or `_`** (`acme/.github`) is neither published nor read:
   the protocol's `PRESENCE_REPO_RE` wants a letter or digit first. Change it in the backend first.
-- **A clone whose background id was not in `claude --bg`'s output** does not inherit Hide from team
-  (it is matched by name later, `clones.expect`).
 - **Parts 2 and 3** are their own issues: share a session read-only (#214), hand over a session (#215).
 
 ## Windows paths in Visualize: open point (2026-12-24)

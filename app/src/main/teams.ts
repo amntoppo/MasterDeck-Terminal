@@ -89,7 +89,7 @@ export class TeamClient {
       const r = await this.call('POST', '/v1/presence/query', { tickets: list })
       if (!r.ok) return r
       // Asked as an account that has since signed out, or before a change to a team: not for showing.
-      if (gen !== this.gen) return { ok: true, entries: [] }
+      if (gen !== this.gen) return { ok: false, message: 'Asked before a change; ask again.' }
       const entries = cleanPresence((r.data as { entries?: unknown } | null)?.entries)
       this.cache = { key, at: this.o.now?.() ?? Date.now(), entries }
       return { ok: true, entries }

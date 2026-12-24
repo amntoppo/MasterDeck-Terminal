@@ -425,6 +425,8 @@ const modOff = new ModOff(join(paths.home, "mod-off.json"));
 // Teams (#143): the sessions hidden from them, what the backend said the teams are, and this Mac's presence.
 const teamHidden = new TeamHidden(join(paths.home, "team-hidden.json"));
 let myTeams: TeamInfo[] | null = null;
+/** Clones of a hidden session whose id was not known at the start: hidden when a poll first lists them by name. */
+const hideCloneNamed = new Map<string, number>();
 const teamPresence = new TeamPresencePublisher({ send: (entries) => cloud?.sendPresence(entries) ?? false });
 const teamClient = new TeamClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) });
 /** The session list's tabs (#146). */
@@ -1263,6 +1265,11 @@ const sources = new Sources(
       if (state.sessions.length) modOff.prune(new Set(state.sessions.map((s) => s.key)));
     }
     state.modOff = modOff.all();
+    for (const [name, at] of hideCloneNamed) {
+      const clone = state.sessions.find((s) => s.name === name && s.clonedFrom);
+      if (clone) teamHidden.hide(clone.key, true);
+      if (clone || Date.now() - at > 10 * 60_000) hideCloneNamed.delete(name);
+    }
     if (sources.isHealthy("agents") && state.sessions.length) teamHidden.prune(new Set(state.sessions.map((s) => s.key)));
     state.teamHidden = teamHidden.all();
     if (myTeams) state.teams = myTeams;
@@ -2509,6 +2516,7 @@ async function cloneSession(raw: unknown, remote: boolean): Promise<CliResult> {
   else clones.expect(name, rec);
   // A clone of a session hidden from the team starts hidden (it may keep the ticket link).
   if (bg) teamHidden.carry(s.key, bg);
+  else if (teamHidden.set().has(s.key)) hideCloneNamed.set(name, Date.now());
   if (as.account) {
     if (bg) sessionAccounts.set([bg], as.account);
     sessionAccounts.expect(name, as.account);
