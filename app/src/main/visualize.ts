@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { open, readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { feedLine, MAIN, nameLane, newVizState, vizDelta, wanted, type LineRef, type VizAnswer, type VizDetail, type VizState } from '@shared/visualize'
+import type { RewindRecord } from '@shared/rewind'
+import { applyRewinds, canRewind, feedLine, filesAt, MAIN, nameLane, newVizState, setRewinds, vizDelta, wanted, type FileBackup, type LineRef, type VizAnswer, type VizDetail, type VizState, type VizTurn } from '@shared/visualize'
 
 /**
  * Visualize (#189): a session's transcript (and its subagents') read into a `VizState`, a piece at
@@ -44,6 +45,20 @@ export interface AroundMessage {
   at: number | null
 }
 
+/** A prompt the session can be rewound to (#200). */
+export interface Checkpoint {
+  turn: VizTurn & { uuid: string }
+  /** Its whole text, as `/rewind` lists it. */
+  text: string
+  /** The prompts still in the conversation from it on, newest first. */
+  since: string[]
+  /** The file copies as they were before it; null: Claude Code kept none for it. */
+  files: Map<string, FileBackup> | null
+  /** Files changed since in ways Claude Code did not track. */
+  untracked: boolean
+  transcript: string
+}
+
 export class VizIndex {
   private entries = new Map<string, Entry>()
 
@@ -53,6 +68,8 @@ export class VizIndex {
     /** The conversation around an entry of a transcript (the History reader's). */
     private around: (path: string, uuid: string) => Promise<{ messages: AroundMessage[]; focus: string | null } | null> = async () => null,
     private now: () => number = Date.now,
+    /** The rewinds made from MasterDeck (all sessions': a transcript takes those of its own prompts). */
+    private rewinds: () => RewindRecord[] = () => [],
   ) {}
 
   /** Sessions held in memory (for tests and the smoke check). */
@@ -127,6 +144,37 @@ export class VizIndex {
   }
 
   private async refresh(e: Entry): Promise<boolean> {
+    setRewinds(e.state, this.rewinds())
+    const ok = await this.readFiles(e)
+    // Those the transcript has not gone past yet: Claude Code writes nothing until the next prompt.
+    if (ok) applyRewinds(e.state, this.now())
+    return ok
+  }
+
+  /** The checkpoint of prompt `uuid`, read up to date; null: not a prompt this session can go back to. */
+  async checkpoint(key: string, sessionId: string, uuid: string): Promise<Checkpoint | null> {
+    const e = this.entry(key, sessionId)
+    if (!e) return null
+    return this.run(e, async () => {
+      if (!(await this.refresh(e))) return null
+      const st = e.state
+      const turn = st.turns.find((t) => t.uuid === uuid)
+      const text = st.prompts.get(uuid)
+      if (!canRewind(turn) || text === undefined) return null
+      const on = st.turns.filter((t) => t.n >= turn.n && canRewind(t))
+      const snap = st.snaps.get(uuid)
+      return {
+        turn,
+        text,
+        since: on.map((t) => st.prompts.get(t.uuid ?? '') ?? t.prompt).reverse(),
+        files: snap ? filesAt(st, uuid, await this.line(snap)) : null,
+        untracked: on.some((t) => st.untracked.has(t.uuid ?? '')),
+        transcript: e.path,
+      }
+    })
+  }
+
+  private async readFiles(e: Entry): Promise<boolean> {
     if (!(await this.follow(e, e.path, MAIN))) return false
     for (const sub of await this.subagents(e)) {
       const lane = `agent:${sub.id}`

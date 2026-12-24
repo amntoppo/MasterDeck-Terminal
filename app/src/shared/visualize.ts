@@ -4,6 +4,7 @@
  * its last ask (`vizDelta`) and keeps a `VizModel` (`mergeViz`); the views derive everything they
  * draw from that model with the pure functions below. Nothing here is in AppState.
  */
+import { promptText, type RewindMode, type RewindRecord } from './rewind'
 
 /** What a step is, for its colour and the filters. */
 export type VizKind = 'read' | 'edit' | 'bash' | 'web' | 'mcp' | 'agent' | 'ask' | 'plan' | 'other'
@@ -23,7 +24,7 @@ export const KIND_INFO: Record<VizKind, { name: string; token: string }> = {
   other: { name: 'Other', token: 'line-3' },
 }
 
-export type MarkerType = 'user' | 'deck' | 'notice' | 'error' | 'retry' | 'permission' | 'compact' | 'commit' | 'push' | 'pr' | 'review' | 'checks-ok' | 'checks-bad'
+export type MarkerType = 'user' | 'deck' | 'notice' | 'error' | 'retry' | 'permission' | 'compact' | 'commit' | 'push' | 'pr' | 'review' | 'checks-ok' | 'checks-bad' | 'rewind'
 
 export const MARKER_INFO: Record<MarkerType, { name: string; glyph: string; token: string }> = {
   user: { name: 'Your message', glyph: '●', token: 'accent' },
@@ -36,6 +37,7 @@ export const MARKER_INFO: Record<MarkerType, { name: string; glyph: string; toke
   commit: { name: 'Commit', glyph: '✓', token: 'green' },
   push: { name: 'Push', glyph: '▲', token: 'green' },
   pr: { name: 'Pull request', glyph: '⬥', token: 'green' },
+  rewind: { name: 'Rewind', glyph: '↺', token: 'claude' },
   // From GitHub, not the transcript (#197: prMarkers in shared/githubBar.ts).
   review: { name: 'Review', glyph: '◈', token: 'orange' },
   'checks-ok': { name: 'Checks passed', glyph: '◇', token: 'green' },
@@ -50,6 +52,8 @@ export interface VizFileTouch {
   op: 'read' | 'edit'
   add?: number
   del?: number
+  /** When a rewind put the file back to before this edit. */
+  undoneAt?: number
 }
 
 /** One tool call (or a background command it left running). */
@@ -77,6 +81,8 @@ export interface VizStep {
   agent?: string
   /** The background step it started (`bg:<task id>`). */
   bg?: string
+  /** When a rewind took it out of the conversation (#200). */
+  rewoundAt?: number
   rev: number
 }
 
@@ -86,6 +92,11 @@ export interface VizMarker {
   at: number
   type: MarkerType
   text: string
+  /** The turn a prompt's marker opened. */
+  turn?: number
+  rewoundAt?: number
+  /** A rewind of the conversation: the moment it went back to. */
+  back?: number
   rev: number
 }
 
@@ -100,6 +111,9 @@ export interface VizTurn {
   last: number
   from: 'user' | 'deck' | 'notice'
   prompt: string
+  /** The prompt's transcript entry: the checkpoint Claude Code can rewind to. */
+  uuid?: string
+  rewoundAt?: number
   rev: number
 }
 
@@ -171,6 +185,28 @@ export interface VizState {
   /** The last time seen in the main transcript: lines without one (cost records) happen "then". */
   lastAt: number
   lastCost: number
+  /** The turn each entry of the main transcript is in: a prompt whose parent is in an older turn was sent after a rewind. */
+  turnOf: Map<string, number>
+  /** Per prompt (uuid): its whole text, and where Claude Code's file snapshot for it sits. */
+  prompts: Map<string, string>
+  snaps: Map<string, LineRef>
+  /** Files first saved during the turn after a prompt. */
+  firstSaves: Map<string, { path: string; backup: FileBackup }[]>
+  /** Every file Claude Code ever saved: its oldest copy. */
+  oldest: Map<string, FileBackup>
+  /** Prompts in whose turn files changed that Claude Code did not track. */
+  untracked: Set<string>
+  /** Rewinds made from MasterDeck, oldest first, not on the timeline yet; and the ids of those that are. */
+  rewinds: RewindRecord[]
+  rewindsDone: Set<string>
+}
+
+/** A saved copy of a file, as Claude Code records it (`file-history-snapshot`, `file-history-delta`). */
+export interface FileBackup {
+  /** null: the file did not exist. */
+  name: string | null
+  /** The folder the file is in. */
+  dir: string | null
 }
 
 export function newVizState(): VizState {
@@ -188,6 +224,14 @@ export function newVizState(): VizState {
     todoNow: [],
     lastAt: 0,
     lastCost: -1,
+    turnOf: new Map(),
+    prompts: new Map(),
+    snaps: new Map(),
+    firstSaves: new Map(),
+    oldest: new Map(),
+    untracked: new Set(),
+    rewinds: [],
+    rewindsDone: new Set(),
   }
 }
 
@@ -364,8 +408,8 @@ export function nameLane(state: VizState, id: string, name: string, detail: stri
   l.rev = touch(state)
 }
 
-function marker(state: VizState, laneId: string, at: number, type: MarkerType, text: string): void {
-  state.markers.push({ id: `m${state.markers.length}`, lane: laneId, at, type, text: clip(text, TEXT_MAX), rev: touch(state) })
+function marker(state: VizState, laneId: string, at: number, type: MarkerType, text: string, extra: Partial<VizMarker> = {}): void {
+  state.markers.push({ id: `m${state.markers.length}`, lane: laneId, at, type, text: clip(text, TEXT_MAX), ...extra, rev: touch(state) })
 }
 
 function openTurn(state: VizState): VizTurn | null {
@@ -373,7 +417,7 @@ function openTurn(state: VizState): VizTurn | null {
   return t && t.end === null ? t : null
 }
 
-function startTurn(state: VizState, at: number, from: VizTurn['from'], prompt: string): void {
+function startTurn(state: VizState, at: number, from: VizTurn['from'], prompt: string, uuid: string): void {
   const open = openTurn(state)
   if (open) {
     // No turn_duration came (an interrupt, an old Claude Code): it ended with its last line.
@@ -381,8 +425,144 @@ function startTurn(state: VizState, at: number, from: VizTurn['from'], prompt: s
     open.rev = touch(state)
   }
   const n = state.turns.length
-  state.turns.push({ id: `t${n}`, n, start: at, end: null, last: at, from, prompt: clip(prompt, TEXT_MAX), rev: touch(state) })
+  state.turns.push({ id: `t${n}`, n, start: at, end: null, last: at, from, prompt: clip(prompt, TEXT_MAX), ...(uuid ? { uuid } : {}), rev: touch(state) })
 }
+
+/** What happened stays although the conversation went back: commits, pushes and PRs are not undone. */
+const KEPT_MARKERS = new Set<MarkerType>(['commit', 'push', 'pr', 'rewind'])
+
+/** Mark a rewind to before turn `n`: what it undid is greyed, never removed. */
+function rewindTo(state: VizState, n: number, at: number, mode: RewindMode | null, files: string[]): void {
+  const turn = state.turns[n]
+  if (!turn) return
+  const from = turn.start
+  if (mode !== 'code') {
+    for (const t of state.turns.slice(n)) {
+      if (t.rewoundAt !== undefined || t.start > at) continue
+      t.rewoundAt = at
+      // An interrupted turn ends here.
+      if (t.end === null) t.end = Math.max(t.start, Math.min(t.last, at))
+      t.rev = touch(state)
+    }
+    for (const s of state.steps.values()) {
+      if (s.rewoundAt !== undefined || s.lane === BG || s.start > at) continue
+      // A subagent's calls carry no turn: those since the prompt.
+      if (s.lane === MAIN ? s.turn < n : s.start < from) continue
+      s.rewoundAt = at
+      s.rev = touch(state)
+    }
+    for (const k of state.markers) {
+      if (k.rewoundAt !== undefined || KEPT_MARKERS.has(k.type) || k.at < from || k.at > at) continue
+      k.rewoundAt = at
+      k.rev = touch(state)
+    }
+    // A prompt taken back before Claude did anything (interrupted at once) is greyed, and no event.
+    if (mode === null && !state.usage.some((u) => u.at >= from && u.at <= at)) return
+  }
+  const back = new Set(files)
+  if (back.size)
+    for (const s of state.steps.values()) {
+      if (s.start < from || s.start > at || !s.files) continue
+      let hit = false
+      s.files = s.files.map((f) => (f.op === 'edit' && f.undoneAt === undefined && back.has(f.path) ? ((hit = true), { ...f, undoneAt: at }) : f))
+      if (hit) s.rev = touch(state)
+    }
+  const what = mode === null ? 'Rewound in the terminal' : mode === 'both' ? 'Code and conversation restored' : mode === 'code' ? 'Code restored' : 'Conversation restored'
+  marker(state, MAIN, at, 'rewind', `${what} to before “${clip(turn.prompt, 90)}”`, mode === 'code' ? {} : { back: from })
+}
+
+/** Rewinds made from MasterDeck, for this transcript: each goes on the timeline when its time comes. */
+export function setRewinds(state: VizState, recs: RewindRecord[]): void {
+  state.rewinds = recs.filter((r) => !state.rewindsDone.has(r.id)).sort((a, b) => a.at - b.at)
+}
+
+/** Put the rewinds made up to `now` on the timeline. */
+export function applyRewinds(state: VizState, now: number): void {
+  while (state.rewinds.length && state.rewinds[0].at <= now) {
+    const r = state.rewinds.shift()!
+    const n = state.turns.findIndex((t) => t.uuid === r.uuid)
+    if (n < 0) continue
+    state.rewindsDone.add(r.id)
+    rewindTo(state, n, r.at, r.mode, r.files)
+  }
+}
+
+/** A prompt that goes on from an older turn than the last: the session was rewound in its terminal. */
+function noticeRewind(state: VizState, parent: unknown, at: number): void {
+  const last = state.turns.length - 1
+  if (last < 0) return
+  const k = parent === null ? -1 : state.turnOf.get(str(parent))
+  if (k === undefined || k >= last) return
+  const n = state.turns.findIndex((t, i) => i > k && t.rewoundAt === undefined)
+  if (n >= 0) rewindTo(state, n, at - 1, null, [])
+}
+
+const backupOf = (v: unknown): FileBackup => {
+  const b = obj(v)
+  return { name: typeof b.backupFileName === 'string' ? b.backupFileName : null, dir: str(b.realParentDir) || null }
+}
+
+/** Claude Code's file checkpoints: which saved copy each file had at each prompt. */
+function historyLine(state: VizState, d: Obj, ref: LineRef | null): void {
+  if (d.type === 'file-history-delta') {
+    const path = str(d.trackingPath)
+    const id = str(d.snapshotMessageId)
+    if (!path || !id) return
+    const backup = backupOf(d.backup)
+    const list = state.firstSaves.get(id)
+    if (list) list.push({ path, backup })
+    else state.firstSaves.set(id, [{ path, backup }])
+    if (!state.oldest.has(path)) state.oldest.set(path, backup)
+    return
+  }
+  const id = str(d.messageId)
+  const snap = obj(d.snapshot)
+  if (!id) return
+  if (ref) state.snaps.set(id, ref)
+  if (snap.hasUntrackedChanges === true) state.untracked.add(id)
+  for (const [path, b] of Object.entries(obj(snap.trackedFileBackups))) if (!state.oldest.has(path)) state.oldest.set(path, backupOf(b))
+}
+
+/** The files a rewind to before prompt `uuid` puts back, each with the copy it had then. `line`: that prompt's snapshot, parsed. */
+export function filesAt(state: VizState, uuid: string, line: unknown): Map<string, FileBackup> {
+  const out = new Map(state.oldest)
+  for (const [path, b] of Object.entries(obj(obj(obj(line).snapshot).trackedFileBackups))) out.set(path, backupOf(b))
+  for (const f of state.firstSaves.get(uuid) ?? []) out.set(f.path, f.backup)
+  return out
+}
+
+/** The turns Claude Code can rewind to now: prompts still in the conversation, not background work reporting back. */
+export function canRewind(t: VizTurn | null | undefined): t is VizTurn & { uuid: string } {
+  return !!t && !!t.uuid && t.from !== 'notice' && t.rewoundAt === undefined
+}
+
+/** The checkpoint for a moment on the timeline: the last prompt at or before it. */
+export function checkpointAt(m: Pick<VizModel, 'turns'>, at: number): VizTurn | null {
+  let best: VizTurn | null = null
+  for (const t of m.turns) {
+    if (t.start > at) break
+    if (canRewind(t)) best = t
+  }
+  return best
+}
+
+/** The checkpoint for a step: the prompt it came from. A step already rewound has none. */
+export function checkpointOf(m: Pick<VizModel, 'turns'>, s: VizStep): VizTurn | null {
+  return s.rewoundAt !== undefined ? null : checkpointAt(m, s.start)
+}
+
+/** What a rewind of the conversation to before `turn` takes out of it, and what stays done. */
+export function rewindUndoes(m: VizModel, turn: VizTurn): { turns: number; steps: number; kept: { commits: number; pushes: number; prs: number } } {
+  const since = (k: MarkerType) => m.markers.filter((x) => x.type === k && x.at >= turn.start).length
+  return {
+    turns: m.turns.filter((t) => t.n >= turn.n && t.rewoundAt === undefined && t.from !== 'notice').length,
+    steps: m.steps.filter((s) => s.lane !== BG && s.rewoundAt === undefined && s.start >= turn.start).length,
+    kept: { commits: since('commit'), pushes: since('push'), prs: since('pr') },
+  }
+}
+
+/** Is it rewound at `upTo` (replay's moment; null: now)? */
+export const isRewound = (x: { rewoundAt?: number }, upTo: number | null = null): boolean => x.rewoundAt !== undefined && x.rewoundAt <= (upTo ?? Infinity)
 
 function pushTodos(state: VizState, at: number): void {
   const items = state.todoNow.slice(0, TODOS_MAX).map((t) => ({ text: t.text, status: t.status }))
@@ -393,7 +573,7 @@ const TODO_STATES = new Set(['pending', 'in_progress', 'completed'])
 const todoStatus = (v: unknown): TodoStatus => (TODO_STATES.has(str(v)) ? (v as TodoStatus) : 'pending')
 
 /** A prompt that is not a person's: slash-command echoes, local command output, reminders. */
-const HARNESS_TEXT = /^<(local-command-|bash-(input|stdout|stderr)|system-reminder|artifact-content)/
+const HARNESS_TEXT = /^(<(local-command-|bash-(input|stdout|stderr)|system-reminder|artifact-content)|\[Request interrupted by user)/
 
 /** A user line that is text (not tool results): who it is from and what the timeline shows for it. */
 function promptOf(d: Obj, text: string): { from: VizTurn['from']; marker: MarkerType; text: string } | null {
@@ -571,8 +751,11 @@ function userLine(state: VizState, laneId: string, d: Obj, at: number, ref: Line
   }
   const p = promptOf(d, text)
   if (!p) return
-  marker(state, laneId, at, p.marker, p.text)
-  startTurn(state, at, p.from, p.text)
+  noticeRewind(state, d.parentUuid, at)
+  marker(state, laneId, at, p.marker, p.text, { turn: state.turns.length })
+  const uuid = str(d.uuid)
+  if (uuid && p.from !== 'notice') state.prompts.set(uuid, promptText(text))
+  startTurn(state, at, p.from, p.text, uuid)
 }
 
 function systemLine(state: VizState, laneId: string, d: Obj, at: number): void {
@@ -625,8 +808,18 @@ export function feedLine(state: VizState, laneId: string, line: string, ref: Lin
     }
     return
   }
+  if (laneId === MAIN && (d.type === 'file-history-snapshot' || d.type === 'file-history-delta')) return historyLine(state, d, ref)
   const at = typeof d.timestamp === 'string' ? Date.parse(d.timestamp) : NaN
   if (!Number.isFinite(at)) return
+  if (laneId === MAIN) {
+    applyRewinds(state, at)
+    readLine(state, laneId, d, at, ref)
+    // After it is read: a prompt belongs to the turn it opened. Attachments count too, a prompt can follow one.
+    if (typeof d.uuid === 'string' && !state.turnOf.has(d.uuid)) state.turnOf.set(d.uuid, state.turns.length - 1)
+  } else readLine(state, laneId, d, at, ref)
+}
+
+function readLine(state: VizState, laneId: string, d: Obj, at: number, ref: LineRef | null): void {
   if (d.type !== 'user' && d.type !== 'assistant' && d.type !== 'system') return
   // A compact summary keeps its first message's old time: it is not activity then.
   if (d.isCompactSummary === true) return
@@ -940,7 +1133,9 @@ export interface VizStats {
   activeMs: number
   waitingMs: number
   turns: number
+  /** Turns and steps still in the conversation; `rewound`: the steps that are not. */
   steps: number
+  rewound: number
   byKind: Record<VizKind, number>
   errors: number
   retries: number
@@ -962,10 +1157,15 @@ export function vizStats(m: VizModel, now: number, live: boolean, upTo: number |
   const end = Math.min(range.end, limit)
   const byKind = Object.fromEntries(VIZ_KINDS.map((k) => [k, 0])) as Record<VizKind, number>
   let steps = 0
+  let rewound = 0
   let errors = 0
   let denied = 0
   for (const s of m.steps) {
     if (s.start > limit || s.lane === BG) continue
+    if (isRewound(s, upTo)) {
+      rewound++
+      continue
+    }
     steps++
     byKind[s.kind]++
     if (s.denied) denied++
@@ -975,24 +1175,26 @@ export function vizStats(m: VizModel, now: number, live: boolean, upTo: number |
   let turns = 0
   m.turns.forEach((t, i) => {
     if (t.start > limit) return
-    turns++
+    if (!isRewound(t, upTo)) turns++
     const next = m.turns[i + 1]
     const tEnd = t.end ?? (next ? next.start : live ? now : t.last)
     activeMs += Math.max(0, Math.min(tEnd, end) - t.start)
   })
   let tokens = 0
   let context = 0
+  // A rewound conversation is as long as it was at the point it went back to. The tokens were spent all the same.
+  const gone = m.markers.filter((k) => k.type === 'rewind' && k.back !== undefined && k.at <= limit)
   for (const u of m.usage) {
     if (u.at > limit) break
     tokens += u.tokens
-    if (u.lane === MAIN) context = u.context
+    if (u.lane === MAIN && !gone.some((k) => u.at >= k.back! && u.at <= k.at)) context = u.context
   }
   let cost: number | null = null
   for (const c of m.costs) {
     if (c.at > limit) break
     cost = c.usd
   }
-  const count = (type: MarkerType) => m.markers.reduce((n, k) => n + (k.type === type && k.at <= limit ? 1 : 0), 0)
+  const count = (type: MarkerType) => m.markers.reduce((n, k) => n + (k.type === type && k.at <= limit && !isRewound(k, upTo) ? 1 : 0), 0)
   const todos = todosAt(m, upTo)
   const total = Math.max(0, end - range.start)
   return {
@@ -1002,6 +1204,7 @@ export function vizStats(m: VizModel, now: number, live: boolean, upTo: number |
     waitingMs: Math.max(0, total - activeMs),
     turns,
     steps,
+    rewound,
     byKind,
     errors: errors + count('error'),
     retries: count('retry'),
@@ -1070,6 +1273,8 @@ export function vizFiles(m: VizModel, cwd: string, f: VizFilter = NO_VIZ_FILTER,
   for (const s of m.steps) {
     if (!s.files || s.start > limit || (f.lane !== null && s.lane !== f.lane)) continue
     for (const t of s.files) {
+      // Put back by a rewind: the edit is no longer in the file.
+      if (t.undoneAt !== undefined && t.undoneAt <= limit) continue
       let r = rows.get(t.path)
       if (!r) {
         r = { path: t.path, rel: under(cwd, t.path), name: t.path.slice(t.path.lastIndexOf('/') + 1), reads: 0, edits: 0, add: 0, del: 0, last: s.start }
@@ -1112,6 +1317,8 @@ export interface FlowNode {
   tag: string
   kind?: VizKind
   step?: VizStep
+  /** A prompt's turn. */
+  turn?: VizTurn
   start: number
   end: number | null
   errors: number
@@ -1183,16 +1390,16 @@ export function flowTree(m: VizModel, f: VizFilter = NO_VIZ_FILTER): FlowNode[] 
   }
   const main = byLane.get(MAIN) ?? []
   const out: FlowNode[] = []
-  const turnNode = (id: string, label: string, tag: string, start: number, end: number | null, steps: VizStep[]) => {
+  const turnNode = (id: string, label: string, tag: string, start: number, end: number | null, steps: VizStep[], turn?: VizTurn) => {
     const children = group(id, steps)
     if (!children.length && (f.errorsOnly || f.hidden.length > 0 || f.lane !== null)) return
-    out.push({ id, type: 'turn', label, tag, start, end, errors: children.reduce((n, k) => n + k.errors, 0), count: children.reduce((n, k) => n + k.count, 0), children })
+    out.push({ id, type: 'turn', label, tag, ...(turn ? { turn } : {}), start, end, errors: children.reduce((n, k) => n + k.errors, 0), count: children.reduce((n, k) => n + k.count, 0), children })
   }
   const early = main.filter((s) => s.turn < 0)
   if (early.length) turnNode('t-1', 'Before the first prompt', 'Start', early[0].start, early[early.length - 1].end, early)
   const from = { user: 'You', deck: 'MasterDeck', notice: 'Reported back' } as const
   for (const t of m.turns) {
-    turnNode(t.id, t.prompt, from[t.from], t.start, t.end, main.filter((s) => s.turn === t.n))
+    turnNode(t.id, t.prompt, from[t.from], t.start, t.end, main.filter((s) => s.turn === t.n), t)
   }
   // One subagent's lane alone: its calls under its own heading, whoever started it.
   if (f.lane !== null && f.lane !== MAIN) {
@@ -1255,7 +1462,7 @@ export function stepAt(m: VizModel, t: number | null): VizStep | null {
   for (const s of m.steps) {
     if (s.lane === BG) continue
     if (t !== null && s.start > t) break
-    best = s
+    if (!isRewound(s, t)) best = s
   }
   return best
 }

@@ -1,6 +1,7 @@
 // DEV ONLY (?preview): transcripts for the Visualize tab (#189), made up and fed through the real
 // parser, so the preview shows what the app would for such a session. Fictional org `acme`.
-import { feedLine, newVizState, nameLane, vizDelta, type VizAnswer, type VizDetail, type VizState } from '@shared/visualize'
+import type { RewindMode, RewindPreview } from '@shared/rewind'
+import { applyRewinds, feedLine, newVizState, nameLane, setRewinds, vizDelta, vizFiles, emptyModel, mergeViz, type VizAnswer, type VizDetail, type VizState } from '@shared/visualize'
 
 const line = (o: object) => JSON.stringify(o)
 
@@ -21,7 +22,7 @@ class Script {
     return this
   }
   private user(content: unknown, extra: object = {}) {
-    this.lines.push(line({ parentUuid: null, type: 'user', uuid: `u${++this.n}`, timestamp: this.iso(), message: { role: 'user', content }, ...extra }))
+    this.lines.push(line({ parentUuid: 'p', type: 'user', uuid: `u${++this.n}`, timestamp: this.iso(), message: { role: 'user', content }, ...extra }))
     return this
   }
   prompt(text: string) {
@@ -92,7 +93,7 @@ function ticketSession(root: string, end: number): VizState {
   s.read('src/pages/login.tsx', 0.4)
   s.call('WebFetch', { url: 'https://developer.mozilla.org/en-US/docs/Web/API/URLSearchParams', prompt: 'How are + and %20 decoded?' }, 6.5, 'A + is decoded as a space…')
   s.wait(38)
-  s.lines.push(line({ parentUuid: null, type: 'user', uuid: 'hb1', timestamp: new Date(s.t).toISOString(), origin: { kind: 'peer', handback: true, name: 'Explore', handbackToolUseId: agent }, message: { role: 'user', content: 'Another Claude session sent a message: [Subagent hand-back] three callers…' } }))
+  s.lines.push(line({ parentUuid: 'p', type: 'user', uuid: 'hb1', timestamp: new Date(s.t).toISOString(), origin: { kind: 'peer', handback: true, name: 'Explore', handbackToolUseId: agent }, message: { role: 'user', content: 'Another Claude session sent a message: [Subagent hand-back] three callers…' } }))
   s.wait(2)
   todo('completed', 'in_progress', 'pending', 'pending')
   s.edit('src/auth/redirect.ts', 6, 2)
@@ -202,6 +203,26 @@ export function previewVizRead(key: string, cwd: string, since: number, epoch: s
   }
   // Small pages, as a web tab gets them: the paging is exercised.
   return vizDelta(st, `preview-${key}`, epoch === `preview-${key}` ? since : 0, 1500)
+}
+
+/** Rewind (#200) in the preview: the files edited since the prompt, and a rewind that only marks the timeline. */
+export function previewRewindFiles(key: string, cwd: string, uuid: string): RewindPreview {
+  const st = states.get(key)
+  const t = st?.turns.find((x) => x.uuid === uuid)
+  if (!st || !t) return { ok: false, message: 'The session can no longer go back to this prompt.' }
+  const m = mergeViz(emptyModel(), vizDelta(st, 'p', 0, 1e6))
+  const files = vizFiles({ ...m, steps: m.steps.filter((s) => s.start >= t.start) }, cwd)
+    .flatMap((g) => g.files)
+    .filter((f) => f.edits > 0)
+    .map((f) => ({ path: f.path, rel: f.rel, change: f.name.includes('query.test') ? ('deleted' as const) : ('changed' as const), add: f.del, del: f.add }))
+  return { ok: true, files, checkpoint: true, untracked: m.steps.some((s) => s.start >= t.start && s.kind === 'bash') }
+}
+export function previewRewind(key: string, cwd: string, uuid: string, mode: RewindMode): void {
+  const st = states.get(key)
+  const p = previewRewindFiles(key, cwd, uuid)
+  if (!st) return
+  setRewinds(st, [{ id: `p${st.rev}`, at: Date.now(), uuid, mode, files: p.ok && mode !== 'conversation' ? p.files.map((f) => f.path) : [] }])
+  applyRewinds(st, Date.now())
 }
 
 export function previewVizDetail(key: string, id: string, around: boolean): VizDetail {
