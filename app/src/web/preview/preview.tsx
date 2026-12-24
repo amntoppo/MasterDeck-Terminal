@@ -401,7 +401,7 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
       const quiet = { ...detail, reviews: [], threads: [], comments: [] }
       if (url.endsWith('/404')) return { ok: false, message: 'could not read web#404' }
       if (url.endsWith('/125')) return { ok: true, detail: { ...quiet, checks: detail.checks.slice(1), pr: { ...detail.pr!, number: 125, title: 'Quarantine the flaky tests', draft: true, mergeable: 'MERGEABLE', behind: 0, requested: [] } } }
-      if (url.endsWith('/119')) return { ok: true, detail: { ...quiet, checks: detail.checks.slice(2), pr: { ...detail.pr!, number: 119, title: 'Retry flaky uploads', state: 'MERGED', mergedAt: Date.now() - 5 * 3600_000, mergedBy: 'sam' } } }
+      if (url.endsWith('/119')) return { ok: true, detail: { ...quiet, checks: detail.checks.slice(2), pr: { ...detail.pr!, number: 119, title: 'Retry flaky uploads', state: 'MERGED', mergedAt: Date.now() - 5 * 3600_000, closedAt: Date.now() - 5 * 3600_000, mergedBy: 'sam' } } }
       return { ok: true, detail }
     },
     // Clone…: the clone shows up a moment later, with its "Cloned from" line.

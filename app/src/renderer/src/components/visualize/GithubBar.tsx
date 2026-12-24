@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { sessionTicket } from '@shared/derive'
 import { formatAgo } from '@shared/format'
-import { askMessage, barBadges, knownTickets, prPending, prState, type AskKind, type BarBadge, type Pending } from '@shared/githubBar'
+import { askMessage, barBadges, knownTickets, prPending, prState, quietText, type AskKind, type BarBadge, type Pending } from '@shared/githubBar'
 import { checkCounts, type PrDetail } from '@shared/prDetail'
 import { parsePrUrl } from '@shared/prSummary'
 import { sameTicket, ticketLabel, ticketUrl } from '@shared/ticket'
@@ -26,10 +26,15 @@ const Badge = ({ b }: { b: BarBadge }) => <span className={`gh-badge tone-${b.to
 const Dot = ({ tone }: { tone: string }) => <i className={`viz-gh-dot tone-${tone}`} aria-hidden="true" />
 
 /** Mounted only while the tab shows: its clock ticks then and not otherwise. */
-function Checked({ at }: { at: number }) {
-  const now = useNow(5000)
-  return <span className="viz-gh-muted">Checked {formatAgo(Math.max(0, now - at))} ago</span>
+function Ago({ at, every = 30_000 }: { at: number; every?: number }) {
+  const now = useNow(every)
+  return <>{formatAgo(Math.max(0, now - at))} ago</>
 }
+const Checked = ({ at }: { at: number }) => (
+  <span className="viz-gh-muted">
+    Checked <Ago at={at} every={5000} />
+  </span>
+)
 
 export function GithubBar({ session, state, github, visible }: { session: Session; state: AppState; github: GithubBarData; visible: boolean }) {
   const { url, urls, detail, at, error } = github
@@ -91,7 +96,12 @@ export function GithubBar({ session, state, github, visible }: { session: Sessio
             {barBadges(detail, pending).map((b) => (
               <Badge key={b.text} b={b} />
             ))}
-            {pr.state === 'MERGED' && pr.mergedBy && <span className="viz-gh-muted">by {pr.mergedBy}</span>}
+            {pr.state !== 'OPEN' && (
+              <span className="viz-gh-muted">
+                {pr.mergedBy && `by ${pr.mergedBy} `}
+                {visible && pr.closedAt && <Ago at={pr.closedAt} />}
+              </span>
+            )}
           </>
         )}
         {url && !detail && !error && <span className="viz-gh-muted">Reading from GitHub…</span>}
@@ -128,12 +138,12 @@ export function GithubBar({ session, state, github, visible }: { session: Sessio
           {pr && detail && url && (
             <>
               <Section title={pending.length ? `Pending, ${pending.length}` : 'Pending'}>
-                {!pending.length && <span className="viz-gh-muted">{pr.state === 'OPEN' ? 'Nothing is waiting on this PR.' : 'Nothing: the PR is over.'}</span>}
+                {!pending.length && <span className="viz-gh-muted">{pr.state === 'OPEN' ? `${quietText(detail)}.` : 'Nothing: the PR is over.'}</span>}
                 {pending.map((p) => (
                   <PendingRow key={p.kind} p={p} ended={session.state === 'done'} onAsk={(kind) => setAsking({ kind, url, text: askMessage(kind, url, detail) })} />
                 ))}
               </Section>
-              <PrSection detail={detail} url={url} />
+              <PrSection detail={detail} url={url} visible={visible} />
             </>
           )}
           {ticket && (
@@ -207,8 +217,7 @@ function PendingRow({ p, ended, onAsk }: { p: Pending; ended: boolean; onAsk: (k
   )
 }
 
-function PrSection({ detail, url }: { detail: PrDetail; url: string }) {
-  const now = useNow(30_000)
+function PrSection({ detail, url, visible }: { detail: PrDetail; url: string; visible: boolean }) {
   const pr = detail.pr!
   const n = checkCounts(detail.checks)
   return (
@@ -221,7 +230,11 @@ function PrSection({ detail, url }: { detail: PrDetail; url: string }) {
       </span>
       <span className="viz-gh-muted">
         {pr.author}
-        {pr.updatedAt && `, updated ${formatAgo(Math.max(0, now - pr.updatedAt))} ago`}
+        {visible && pr.updatedAt && (
+          <>
+            , updated <Ago at={pr.updatedAt} />
+          </>
+        )}
       </span>
       <div className="viz-gh-line viz-lines">
         <span>

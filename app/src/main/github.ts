@@ -67,6 +67,8 @@ export class GitHub {
     // parsePrUrl takes names GitHub never gives (an owner with "_"); the query builder refuses them.
     if (!id || !safeRef(id)) return { ok: false, message: `not a PR URL: ${url}` }
     const r = await this.gh(['api', 'graphql', '-f', `query=${prDetailQuery(id)}`], { timeoutMs: 30_000, ttl: 60, force: fresh })
+    // GitHub paused (rate limit): the cache answers with what it had, and says so. Not a fresh read.
+    if (fresh && /^ghc: .*cached answer/m.test(r.stderr)) return { ok: false, message: r.stderr.trim().slice(0, 300) }
     const detail = parsePrDetail(r.stdout)
     if (detail) return { ok: true, detail }
     return { ok: false, message: (r.stderr || r.stdout).trim().slice(0, 300) || `could not read ${id.repo}#${id.number}` }

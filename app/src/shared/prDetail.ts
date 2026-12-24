@@ -76,6 +76,8 @@ export interface PrDetail {
   pr?: PrFacts
   /** Unresolved threads whose code changed since. */
   outdated?: PrThread[]
+  /** The account it was read as: the one the session posts as. */
+  viewer?: string
 }
 
 export const TEXT_MAX = 300
@@ -94,7 +96,7 @@ const fields = (n: number) =>
 
 export function prDetailQuery(ref: PrRef): string {
   if (!safeRef(ref)) throw new Error('unsafe PR reference')
-  return `query{repository(owner:"${ref.owner}",name:"${ref.repo}"){pullRequest(number:${ref.number}){${fields(ref.number)}}}}`
+  return `query{viewer{login} repository(owner:"${ref.owner}",name:"${ref.repo}"){pullRequest(number:${ref.number}){${fields(ref.number)}}}}`
 }
 
 type J = Record<string, unknown>
@@ -173,8 +175,11 @@ function prFacts(p: J): PrFacts | null {
 /** The answer to `prDetailQuery`; null when it holds no PR (gone, no access, not JSON). */
 export function parsePrDetail(text: string): PrDetail | null {
   let pr: J
+  let viewer = ''
   try {
-    pr = o(o(o(o(JSON.parse(text)).data).repository).pullRequest)
+    const data = o(o(JSON.parse(text)).data)
+    pr = o(o(data.repository).pullRequest)
+    viewer = s(o(data.viewer).login)
   } catch {
     return null
   }
@@ -205,7 +210,7 @@ export function parsePrDetail(text: string): PrDetail | null {
     .map((c) => ({ author: login(c.author), at: time(c.createdAt), text: clipLine(s(c.body)), url: link(c.url) }))
     .reverse()
   const facts = prFacts(pr)
-  return { checks, reviews, threads, comments, outdated, ...(facts ? { pr: facts } : {}) }
+  return { checks, reviews, threads, comments, outdated, ...(facts ? { pr: facts } : {}), ...(viewer ? { viewer } : {}) }
 }
 
 export function checkCounts(checks: PrCheck[]): { passed: number; failed: number; pending: number } {

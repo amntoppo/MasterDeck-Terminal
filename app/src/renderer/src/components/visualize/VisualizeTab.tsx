@@ -109,7 +109,7 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   }, [visible])
   useEffect(() => {
     if (!selected) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelected(null)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.backdrop') && setSelected(null)
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [selected])

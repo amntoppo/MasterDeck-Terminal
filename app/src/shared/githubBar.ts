@@ -1,5 +1,5 @@
 import { clipLine, type PrCheck, type PrDetail, type PrThread } from './prDetail'
-import { REPLY_CMD, RESOLVE_CMD, THREAD_RULE } from './prWatch'
+import { postAs, REPLY_CMD, RESOLVE_CMD, THREAD_RULE } from './prWatch'
 import { parsePrUrl } from './prSummary'
 import { parseTicket, sameTicket, ticketKey, ticketLabel, type Ticket } from './ticket'
 import type { AppState, Session } from './types'
@@ -84,8 +84,17 @@ export function prPending(d: PrDetail, url: string): Pending[] {
     })
   }
   if (pr.requested.length) out.push({ kind: 'review', tone: 'wait', short: 'Review requested', title: 'Review requested', detail: `${pr.requested.join(', ')}, not done yet`, link: { label: 'Open', url }, ask: null })
+  // The base's rules ask for an approval and nobody was asked to give one.
+  else if (pr.decision === 'REVIEW_REQUIRED' && !pr.draft) out.push({ kind: 'review', tone: 'wait', short: 'Review required', title: 'Review required', detail: 'nobody asked yet', link: { label: 'Open', url }, ask: null })
   if (pr.behind) out.push({ kind: 'behind', tone: 'off', short: `${pr.behind} behind`, title: `${plural(pr.behind, 'commit')} behind ${pr.base}`, detail: '', link: null, ask: 'behind' })
   return out
+}
+
+/** What to say of an open PR with nothing pending: "nothing" only when GitHub agrees. */
+export function quietText(d: PrDetail): string {
+  if (d.pr?.mergeable === 'UNKNOWN') return 'GitHub is still checking for conflicts'
+  if (d.pr?.mergeState === 'BLOCKED' && !d.pr.draft) return 'Blocked by the rules of its base branch'
+  return 'Nothing pending'
 }
 
 export interface BarBadge {
@@ -110,7 +119,7 @@ export function barBadges(d: PrDetail, pending: Pending[]): BarBadge[] {
   const out: BarBadge[] = pending.slice(0, BADGE_MAX).map((p) => ({ tone: p.tone, text: p.short }))
   if (pending.length > BADGE_MAX) out.push({ tone: 'off', text: `${pending.length - BADGE_MAX} more` })
   if (running) out.push({ tone: 'wait', text: `Checks running, ${d.checks.length - running} of ${d.checks.length}` })
-  if (!out.length) out.push(pr.decision === 'APPROVED' && pr.mergeState === 'CLEAN' && !pr.draft ? { tone: 'ok', text: 'Approved, ready to merge' } : { tone: 'off', text: 'Nothing pending' })
+  if (!out.length) out.push(pr.decision === 'APPROVED' && pr.mergeState === 'CLEAN' && !pr.draft ? { tone: 'ok', text: 'Approved, ready to merge' } : { tone: 'off', text: quietText(d) })
   return out
 }
 
@@ -137,7 +146,7 @@ export function askMessage(kind: AskKind, url: string, d: PrDetail): string {
     THREAD_RULE,
     `Reply: ${REPLY_CMD}`,
     `Resolve: ${RESOLVE_CMD}`,
-    end,
+    `${postAs(d.viewer)}${end}`,
   ].join('\n')
 }
 

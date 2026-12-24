@@ -1154,7 +1154,8 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   optional, so an older Mac's answer still draws. `behind` compares the base with `refs/pull/N/head`,
   which also works for forks. `useGithubBar` asks with `fresh` (past the one-minute cache, one
   GraphQL point) while the tab is on screen: at once, when `prLive` or the PR's watch changed, and
-  every minute. `prPending` decides what the PR waits for (required checks only, or every check
+  every minute. An answer the cache gave because GitHub is paused is a failed read, so "Checked"
+  stays true. `prPending` decides what the PR waits for (required checks only, or every check
   when none is required), `askMessage` writes what a button offers, and `AskDialog` sends it with
   `sendText` after the user has read it. `prMarkers` are drawn over the Timeline and are never in
   the `VizModel`: figures and replay stay the transcript's. `TicketDialog` links with `linkSession`.

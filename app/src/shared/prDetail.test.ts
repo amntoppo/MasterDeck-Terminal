@@ -60,6 +60,9 @@ describe('the PR itself (#197)', () => {
   it('does not know how far behind it is when its base is gone', () => {
     expect(parsePrDetail(answer({ ...facts, baseRef: null }))!.pr!.behind).toBeNull()
   })
+  it('says which account read it', () => {
+    expect(parsePrDetail(JSON.stringify({ data: { viewer: { login: 'ann' }, repository: { pullRequest: facts } } }))!.viewer).toBe('ann')
+  })
   it('has no facts in an answer without them', () => {
     expect(parsePrDetail(answer(PR))!.pr).toBeUndefined()
   })

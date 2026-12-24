@@ -48,17 +48,23 @@ export function useGithubBar(session: Session, state: AppState, on: boolean): Gi
   const url = choosePr(urls, (u) => state.prLive[u]?.state, picks.get(session.key) ?? null)
   const watch = url ? state.watches.find((w) => w.id === `pr:${url}`) : undefined
   const changed = url ? JSON.stringify([state.prLive[url] ?? null, watch?.events ?? 0]) : ''
-  const busy = useRef(new Set<string>())
+  /** PRs being read, and what was asked for meanwhile: read once more after. */
+  const busy = useRef(new Map<string, string | null>())
 
   const read = useCallback(async (u: string, seen: string) => {
-    if (busy.current.has(u)) return
-    busy.current.add(u)
+    if (busy.current.has(u)) {
+      busy.current.set(u, seen)
+      return
+    }
+    busy.current.set(u, null)
     const r = await Promise.resolve(deck().prDetail(u, true)).catch((e: unknown) => ({ ok: false as const, message: e instanceof Error ? e.message : String(e) }))
+    const again = busy.current.get(u) ?? null
     busy.current.delete(u)
     const had = cache.get(u) ?? NONE
     // A failed read keeps the last answer and its time.
     keep(u, r.ok ? { detail: r.detail, at: Date.now(), error: null, seen } : { detail: had.detail, at: had.at, error: r.message, seen })
     redraw((n) => n + 1)
+    if (again !== null) void read(u, again)
   }, [])
 
   useEffect(() => {

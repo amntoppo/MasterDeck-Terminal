@@ -463,7 +463,7 @@ buttons; it does not go through macOS window drag regions.
 - **Visualize's GitHub bar (#197)** is built on branch
   `worktree-MasterDeck-Terminal-197-visualize-github-card` (draft PR, not merged, **not installed**:
   the rebuild of the real app waits for the user's word). Checked: typecheck, vitest (265 files
-  passed, 2 skipped; 3592 tests passed, 5 skipped), `npm run build`, the web preview (wide, narrow
+  passed, 2 skipped; 3595 tests passed, 5 skipped), `npm run build`, the web preview (wide, narrow
   and 390 px; every state, the picker, both dialogs), and the reader against three real PRs, read
   only. Not checked: see TODO ("Visualize's GitHub bar (#197): open points").
 
