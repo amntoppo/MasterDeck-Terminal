@@ -1282,6 +1282,11 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 
 ## Recently done
 
+- **A timing race in the bridge's direct-connection test**: after the connection closed, the test
+  gave the batched pty frame a fixed 30 ms, and on Windows (coarse timers, async sealing) it could
+  land later, failing the release of #212 and #213. It now waits for the frames themselves
+  (`vi.waitFor`). (branch `fix/bridge-test-windows`)
+
 - **Windows paths and a slow release test**: `relativeTo` (`shared/filePath.ts`) knows Windows folders
   (the rewind dialog's own paths were fixed in #208); the bridge's "one notice" test, which waits
   about 5 s by itself, has a longer limit. (branch `fix/windows-release-tests`)

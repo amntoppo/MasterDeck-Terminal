@@ -1084,21 +1084,22 @@ describe('BrowserBridge direct connection (#192)', () => {
     await c.sub(CH.ptyData, 'p1')
     const relayed = frames(w).length
     w.bridge.event('pty:data:p1', ['a', 1])
-    await tick(5)
+    // Sealing is async and Windows timers are coarse: wait for what is expected, not a fixed time.
+    await vi.waitFor(() => expect(w.direct.filter((x) => x.t === 'send')).toHaveLength(1))
     const sends = w.direct.filter((x) => x.t === 'send')
-    expect(sends).toHaveLength(1)
     expect(frames(w)).toHaveLength(relayed)
     // A call that arrives over the direct connection runs like any other.
     const d = await c.channel.seal({ k: 'call', id: 77, m: 'ptyWrite', a: ['p1', 'x'] })
     w.bridge.directEvent({ t: 'message', key, s: `${c.sentCount()}.${d}` })
-    await tick(5)
-    expect(w.call).toHaveBeenCalledWith(CH.ptyWrite, ['p1', 'x'])
+    await vi.waitFor(() => expect(w.call).toHaveBeenCalledWith(CH.ptyWrite, ['p1', 'x']))
     // The connection ends before the browser confirmed the pty frame: it goes again over the relay.
     w.directOpen.delete(key)
     w.bridge.directEvent({ t: 'closed', key })
     expect(frames(w).slice(relayed)).toEqual([sends[0].s])
+    // 'b' waits out the 20 ms batch on a real timer, then is sealed: on Windows that can pass 30 ms.
     w.bridge.event('pty:data:p1', ['b', 2])
-    await tick(30)
+    await vi.waitFor(() => expect(frames(w)).toHaveLength(relayed + 2))
+    await tick(30) // and nothing more follows
     expect(frames(w)).toHaveLength(relayed + 2)
     expect(w.logs.some((l) => l.includes('direct connection closed'))).toBe(true)
   })
