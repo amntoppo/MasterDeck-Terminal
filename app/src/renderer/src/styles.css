@@ -2213,6 +2213,7 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .stab.visualize .stab-icon { color: var(--accent); font-size: 12px; }
 .stab.visualize { padding-right: 10px; }
 .viz { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); font-size: 12px; container-type: inline-size; }
+.viz { --t-ok: var(--green); --t-wait: var(--amber); --t-bad: var(--red); --t-info: var(--accent); --t-done: var(--purple); --t-off: var(--muted); }
 .viz .mono { font-family: var(--mono); }
 .viz-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; margin-right: 5px; vertical-align: baseline; }
 .viz-hint { color: var(--faint); font-size: 11px; }
@@ -2240,6 +2241,27 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz-todos li span { color: var(--muted); display: inline-block; width: 14px; text-decoration: none; }
 .viz-todos li.completed span { color: var(--green); }
 .viz-todos li.in_progress span { color: var(--amber); }
+.viz-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); color: var(--text); flex: none; }
+.viz-gh-ref { border: none; background: none; padding: 0; color: var(--text); font: 11.5px var(--mono); cursor: pointer; white-space: nowrap; }
+.viz-gh-ref:hover { color: var(--accent); text-decoration: underline; }
+.viz-gh-muted { color: var(--muted); }
+.viz-gh-warn { color: var(--amber); }
+.viz-gh-card { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; padding: 10px 12px 12px; border-bottom: 1px solid var(--line); background: var(--bg-2); color: var(--text-2); flex: 0 1 auto; min-height: 90px; max-height: 50%; overflow: auto; user-select: text; }
+.viz-gh-card section { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.viz-gh-card section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.viz-gh-card b { color: var(--text); font-weight: 600; }
+.viz-gh-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.viz-gh-line.viz-lines { text-align: left; }
+.viz-gh-line.viz-lines .add { color: var(--green); }
+.viz-gh-line.viz-lines .del { color: var(--red); }
+.viz-gh-branches { font-size: 11.5px; }
+.viz-gh-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); flex: none; }
+.viz-gh-pending { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.viz-gh-pending:last-child { border-bottom: none; padding-bottom: 0; }
+.viz-gh-pending .btn { flex: none; }
+.viz-gh-what { flex: 1; min-width: 0; }
+.dialog .suggest .viz-gh-pick { width: 100%; border: none; color: inherit; font: inherit; text-align: left; }
+.dialog .suggest .viz-gh-pick:not(.active, :hover) { background: none; }
 .viz-bar { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); flex: none; flex-wrap: wrap; }
 .viz-bar .seg { flex: none; }
 .viz-bar-gap { flex: 1; }
@@ -2398,4 +2420,8 @@ button.dash-kpi:hover { background: var(--bg-4); }
   .viz-panel { position: absolute; inset: 0; width: auto; max-width: none; z-index: 8; }
   .viz-main { position: relative; }
   .viz-tile { min-width: 112px; }
+  .viz-gh .viz-bar-gap { display: none; }
+}
+@container (max-width: 760px) {
+  .viz-gh-card { grid-template-columns: minmax(0, 1fr); max-height: 36%; }
 }

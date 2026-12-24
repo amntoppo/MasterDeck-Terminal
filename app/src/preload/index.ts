@@ -37,7 +37,7 @@ const api: DeckApi = {
     ipcRenderer.invoke(CH.draftAssign, issue, title, url, cwd, account),
   setSprint: (sprint) => ipcRenderer.send(CH.setSprint, sprint),
   prSummary: (url, project) => ipcRenderer.invoke(CH.prSummary, url, project),
-  prDetail: (url) => ipcRenderer.invoke(CH.prDetail, url),
+  prDetail: (url, fresh) => ipcRenderer.invoke(CH.prDetail, url, fresh),
   issueBody: (ticket) => ipcRenderer.invoke(CH.issueBody, ticket),
   issueSubIssues: (ticket) => ipcRenderer.invoke(CH.issueSubIssues, ticket),
   shellPrepare: (dir) => ipcRenderer.invoke(CH.shellPrepare, dir),

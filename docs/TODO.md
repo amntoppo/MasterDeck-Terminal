@@ -8,6 +8,14 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Visualize's GitHub bar (#197): open points (2026-12-24)
+
+- **Checks of older commits and conflicts have no Timeline marker**: GitHub gives check times for
+  the latest commit only and no time for a conflict. MasterDeck would have to record them itself.
+- **On a phone the open details leave no room for the Timeline** until they are hidden again.
+- Not checked: the Electron window, the real web app over the bridge, a real session being sent one
+  of the messages.
+
 ## Visualize (#189): open points (2026-12-23)
 
 - **Only the current session id's transcript is read.** A resumed session that got a new id shows
@@ -1236,6 +1244,10 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   `web-deploy.yml`'s `paths` are fixed lists: a new folder of either kind needs adding there.
 
 ## Recently done
+
+- **Visualize's GitHub bar (#197)**: the session's ticket, its PR and what the PR waits for on one
+  line, details in place, messages to the session shown before they go, Link a ticket, and the PR's
+  moments on the Timeline. (branch `worktree-MasterDeck-Terminal-197-visualize-github-card`)
 
 - **Review selected (#176)**: tick several PRs in the Pull requests view and **Review selected**;
   the tab's review session reviews them in parallel (a subagent per PR) and posts a comment review

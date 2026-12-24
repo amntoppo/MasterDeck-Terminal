@@ -503,10 +503,19 @@ and after it has finished, read from the session's own conversation file on your
   turns, subagents and commits, tokens and cost with a small chart, how full the context is and
   how often it was compacted, errors, retries and refused permissions, and the to-do list's
   progress (click it for the list).
+- **The GitHub line** under it: the session's ticket and its column, its pull request (draft, open,
+  merged, closed) and what the PR waits for: changes requested, failing checks, conflicts,
+  unresolved threads, a review not done yet, commits behind its base. **Show details** opens the
+  rest: branches, size, checks with their logs, the ticket's sprint, labels and assignees.
+  **Ask to fix**, **Ask to update** and **Send to session** show the message first; change it and
+  press **Send**. With several PRs, pick one in the list. No ticket yet: **Link a ticket**. It is
+  read again every minute, and when the PR changes, while the tab is on screen. When a PR has
+  required checks, only those count as waiting; the others are in the details.
 - **Timeline**: one row for the main agent, one per subagent and one for background commands. A
   block is one tool call, coloured by kind; the **Events** row marks your messages, MasterDeck's
   messages, background work reporting back, errors and retries, refused permissions, compactions,
-  commits, pushes and pull requests. Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or
+  commits, pushes and pull requests, and from GitHub reviews, finished checks (of the latest
+  commit) and the merge. Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or
   scroll sideways to move; ← → + − 0 on the keyboard. **Fold idle time** squeezes the long waits;
   **Follow** keeps the **Now** line in view on a running session.
 - **Flow**: the same work as a tree: your prompt, then the tool calls it led to, with a
@@ -520,7 +529,6 @@ and after it has finished, read from the session's own conversation file on your
   **Errors only**.
 - **Replay**: press **▶ Replay** or drag the slider to step through the session; the strip, the
   to-do list and the files map show the state at that moment. **Back to live** returns.
-
 - **Rewind to here**: go back to before one of your prompts. Hover the prompt's mark on the Timeline
   or its row in Flow, or right-click it; on a tool call, a click or right-click offers the prompt it
   came from (Claude Code goes back to prompts only). Pick **Restore code and conversation**,

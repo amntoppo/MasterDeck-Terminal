@@ -3,6 +3,7 @@
 // main.tsx imports this only under import.meta.env.DEV, so `npm run build:web` leaves it out.
 import type { Root } from 'react-dom/client'
 import { addToBatch, applyLine, batchPrompt, batchTabView, cancelBatch, type BatchTab } from '@shared/reviewBatch'
+import type { PrDetail } from '@shared/prDetail'
 import { DECK_ACCESS } from '@shared/remoteDeck'
 import type { DeckApi } from '@shared/ipc'
 import type { AppState } from '@shared/types'
@@ -376,9 +377,8 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
             { at: Date.now() - 170 * 60_000, kind: 'note', text: '[MasterDeck PR watch] web#131: already has 0 unresolved review threads and 1 PR comment from before the watch started.' },
           ]
         : Array.from({ length: 7 }, (_, i) => ({ at: Date.now() - (3 + i * 12) * 60_000, text: i === 0 ? '{"status":"degraded","failing":["auth-callback"],"version":"2026.10.12-3"}' : '{"status":"ok","version":"2026.10.12-2"}' })),
-    prDetail: () => ({
-      ok: true,
-      detail: {
+    prDetail: (url: string) => {
+      const detail: PrDetail = {
         checks: [
           { name: 'e2e (login)', state: 'failure', url: 'https://github.com/acme/web/actions/runs/1' },
           { name: 'lint', state: 'pending', url: null },
@@ -394,9 +394,17 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
           { path: 'src/auth/redirect.ts', author: 'sam', text: 'Why not use URL() here instead of splitting by hand?', url: 'https://github.com/acme/web/pull/131#discussion_r1' },
           { path: 'src/auth/redirect.test.ts', author: 'riley', text: 'This test needs a case for an empty next param.', url: 'https://github.com/acme/web/pull/131#discussion_r2' },
         ],
+        outdated: [],
+        // Visualize's GitHub bar (#197): everything a PR can wait for.
+        pr: { number: 131, title: 'Fix login redirect loop', state: 'OPEN', draft: false, author: 'alice', base: 'main', head: 'fix/112', mergeable: 'CONFLICTING', mergeState: 'DIRTY', decision: 'CHANGES_REQUESTED', createdAt: Date.now() - 40 * 60_000, updatedAt: Date.now() - 6 * 60_000, mergedAt: null, mergedBy: null, closedAt: null, additions: 214, deletions: 37, files: 8, commits: 5, behind: 4, requested: ['riley'] },
         comments: [{ author: 'riley', at: Date.now() - 2.5 * 3600_000, text: 'Deployed to staging for a look.', url: 'https://github.com/acme/web/pull/131#issuecomment-1' }],
-      },
-    }),
+      }
+      const quiet = { ...detail, reviews: [], threads: [], comments: [] }
+      if (url.endsWith('/404')) return { ok: false, message: 'could not read web#404' }
+      if (url.endsWith('/125')) return { ok: true, detail: { ...quiet, checks: detail.checks.slice(1), pr: { ...detail.pr!, number: 125, title: 'Quarantine the flaky tests', draft: true, mergeable: 'MERGEABLE', behind: 0, requested: [] } } }
+      if (url.endsWith('/119')) return { ok: true, detail: { ...quiet, checks: detail.checks.slice(2), pr: { ...detail.pr!, number: 119, title: 'Retry flaky uploads', state: 'MERGED', mergedAt: Date.now() - 5 * 3600_000, closedAt: Date.now() - 5 * 3600_000, mergedBy: 'sam' } } }
+      return { ok: true, detail }
+    },
     // Clone…: the clone shows up a moment later, with its "Cloned from" line.
     cloneSession: (req: { key: string; name: string }) => {
       const from = state.sessions.find((s) => s.key === req.key)

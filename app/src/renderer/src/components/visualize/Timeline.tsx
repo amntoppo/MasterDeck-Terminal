@@ -72,9 +72,11 @@ export interface TimelineProps {
   fold: boolean
   /** The session's folder: taken off the paths in labels. */
   cwd: string
+  /** Moments from GitHub (#197), drawn with the transcript's markers. */
+  extra: VizMarker[]
 }
 
-export function Timeline({ model, filter, now, live, cursor, selected, onSelect, onPrompt, onRewind, onMenu, follow, onFollow, fold, cwd }: TimelineProps) {
+export function Timeline({ model, filter, now, live, cursor, selected, onSelect, onPrompt, onRewind, onMenu, follow, onFollow, fold, cwd, extra }: TimelineProps) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(0)
@@ -302,9 +304,9 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
     g.font = `12px ${font}`
     g.textAlign = 'center'
     const my = AXIS_H + EVENTS_H / 2 + 0.5
-    for (const k of model.markers) {
+    for (const k of extra.length ? [...model.markers, ...extra] : model.markers) {
       if (filter.lane !== null && k.lane !== filter.lane) continue
-      if (filter.errorsOnly && k.type !== 'error' && k.type !== 'retry' && k.type !== 'permission') continue
+      if (filter.errorsOnly && k.type !== 'error' && k.type !== 'retry' && k.type !== 'permission' && k.type !== 'checks-bad') continue
       const x = X(k.at)
       if (x < -8 || x > width + 8) continue
       g.globalAlpha = cursor !== null && k.at > cursor ? 0.25 : isRewound(k, cursor) ? 0.35 : 1
@@ -336,7 +338,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
     if (cursor !== null) vline(cursor, tk.text, clock(cursor, true))
     hits.current = out
   }
-  useEffect(() => draw.current(), [model, filter, now, live, cursor, selected, width, height, scale, left, theme])
+  useEffect(() => draw.current(), [model, filter, now, live, cursor, selected, width, height, scale, left, theme, extra])
 
   const hitAt = (e: { clientX: number; clientY: number }): { hit: Hit | null; x: number; y: number } => {
     const r = canvas.current!.getBoundingClientRect()

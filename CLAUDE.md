@@ -226,6 +226,7 @@ web tabs keep working.
 | The activity log (the Dashboard's Timeline) | `shared/activityLog.ts` (`diffActivity` from two states, the stores' mappers `runEvent` / `meetingEvent` / `noteEvent` / `releaseEvents` / `inboxEvent`, `coalesce`, `filterActivity`, `mergeActivity`, `cleanEvent`, `forRemote`), `main/activityLog.ts` (`ActivityLog` → `activity.jsonl`: 14 days, 5000 events, coalesced per 15 minutes, atomic rewrites), `logActivity` / `processStart` and the `CH.activityList` handler in `main/index.ts`, the stores' hooks (`Scheduler` `onRun`, `MeetingStore` `onEnded`, `NotesStore` `created`); never in `AppState` |
 | Visualize a session (#189: the pinned Visualize tab: timeline, flow, files map, stats, replay) | `shared/visualize.ts` (pure: `feedLine`, `kindOf`, `vizDelta` / `mergeViz`, `TimeScale`, `workStretches`, `vizStats`, `vizFiles`, `flowTree`, `replayStops`, `KIND_INFO`, `MARKER_INFO`), `main/visualize.ts` (`VizIndex`: reads the transcript and its subagents' files only when asked, incrementally; `detail` by byte offsets), `CH.vizRead` / `vizDetail` in `main/index.ts` (smaller pages for the web), `renderer/src/viz.ts` (`useViz`), `renderer/.../visualize/*` (`VisualizeTab`, `Timeline` (canvas), `FlowTree`, `FilesMap`, `StepPanel`), `VISUALIZE_ID` in `shared/sessionTabs.ts`, `sessionTabs.visualize`; preview `src/web/preview/vizFixture.ts`. Never in `AppState` |
 | Rewind from the timeline (#200) | `shared/rewind.ts` (the `/rewind` menu read off the screen, `rewindOption` by label), `main/rewind.ts` (`driveRewind`, `rewindFiles`, `RewindStore` → `rewinds.json`), `Sender.rewind` (open tab or hidden attach), `VizIndex.checkpoint`, `setRewinds` / `applyRewinds` / `checkpointOf` / `isRewound` in `shared/visualize.ts`, `CH.rewindPreview` / `rewindDiff` / `rewind`, `RewindDialog.tsx`, `PromptPanel.tsx`. Claude Code does the rewind: never write its transcript or restore a file here, and never pick a menu option by its number |
+| Visualize's GitHub bar (#197: ticket, PR, what is pending, messages to the session) | `shared/githubBar.ts` (pure: `choosePr`, `prPending`, `barBadges`, `askMessage`, `prMarkers`, `findTickets`, `sessionPrUrls`), `shared/prDetail.ts` (`PrFacts`, the one PR reader, shared with Details → GitHub), `renderer/src/githubBar.ts` (`useGithubBar`), `renderer/.../visualize/{GithubBar,AskDialog,TicketDialog}.tsx`, `Timeline`'s `extra` markers |
 
 ## Adding a feature
 
@@ -471,6 +472,13 @@ buttons; it does not go through macOS window drag regions.
   dialog with the session's 30-column tab open and its turn interrupted, the files on disk compared
   each time; the web preview at 1440 and 390 px, dark and light. Not checked: the installed app, the
   web app over the bridge, a real phone, Windows. Open points: TODO ("Rewind from the timeline").
+
+- **Visualize's GitHub bar (#197)** is built on branch
+  `worktree-MasterDeck-Terminal-197-visualize-github-card` (draft PR, not merged, **not installed**:
+  the rebuild of the real app waits for the user's word). Checked: typecheck, vitest (265 files
+  passed, 2 skipped; 3595 tests passed, 5 skipped), `npm run build`, the web preview (wide, narrow
+  and 390 px; every state, the picker, both dialogs), and the reader against three real PRs, read
+  only. Not checked: see TODO ("Visualize's GitHub bar (#197): open points").
 
 - **Visualize a session (#189)** is built on branch
   `worktree-MasterDeck-Terminal-189-visualize-session` (draft PR, not merged, **not installed**:

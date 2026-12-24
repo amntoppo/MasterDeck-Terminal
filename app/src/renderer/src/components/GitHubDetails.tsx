@@ -12,6 +12,7 @@ import {
   type PrStatusLine,
   type PrWorst,
 } from "@shared/prDetail";
+import { sessionPrUrls } from "@shared/githubBar";
 import type { WatchEvent, WatchInfo } from "@shared/watches";
 import type { TrackedThread } from "@shared/prWatch";
 import type { NoteMeta } from "@shared/notes";
@@ -182,17 +183,6 @@ export function GitHubDetails({ session: s, state, notes, onNote }: Props) {
       </section>
     </div>
   );
-}
-
-/** Every PR the session has (several, across repos), newest first; with none of its own, the PRs that reference its issue. */
-export function sessionPrUrls(s: Session, state: AppState, t: Ticket | null): string[] {
-  const linked = state.sessionPrs[s.sessionId] ?? [];
-  const issuePrs = t
-    ? state.prs
-        .filter((p) => p.refsIssue !== null && sameTicket({ repo: p.refsRepo, number: p.refsIssue }, t))
-        .map((p) => p.url)
-    : [];
-  return [...new Set(linked.length ? linked : issuePrs)].reverse();
 }
 
 type RowProps = { isOpen: (id: string) => boolean; toggle: (id: string) => void };

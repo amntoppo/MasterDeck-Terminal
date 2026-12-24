@@ -1148,6 +1148,18 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   idle. The flow tree draws only the rows on screen. Replay (`replayStops`, `stepAt`) recomputes
   the stats, the to-do list (`todosAt`) and the files map up to the cursor; its interval runs only
   while playing.
+- **The GitHub bar** (#197; `visualize/GithubBar.tsx`, `renderer/src/githubBar.ts`,
+  `shared/githubBar.ts`). It reads through `prDetail`, the reader of Session details → GitHub, which
+  gained `pr` (`PrFacts`), `outdated` threads, thread ids and each check's `required` and `at`: all
+  optional, so an older Mac's answer still draws. `behind` compares the base with `refs/pull/N/head`,
+  which also works for forks. `useGithubBar` asks with `fresh` (past the one-minute cache, one
+  GraphQL point) while the tab is on screen: at once, when `prLive` or the PR's watch changed, and
+  every minute. An answer the cache gave because GitHub is paused is a failed read, so "Checked"
+  stays true. `prPending` decides what the PR waits for (required checks only, or every check
+  when none is required), `askMessage` writes what a button offers, and `AskDialog` sends it with
+  `sendText` after the user has read it. `prMarkers` are drawn over the Timeline and are never in
+  the `VizModel`: figures and replay stay the transcript's. `TicketDialog` links with `linkSession`.
+  Dialogs are drawn in `.app`: `.viz` is a size container, which would hold a fixed one inside it.
 - **Colours**: one token per kind (`KIND_INFO`) and per marker (`MARKER_INFO`); the kind chips are
   both the legend and the filter.
 - **Rewind** (#200; design: `docs/plans/2026-12-24-visualize-rewind-design.md`). `canRewind` /
