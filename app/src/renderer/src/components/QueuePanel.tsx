@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { QueueEdit } from '@shared/ipc'
 import type { AppState } from '@shared/types'
-import { deck } from '../deck'
+import { deck, useLooking } from '../deck'
 
 interface Props {
   state: AppState
@@ -36,11 +36,13 @@ export function QueuePanel({ state, activeKey, onClose }: Props) {
   }, [sid])
 
   // The Stop hook takes prompts off the file as the session works: re-read while shown.
+  const looking = useLooking()
   useEffect(() => {
+    if (!looking) return
     void load()
     const t = setInterval(() => void load(), 2000)
     return () => clearInterval(t)
-  }, [load])
+  }, [load, looking])
   useEffect(() => setMsg(null), [sid])
 
   const edit = async (e: QueueEdit) => {

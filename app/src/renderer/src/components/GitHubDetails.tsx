@@ -19,7 +19,7 @@ import type { NoteMeta } from "@shared/notes";
 import type { NoteTarget } from "@shared/noteEditor";
 import type { AppState, Session } from "@shared/types";
 import { byPr, samePr, sharedBrief, sharedLabel, sharedLogHeader, sharedPrUrl, type SharedLogAnswer, type SharedPrView, type SharedRole } from "@shared/sharedPr";
-import { deck, useNow } from "../deck";
+import { deck, useLooking, useNow } from "../deck";
 import { ticketNote } from "../notes";
 import { can } from "../web";
 import { SubIssueDetail, useOpenSubs, useSubIssues } from "./SubIssues";
@@ -707,7 +707,9 @@ const ROLE: Record<SharedRole, string> = { main: "main session", contributor: "c
 /** A shared PR's work log, read while its row is open and every 15 s. */
 function useSharedLog(url: string): SharedLogAnswer | null {
   const [log, setLog] = useState<SharedLogAnswer | null>(null);
+  const looking = useLooking();
   useEffect(() => {
+    if (!looking) return;
     let alive = true;
     const read = () =>
       Promise.resolve(deck().sharedPrLog(url)).then(
@@ -720,7 +722,7 @@ function useSharedLog(url: string): SharedLogAnswer | null {
       alive = false;
       clearInterval(t);
     };
-  }, [url]);
+  }, [url, looking]);
   return log;
 }
 

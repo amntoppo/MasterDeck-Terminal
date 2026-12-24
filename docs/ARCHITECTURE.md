@@ -82,15 +82,22 @@ the sender's hidden attaches, watches, PTYs and sources.
 
 | Timer | What |
 |---|---|
-| `AGENTS_MS` 3 s | `claude agents --json` → sessions (`shared/agents.ts`); health `agents` |
-| `DETAIL_MS` 3 s | `pollDetails`: transcript tails, stats, git for visible/focused tabs |
-| `MENUS_MS` 4 s | `pollMenus`: the screen (`claude logs`, `main/screen.ts`) of sessions waiting on input |
+| `AGENTS_MS` 3 s | `claude agents --json` → sessions (`shared/agents.ts`); health `agents`; never asked again while an answer is out |
+| `DETAIL_MS` 3 s | `pollDetails`, for the open tabs: the stats file and the transcript tail (each read only when its mtime moved), and git: the tab in front at every pass, the other open tabs every 30 s (`GIT_BACKGROUND_MS`) |
+| `MENUS_MS` 4 s | `pollMenus`: the screen (`claude logs`, `main/screen.ts`) of sessions waiting on input; a session's first 3 reads at every pass, then every 20 s while its transcript did not move |
 | 1 s | `pollDeck`: deck hook events, permission/question requests, `alive` touch every 5 s |
-| 30 s | `pollReview` (PR comments for Ready for Review; `REVIEW_MS` 2 min per session), `scanAllStats` |
+| 30 s | `pollReview` (PR comments for Ready for Review; `REVIEW_MS` 2 min per session), `scanAllStats` (a stat per status line file; a file is read only when new or changed) |
 | 60 s | ticket context files for the deck hook (`writeTicketContext`) |
-| 5 s + `watchFile` | `readLedger` (`~/.claude/master/ledger.json`) |
+| `watchFile` 1 s + 5 s | `readLedger` (`~/.claude/master/ledger.json`); the 5 s timer (`pollLedger`) reads only a changed file (mtime and size), or once a minute |
 | `GITHUB_MS` 1 h | `refreshGithub`: `master snapshot` + board + team PRs (through `ghc`); also on Refresh |
 | `watchFile` 2 s | `~/.claude/master/config.json` → `loadConfig` |
+
+**While nobody looks** (`Sources.setQuiet`, decided by `applyQuiet` in `index.ts`: the window is
+hidden or minimised, or unfocused while on battery, and no browser tab shows the deck) the session
+list is read every 12 s and the details every 30 s; hook events, menus, PR watches and everything
+that notifies keep their pace, and looking again reads both at once. In the window, `useNow` and
+the Details panel's polls (workflow status, processes, queue, a shared PR's log) stop while the
+window is hidden or the panel is closed (`useLooking`, `ShownContext` in `renderer/src/deck.ts`).
 
 GitHub rate limits pause every caller for `RATE_LIMIT_PAUSE_MS` (10 min). On start it loads the
 cache (`cache.json`: snapshot, boards, sprints, users, team PRs) so the UI fills before GitHub

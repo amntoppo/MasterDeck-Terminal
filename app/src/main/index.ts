@@ -322,6 +322,16 @@ if (process.env.MASTERDECK_NO_DIRECT !== "1") {
   app.commandLine.appendSwitch("disable-features", [off, "WebRtcHideLocalIpsWithMdns"].filter(Boolean).join(","));
 }
 const reg = new IpcRegistry(ipcMain);
+/** Whether anyone can see the deck: the window (focused, when on battery) or a browser's tab. */
+function applyQuiet(): void {
+  try {
+    const shown = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+    const looking = shown && (win!.isFocused() || !powerMonitor.isOnBatteryPower());
+    sources.setQuiet(!looking && !bridge?.watched());
+  } catch {
+    // a window being torn down: the next event or tick decides
+  }
+}
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
   win?.webContents.send(channel, ...args);
@@ -4785,6 +4795,8 @@ function createWindow(): void {
       sandbox: false,
     },
   });
+  for (const ev of ["show", "hide", "minimize", "restore", "focus", "blur"] as const)
+    win.on(ev as "show", applyQuiet);
   win.on("ready-to-show", () => {
     if (!SMOKE) win?.show();
   });
@@ -5391,6 +5403,11 @@ app.whenReady().then(async () => {
   setInterval(() => void refreshAccounts(), 3_600_000);
   setInterval(() => void refreshGhActive().catch(() => {}), 60_000);
   sources.start();
+  // Nobody looking: the polls that only keep the screen fresh slow down (Sources.setQuiet). The
+  // window says when it changes; a browser coming or going and the power source are seen by the tick.
+  powerMonitor.on("on-battery", applyQuiet);
+  powerMonitor.on("on-ac", applyQuiet);
+  setInterval(applyQuiet, 5_000);
   // The window was made before start() read settings.json: put it on the saved theme now (still hidden).
   applyNativeTheme(sources.getSettings().theme);
   // Updates: what the last install left, then a check in 30 s and every 6 h (settings are read now).

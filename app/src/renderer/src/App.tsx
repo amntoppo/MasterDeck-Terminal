@@ -81,7 +81,7 @@ import { resumedSession, type ResumeTarget } from "@shared/resumeOpen";
 import type { LinkOffer } from "@shared/deepLink";
 import { LinkOfferDialog } from "./components/LinkOfferDialog";
 import { relativeTo } from "@shared/filePath";
-import { deck, load, save, useAppState } from "./deck";
+import { deck, load, save, ShownContext, useAppState } from "./deck";
 import { pickGroup } from "./sessionGroupPick";
 import { savedPref, useTheme, useWebThemePref } from "./theme";
 
@@ -1673,6 +1673,7 @@ export function App() {
         className="insp-slot"
         style={panelShown ? undefined : { display: "none" }}
       >
+        <ShownContext value={panelShown}>
         <Inspector
           state={state}
           notes={notes.metas}
@@ -1690,6 +1691,7 @@ export function App() {
           onAskMaster={askMaster}
           masterAttached={masterAttached}
         />
+        </ShownContext>
       </div>
       {masterShown && (
         <div
