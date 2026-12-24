@@ -12,6 +12,7 @@ export interface Io {
 }
 export type Hello = Extract<MacToWeb, { k: 'hello' }>
 export type Notice = Extract<MacToWeb, { k: 'notice' }>
+export type Rtc = Extract<MacToWeb, { k: 'rtc' }>
 
 const BLOCKED = 'Not available on the web yet'
 const OFFLINE = 'Your Mac went offline — not sent'
@@ -24,7 +25,7 @@ const unsafe = (ops: unknown[]) =>
 const RESYNC_RETRY_MS = 3000
 
 /** `window.deck` for the web app (spec §3): calls and events travel sealed to the Mac; local members run here. */
-export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (n: Notice) => void): DeckApi {
+export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (n: Notice) => void, onRtc?: (m: Rtc) => void): DeckApi {
   let next = 1
   let closed = false
   const waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>()
@@ -59,6 +60,8 @@ export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (
     }
     if (m.k === 'notice') {
       onNotice?.(m)
+    } else if (m.k === 'rtc') {
+      onRtc?.(m)
     } else if (m.k === 'ret') {
       const w = waiting.get(m.id)
       waiting.delete(m.id)

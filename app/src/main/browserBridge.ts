@@ -4,6 +4,9 @@ import { CH } from '@shared/ipc'
 import { ARG_FIX, DECK_ACCESS, type Access } from '@shared/remoteDeck'
 import { MAX_FRAME, PROTOCOL_VERSION, type DesktopMsg, type ServerToDesktop } from '@shared/remote'
 import type { MacToWeb, WebToMac } from '@shared/bridgeWire'
+import { createLine, LINE_OVERHEAD, type Line } from '@shared/line'
+import type { DirectEvent, DirectPort } from '@shared/directPort'
+import { validSignal } from '@shared/rtcPeer'
 import type { AppState, BrowserRequestView } from '@shared/types'
 import { fitWebState } from '@shared/webState'
 import { ticketSpecError } from '@shared/ticketBuilder'
@@ -33,6 +36,8 @@ export interface BridgeDeps {
   /** At most one resync-triggered full per connection this often. */
   resyncMs?: number
   log?: (line: string) => void
+  /** The Mac's ends of direct connections (#192); without it browsers stay on the relay. */
+  direct?: DirectPort
   /** Connected GitHub logins: a remote ticket builder may only run as one of them. */
   logins?: () => string[]
   /** A browser stopped showing this pane (hidden tab, closed channel); main gives a lent size back. */
@@ -56,7 +61,9 @@ const PER_ID = [CH.ptyData, CH.ptyExit]
 const PTY_CHUNK = 128 * 1024
 /** Base64url length of a sealed message whose JSON is this many UTF-8 bytes (+16 GCM tag). */
 const sealedLen = (bytes: number) => Math.ceil(((bytes + 16) * 4) / 3)
-const tooBig = (m: unknown) => sealedLen(Buffer.byteLength(JSON.stringify(m) ?? '')) > MAX_FRAME
+/** A frame's longest sealed form: the line may number it (`shared/line.ts`). */
+const FRAME_ROOM = MAX_FRAME - LINE_OVERHEAD
+const tooBig = (m: unknown) => sealedLen(Buffer.byteLength(JSON.stringify(m) ?? '')) > FRAME_ROOM
 /** The state as the web gets it, and its JSON: fitted into one frame (`fitWebState`); null (still loading) as is. */
 const webState = (s: unknown): { state: unknown; json: string } => {
   if (!s || typeof s !== 'object') return { state: s, json: JSON.stringify(s) }
@@ -90,6 +97,12 @@ interface Conn {
   state: 'hs1' | 'busy' | 'hs3' | 'open' | 'closed'
   confirm?: (hs3: Hs3) => Promise<Channel>
   ch?: Channel
+  /** The channel's frames, over the relay and a direct connection when there is one (set with `ch`). */
+  line?: Line
+  /** While a relay frame is taken in: the handling of each frame it let through (`onFrame` waits for them). */
+  jobs?: Promise<void>[]
+  /** The direct connection being set up or in use: the browser's attempt id, and its key at the port. */
+  rtc?: { id: number; key: string }
   subs: Set<string>
   visible: boolean
   /** When the channel opened, and what the web said it runs on (sanitized, null until it does). */
@@ -129,6 +142,9 @@ export class BrowserBridge {
   private nonceTimes: number[] = []
   private failures = new Map<string, { name: string; at: number[] }>()
   private now: () => number
+  /** Direct connections by their key at the port. */
+  private rtcKeys = new Map<string, Conn>()
+  private rtcSeq = 0
 
   constructor(private d: BridgeDeps) {
     this.now = d.now ?? Date.now
@@ -348,6 +364,16 @@ export class BrowserBridge {
     if (c.state === 'hs1' && c.replaced && !isHs1(d)) return // a late frame of the superseded channel: not a failure
     if (c.state === 'hs1' || c.state === 'hs3') return this.handshake(c, d)
     if (c.state !== 'open') return this.fail(c, 'frame during handshake')
+    // In order, each once, whichever way it came: then `onSealed`. Done when what this frame let through is handled.
+    const jobs: Promise<void>[] = (c.jobs = [])
+    c.line!.onRelay(d)
+    c.jobs = undefined
+    await Promise.all(jobs)
+  }
+
+  /** A sealed frame of an open channel, in order. */
+  private async onSealed(c: Conn, d: string): Promise<void> {
+    if (c.state !== 'open') return
     let msg: WebToMac
     try {
       msg = (await c.ch!.open(d)) as WebToMac
@@ -384,7 +410,58 @@ export class BrowserBridge {
       case 'resync':
         if (msg.ev === CH.state && c.patches && c.lastState !== undefined) this.resync(c)
         return
+      case 'rtc':
+        return this.onRtc(c, msg)
     }
+  }
+
+  /** The browser sets up a direct connection (#192): its offer starts our end, its candidates feed it. */
+  private onRtc(c: Conn, msg: Extract<WebToMac, { k: 'rtc' }>): void {
+    const port = this.d.direct
+    if (!port || !Number.isInteger(msg.id) || !validSignal(msg)) return
+    // It sends `rtc` only after our hello said `direct`, so it reads numbered frames.
+    c.line!.number()
+    if (c.rtc?.id !== msg.id) {
+      if (msg.sdp === undefined || (c.rtc && msg.id < c.rtc.id)) return // of an attempt that is over
+      this.endRtc(c)
+      c.rtc = { id: msg.id, key: `${c.b}#${++this.rtcSeq}` }
+      this.rtcKeys.set(c.rtc.key, c)
+    }
+    port.signal(c.rtc.key, { sdp: msg.sdp, ice: msg.ice })
+  }
+
+  /** What our end of a direct connection did (from the port). */
+  directEvent(ev: DirectEvent): void {
+    const c = this.rtcKeys.get(ev.key)
+    if (!c || c.rtc?.key !== ev.key || c.state !== 'open') {
+      this.rtcKeys.delete(ev.key)
+      if (ev.t !== 'closed') this.d.direct?.close(ev.key)
+      return
+    }
+    const key = ev.key
+    switch (ev.t) {
+      case 'signal':
+        return void this.out(c, { k: 'rtc', id: c.rtc.id, ...(ev.m.sdp !== undefined ? { sdp: ev.m.sdp } : {}), ...(ev.m.ice !== undefined ? { ice: ev.m.ice } : {}) })
+      case 'open':
+        this.d.log?.(`browser ${c.b} (${c.name}): direct connection open`)
+        return c.line!.attach({ send: (s) => this.d.direct!.send(key, s), close: () => this.d.direct?.close(key) })
+      case 'message':
+        return c.line!.onDirect(ev.s)
+      case 'closed':
+        this.d.log?.(`browser ${c.b} (${c.name}): direct connection closed; on the relay`)
+        this.rtcKeys.delete(key)
+        c.rtc = undefined
+        return c.line!.detach()
+    }
+  }
+
+  private endRtc(c: Conn): void {
+    if (!c.rtc) return
+    const { key } = c.rtc
+    c.rtc = undefined
+    this.rtcKeys.delete(key)
+    c.line?.detach()
+    this.d.direct?.close(key)
   }
 
   private async handshake(c: Conn, d: string): Promise<void> {
@@ -406,9 +483,32 @@ export class BrowserBridge {
         const ch = await c.confirm!(hs)
         if (c.state !== 'busy') return
         c.ch = ch
+        c.line = createLine({
+          relay: (d) => {
+            // A sealed frame that cannot go out leaves the channel out of step: close it, never continue.
+            if (c.state === 'open' && !this.d.send({ t: 'frame', b: c.b, d })) {
+              this.d.log?.(`browser ${c.b}: frame not sent; channel closed`)
+              this.close(c)
+            }
+          },
+          deliver: (d) => {
+            // Never a loose rejection: a direct frame's handling is awaited by nobody.
+            const job = this.onSealed(c, d).catch((e) => this.d.log?.(`browser ${c.b}: frame failed: ${String(e)}`))
+            c.jobs?.push(job)
+          },
+          onBroken: (why) => {
+            if (c.state === 'open') this.fail(c, `line broken: ${why}`)
+          },
+          // The line gave the direct connection up (it stayed silent): our end goes too; the browser offers again.
+          onLost: () => {
+            this.d.log?.(`browser ${c.b} (${c.name}): direct connection silent; on the relay`)
+            this.endRtc(c)
+          },
+          now: () => this.now(),
+        })
         c.state = 'open'
         c.connectedAt = this.now()
-        await this.out(c, { k: 'hello', protocol: PROTOCOL_VERSION, ...this.d.hello })
+        await this.out(c, { k: 'hello', protocol: PROTOCOL_VERSION, ...this.d.hello, ...(this.d.direct ? { direct: 1 as const } : {}) })
         this.d.onChange()
       }
     } catch (e) {
@@ -562,10 +662,10 @@ export class BrowserBridge {
       (d) => {
         if (this.conns.get(c.b) !== c || c.state !== 'open') return
         // A sealed frame that cannot go out leaves the channel out of step: close it, never continue.
-        if (d.length > MAX_FRAME || !this.d.send({ t: 'frame', b: c.b, d })) {
+        if (d.length > FRAME_ROOM) {
           this.d.log?.(`browser ${c.b}: frame not sent; channel closed`)
           this.close(c)
-        }
+        } else c.line!.send(d)
       },
       (e) => this.d.log?.(`browser ${c.b}: not sent: ${String(e)}`),
     )
@@ -608,6 +708,8 @@ export class BrowserBridge {
     clearTimeout(c.stateTimer)
     clearTimeout(c.resyncTimer)
     clearTimeout(c.ptyTimer)
+    this.endRtc(c)
+    c.line?.close()
     if (this.conns.get(c.b) === c) this.conns.delete(c.b)
     if (wasOpen) this.panesLeft(c)
     if (wasOpen) this.d.onChange()

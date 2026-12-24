@@ -461,16 +461,17 @@ fixes it, and move the item here to "Recently done".
   → Remote has none since accounts); `remoteUrl()` in `app/src/shared/account.ts` silently falls
   back to `https://dev.masterdeck.dev` when `MASTERDECK_REMOTE_URL` is malformed. Approach: log a
   warning at startup (and show it in Settings → Remote) when the env var is set but rejected.
-- **P1 · Web terminal: a direct line between the browser and the Mac (#192, second part).** The
-  batch no longer holds an echo (#192), so what is left of the delay is the path: a key and its
-  echo each cross the relay (measured 2026-12-24 from India: Cloudflare Singapore, ~85 ms round
-  trip, so ~170 ms an echo before anything else). Approach: a WebRTC data channel between the
-  browser and the Mac, signalled over the existing encrypted channel, the same sealed frames on
-  it, STUN only (no TURN: nothing to pay), the relay as the fallback and for everything until it
-  is up. The Mac needs a WebRTC stack (a hidden window, or a library). No backend change. The
-  other options looked at: a hub `locationHint` (free, but an existing hub does not move and the
-  edge is abroad anyway), Argo (paid), binary frames through the hub (saves bytes, not time).
-  Read `mdLatency()` before and after (OPERATIONS "Measuring the web terminal").
+- **P1 · Measure the direct line across the internet (#192).** It is checked on one Mac only
+  (REMOTE "The direct line"). To do, with the real Mac and a browser elsewhere: `mdLatency()`
+  with `direct: true` and again with `?relay`; a phone on mobile data (many carriers give no
+  direct path: confirm it stays on the relay without a stall); a browser on the Mac's own Wi-Fi;
+  the laptop sleeping and waking mid-session.
+- **P2 · Direct line follow-ups (#192).** No TURN on purpose (it would cost): a browser with no
+  direct path stays on the relay. A connection that dies silently stalls that direction up to
+  4 s (`ACK_TIMEOUT_MS`) before the relay takes over. The Mac's local addresses are shown to
+  approved browsers (`WebRtcHideLocalIpsWithMdns` off, app-wide). Nothing in the app says
+  whether a tab is direct (console only). A packaged app may be asked by macOS for the local
+  network the first time; not seen in the isolated run.
 - **P3 · Web terminal follow-ups (#192).** A pane the Mac's window shows is drawn for the
   window's width in a browser until a key is typed there (looking never resizes); a browser
   that disconnects holding a pane's size keeps it until the Mac's next key, show or resize. `mdLatency()` is a console function: no figure in the
@@ -1478,3 +1479,4 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 | Remote-connection indicator on the rail | 988116e, def5c23, 0d7e495, 9e9a12e, ce27e5d | PR #5 fccbfee |
 | Instant typing for the web terminal | 190a65f … b298895, merge bacb8d6 | — |
 | Web terminal, first part (#192): the first output after a quiet moment is no longer held 50 ms; a browser attaches to the pane's screen (a mirror terminal's snapshot), not the raw output; a tab shown again is drawn afresh; WebGL, Unicode 11 widths, the bundled font as a fallback; a pane takes the size of the browser typed in (`MacPanes.typed`); `mdLatency()`; `@xterm/headless` 6 (the predictive echo tests now use the browser's version) | worktree-MasterDeck-Terminal-192-web-terminal-lag | — |
+| Web terminal, second part (#192): a direct WebRTC line between a browser and the Mac under the same encrypted channel (`shared/line.ts`, `shared/rtcPeer.ts`, `main/directWindow.ts`), STUN only, the relay as the fallback; checked end to end on one Mac with a local backend | worktree-MasterDeck-Terminal-192-direct-line | — |

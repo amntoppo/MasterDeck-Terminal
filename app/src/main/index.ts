@@ -157,6 +157,8 @@ import { isPermissionMode } from "@shared/startOptions";
 import { heldForTrust } from "@shared/trust";
 import { ParkedStore } from "./parked";
 import { accountChange, BrowserBridge, userChanged } from "./browserBridge";
+import { DirectWindow } from "./directWindow";
+import { DIRECT_CH, type DirectMsg } from "@shared/directPort";
 import { BrowserStore } from "./browserStore";
 import { loadMacKey, NO_KEYCHAIN, type SafeStore } from "./macKey";
 import { readToken, writeToken } from "./remoteToken";
@@ -310,6 +312,15 @@ let win: BrowserWindow | null = null;
 let bridge: BrowserBridge | null = null;
 /** Panes the Mac's window shows: their size is the Mac's, not a browser's (spec §4). */
 const macPanes = new MacPanes();
+// Direct connections to browsers (#192): the Mac's end offers its real local addresses, not the
+// `.local` names Chromium hides them behind. A browser on the same network can then reach the Mac
+// without either side having to look such a name up (which needs the system's permission for the
+// local network, and fails without it). They go only to an approved browser, inside its encrypted channel.
+if (process.env.MASTERDECK_NO_DIRECT !== "1") {
+  // Added to what the command line already disables: a repeated switch keeps only its last value.
+  const off = app.commandLine.getSwitchValue("disable-features");
+  app.commandLine.appendSwitch("disable-features", [off, "WebRtcHideLocalIpsWithMdns"].filter(Boolean).join(","));
+}
 const reg = new IpcRegistry(ipcMain);
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
@@ -1763,7 +1774,66 @@ const account = new Account({
   accountEmail = s.kind === "signedIn" ? s.email : null;
 }
 sources.setAccount(account.state());
+// The Mac's ends of the direct connections to browsers (#192): a hidden window with no UI, made when a
+// browser first offers one. MASTERDECK_NO_DIRECT=1 leaves every browser on the relay.
+let directWin: BrowserWindow | null = null;
+const directWindow = new DirectWindow({
+  create: () => {
+    try {
+      const w = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          preload: join(__dirname, "../preload/direct.js"),
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          backgroundThrottling: false,
+        },
+      });
+      directWin = w;
+      const gone = () => {
+        if (directWin !== w) return;
+        directWin = null;
+        directWindow.gone();
+      };
+      w.on("closed", gone);
+      w.webContents.on("render-process-gone", () => {
+        gone();
+        if (!w.isDestroyed()) w.destroy();
+      });
+      // It never opens a window or goes anywhere else.
+      w.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+      w.webContents.on("will-navigate", (e) => e.preventDefault());
+      void (process.env.ELECTRON_RENDERER_URL
+        ? w.loadURL(`${process.env.ELECTRON_RENDERER_URL}/direct.html`)
+        : w.loadFile(join(__dirname, "../renderer/direct.html"))
+      ).catch(() => {
+        // A page that cannot load leaves no window behind (a hidden one would keep the app from quitting).
+        gone();
+        if (!w.isDestroyed()) w.destroy();
+      });
+      return {
+        send: (channel, cmd) => {
+          if (!w.isDestroyed()) w.webContents.send(channel, cmd);
+        },
+        destroy: () => {
+          if (directWin === w) directWin = null;
+          if (!w.isDestroyed()) w.destroy();
+        },
+      };
+    } catch (e) {
+      console.log(`direct connections: no window: ${String(e)}`);
+      return null;
+    }
+  },
+  onEvent: (ev) => bridge?.directEvent(ev),
+});
+ipcMain.on(DIRECT_CH.ev, (e, m: DirectMsg) => {
+  // Only from that window's own page.
+  if (directWin && !directWin.isDestroyed() && e.sender === directWin.webContents) directWindow.onMessage(m);
+});
 bridge = new BrowserBridge({
+  direct: process.env.MASTERDECK_NO_DIRECT === "1" ? undefined : directWindow,
   store: browserStore,
   paneLeft: (id) => {
     const back = macPanes.remoteGone(id);
@@ -4745,6 +4815,8 @@ function createWindow(): void {
   });
   win.on("closed", () => {
     win = null;
+    // The hidden direct-connection window must not keep the app open (window-all-closed quits).
+    if (directWin && !directWin.isDestroyed()) directWin.destroy();
   });
 }
 

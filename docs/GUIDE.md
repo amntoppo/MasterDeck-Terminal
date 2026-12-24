@@ -1867,6 +1867,9 @@ encrypted (the MasterDeck service only relays sealed messages it can't read). Ne
   page instead of on the Mac. Not on the web: signing in or out of the Mac's account, approving
   browsers, connecting GitHub accounts, the folder picker (a repo picker instead), opening editors,
   and turning Remote off.
+- **A direct line:** when the browser and the Mac can reach each other (the same network, or most
+  home connections), they talk straight to each other, still encrypted, and typing is quicker;
+  otherwise everything goes through MasterDeck's server as before. Nothing to set up.
 - **Terminal sizes:** a terminal the Mac isn't showing takes the browser's size. One the Mac is
   showing keeps the Mac's size while you only look; when you type into it in the browser it takes
   the browser's size, and it goes back to the Mac's when you type or open it there.

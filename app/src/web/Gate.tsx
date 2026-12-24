@@ -8,6 +8,10 @@ import { App } from '@renderer/App'
 import { afterClose, approve, browserName, type Api, type Outcome, type Res } from './approval'
 import { deleteKeys, deleteOtherAccounts, ensureKeys, saveKeys, StorageUnavailable, type KeyRec } from './keys'
 import { createRemoteDeck } from './remoteDeck'
+import { createLine, LINE_OVERHEAD, type Line } from '@shared/line'
+import { MAX_FRAME } from '@shared/remote'
+import { createPeer, type Peer } from '@shared/rtcPeer'
+import { lineState } from '@shared/latency'
 
 declare const __MD_API__: string
 const API = __MD_API__
@@ -297,6 +301,12 @@ function connect(rec: KeyRec, h: Hooks): () => void {
     let hsTimer: ReturnType<typeof setTimeout> | undefined
     let ch: Channel | null = null
     let hello = false
+    // The channel's frames (#192): over this socket and, when the Mac and this browser find a path, straight to the Mac.
+    let line: Line | null = null
+    let peer: Peer | null = null
+    let rtcId = 0
+    let rtcFails = 0
+    let rtcTimer: ReturnType<typeof setTimeout> | undefined
     /** This socket reached the Mac's hello (hello itself resets when the channel ends). */
     let reached = false
     let onFrame: ((d: string) => void) | undefined
@@ -305,11 +315,51 @@ function connect(rec: KeyRec, h: Hooks): () => void {
     const ping = setInterval(() => sendRaw({ t: 'ping' }), 30_000)
     const sendRaw = (m: unknown) => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify(m))
     const sendFrame = (d: string) => sendRaw({ t: 'frame', d })
-    const visible = () => ch && hello && ch.seal({ k: 'visible', on: !document.hidden }).then(sendFrame, () => {})
+    /** A sealed frame of the open channel: through the line once there is one. */
+    // A frame over the relay's limit would never arrive, and the frames after it would wait for it: start over instead.
+    const sendSealed = (d: string) => (d.length > MAX_FRAME - LINE_OVERHEAD ? sock.close() : line ? line.send(d) : void sendFrame(d))
+    const visible = () => ch && hello && ch.seal({ k: 'visible', on: !document.hidden }).then(sendSealed, () => {})
+    /** Offer the Mac a direct connection; when it ends, the relay carries on and it is offered again later. */
+    const offerDirect = () => {
+      const l = line, c = ch
+      if (!l || !c || peer) return
+      const id = ++rtcId
+      const p = createPeer({
+        role: 'offer',
+        log: (line) => console.info(line),
+        signal: (m) => void (line === l && c.seal({ k: 'rtc', id, ...m }).then(sendSealed, () => {})),
+        onOpen: () => {
+          if (line !== l || peer !== p) return p.close()
+          rtcFails = 0
+          lineState.direct = true
+          l.attach({ send: (s) => p.send(s), close: () => p.close() })
+        },
+        onMessage: (s) => line === l && peer === p && l.onDirect(s),
+        onClosed: () => {
+          if (peer !== p) return
+          peer = null
+          lineState.direct = false
+          if (line !== l) return
+          l.detach()
+          rtcTimer = setTimeout(offerDirect, Math.min(30_000 * 2 ** rtcFails++, 600_000))
+        },
+      })
+      peer = p
+    }
+    const endDirect = () => {
+      clearTimeout(rtcTimer)
+      const p = peer
+      peer = null
+      lineState.direct = false
+      p?.close()
+      line?.close()
+      line = null
+    }
 
     /** The channel is over (Mac offline, socket closed): in-flight calls fail, the app unmounts. */
     const endChannel = () => {
       clearTimeout(hsTimer)
+      endDirect()
       hs = null
       ch = null
       if (hello) h.conn((c) => ({ ...c, gen: 0 }))
@@ -366,10 +416,23 @@ function connect(rec: KeyRec, h: Hooks): () => void {
           }
           hello = true
           reached = true
-          const io = { send: sendFrame, onFrame: (cb: (d: string) => void) => void (onFrame = cb), onClose: (cb: () => void) => void (onClose = cb) }
-          window.deck = createRemoteDeck(io, ch, first, (n) => {
-            if (n.why === 'tooLarge') h.conn((c) => ({ ...c, tooLarge: { bytes: n.bytes } }))
-          })
+          // The hello was the Mac's first frame; the line takes it from there.
+          const l = (line = createLine({ relay: (d) => void sendFrame(d), deliver: (d) => onFrame?.(d), onBroken: () => sock.close(), taken: 1 }))
+          const io = { send: sendSealed, onFrame: (cb: (d: string) => void) => void (onFrame = cb), onClose: (cb: () => void) => void (onClose = cb) }
+          window.deck = createRemoteDeck(
+            io,
+            ch,
+            first,
+            (n) => {
+              if (n.why === 'tooLarge') h.conn((c) => ({ ...c, tooLarge: { bytes: n.bytes } }))
+            },
+            (m) => line === l && m.id === rtcId && peer?.signal(m),
+          )
+          // A Mac that says so numbers its frames and answers an offer; ?relay keeps this tab on the relay.
+          if (first.direct === 1 && typeof RTCPeerConnection === 'function' && !new URLSearchParams(location.search).has('relay')) {
+            l.number()
+            offerDirect()
+          }
           backoff = 1000
           quick = true
           phase('state', { gen: Date.now(), stateSeen: false, tooLarge: null })
@@ -377,8 +440,8 @@ function connect(rec: KeyRec, h: Hooks): () => void {
           if (document.hidden) void visible()
           // Tell the Mac what this is ("Chrome on macOS") for its remote indicator; an older Mac ignores the message.
           const device = deviceFrom(navigator.userAgent, (navigator as { userAgentData?: { platform?: string } }).userAgentData?.platform)
-          if (device) void ch.seal({ k: 'device', device }).then(sendFrame, () => {})
-        } else onFrame?.(m.d)
+          if (device) void ch.seal({ k: 'device', device }).then(sendSealed, () => {})
+        } else if (line) line.onRelay(m.d)
       }
     }
     // The hub says where the Mac is right after accepting; silence means it is not reachable: say offline.
