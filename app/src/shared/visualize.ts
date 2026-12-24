@@ -11,35 +11,39 @@ export type VizKind = 'read' | 'edit' | 'bash' | 'web' | 'mcp' | 'agent' | 'ask'
 
 export const VIZ_KINDS: VizKind[] = ['read', 'edit', 'bash', 'web', 'mcp', 'agent', 'ask', 'plan', 'other']
 
-/** Plain names for the legend, and the theme token each kind is drawn in. */
+/**
+ * Plain names, and the theme token each kind is drawn in. Four families (#198, `vizView.FAMILIES`): blue
+ * looks something up, green changes files, purple is a subagent, grey is the rest. Orange is kept for what
+ * needs the user and red for failures, so either stands out.
+ */
 export const KIND_INFO: Record<VizKind, { name: string; token: string }> = {
   read: { name: 'Read and search', token: 'accent' },
   edit: { name: 'Edit and write', token: 'green' },
-  bash: { name: 'Commands', token: 'amber' },
-  web: { name: 'Web', token: 'aqua' },
-  mcp: { name: 'Connected tools (MCP)', token: 'violet' },
+  bash: { name: 'Commands', token: 'text-3' },
+  web: { name: 'Web', token: 'accent' },
+  mcp: { name: 'Connected tools (MCP)', token: 'text-3' },
   agent: { name: 'Subagents', token: 'purple' },
   ask: { name: 'Waiting for you', token: 'orange' },
-  plan: { name: 'Plan and to-dos', token: 'grey' },
-  other: { name: 'Other', token: 'line-3' },
+  plan: { name: 'Plan and to-dos', token: 'text-3' },
+  other: { name: 'Other', token: 'text-3' },
 }
 
 export type MarkerType = 'user' | 'deck' | 'notice' | 'error' | 'retry' | 'permission' | 'compact' | 'commit' | 'push' | 'pr' | 'review' | 'checks-ok' | 'checks-bad' | 'rewind'
 
 export const MARKER_INFO: Record<MarkerType, { name: string; glyph: string; token: string }> = {
   user: { name: 'Your message', glyph: '●', token: 'accent' },
-  deck: { name: 'MasterDeck message', glyph: '◆', token: 'claude' },
+  deck: { name: 'MasterDeck message', glyph: '◆', token: 'text-3' },
   notice: { name: 'Background work reported back', glyph: '○', token: 'muted' },
   error: { name: 'Error', glyph: '✕', token: 'red' },
-  retry: { name: 'Retry', glyph: '↻', token: 'amber' },
-  permission: { name: 'Permission', glyph: '⚑', token: 'orange' },
-  compact: { name: 'Compaction', glyph: '▼', token: 'purple' },
+  retry: { name: 'Retry', glyph: '↻', token: 'red' },
+  permission: { name: 'Permission', glyph: '⚑', token: 'red' },
+  compact: { name: 'Compaction', glyph: '▼', token: 'muted' },
   commit: { name: 'Commit', glyph: '✓', token: 'green' },
   push: { name: 'Push', glyph: '▲', token: 'green' },
   pr: { name: 'Pull request', glyph: '⬥', token: 'green' },
-  rewind: { name: 'Rewind', glyph: '↺', token: 'claude' },
+  rewind: { name: 'Rewind', glyph: '↺', token: 'accent' },
   // From GitHub, not the transcript (#197: prMarkers in shared/githubBar.ts).
-  review: { name: 'Review', glyph: '◈', token: 'orange' },
+  review: { name: 'Review', glyph: '◈', token: 'text-3' },
   'checks-ok': { name: 'Checks passed', glyph: '◇', token: 'green' },
   'checks-bad': { name: 'Checks failed', glyph: '◇', token: 'red' },
 }
@@ -1271,7 +1275,7 @@ export function vizFiles(m: VizModel, cwd: string, f: VizFilter = NO_VIZ_FILTER,
   const limit = upTo ?? Infinity
   const rows = new Map<string, FileRow>()
   for (const s of m.steps) {
-    if (!s.files || s.start > limit || (f.lane !== null && s.lane !== f.lane)) continue
+    if (!s.files || s.start > limit || !stepShown(s, f)) continue
     for (const t of s.files) {
       // Put back by a rewind: the edit is no longer in the file.
       if (t.undoneAt !== undefined && t.undoneAt <= limit) continue
@@ -1309,144 +1313,6 @@ export function vizFiles(m: VizModel, cwd: string, f: VizFilter = NO_VIZ_FILTER,
   return [...groups.values()].sort((a, b) => weight(b) - weight(a) || (a.folder < b.folder ? -1 : 1))
 }
 
-export interface FlowNode {
-  id: string
-  type: 'turn' | 'todo' | 'step'
-  label: string
-  /** A step's tool, a turn's sender. */
-  tag: string
-  kind?: VizKind
-  step?: VizStep
-  /** A prompt's turn. */
-  turn?: VizTurn
-  start: number
-  end: number | null
-  errors: number
-  /** Steps under it (itself included for a step). */
-  count: number
-  children: FlowNode[]
-}
-
-/**
- * The flow graph as a tree: each prompt, under it the to-do item being worked on (when the agent
- * keeps a list) and the tool calls, and under a subagent's call that subagent's own calls.
- */
-export function flowTree(m: VizModel, f: VizFilter = NO_VIZ_FILTER): FlowNode[] {
-  const byLane = new Map<string, VizStep[]>()
-  for (const s of m.steps) {
-    if (s.lane === BG) continue
-    const list = byLane.get(s.lane)
-    if (list) list.push(s)
-    else byLane.set(s.lane, [s])
-  }
-  const seen = new Set<string>()
-  const node = (s: VizStep): FlowNode | null => {
-    const kids: FlowNode[] = []
-    if (s.agent && !seen.has(s.agent)) {
-      seen.add(s.agent)
-      for (const c of byLane.get(s.agent) ?? []) {
-        const k = node(c)
-        if (k) kids.push(k)
-      }
-    }
-    // A filtered-out call still shows when something under it passes.
-    if (!kids.length && !stepShown(s, { ...f, lane: null })) return null
-    return {
-      id: s.id,
-      type: 'step',
-      label: s.label,
-      tag: s.tool,
-      kind: s.kind,
-      step: s,
-      start: s.start,
-      end: s.end,
-      errors: (s.error ? 1 : 0) + kids.reduce((n, k) => n + k.errors, 0),
-      count: 1 + kids.reduce((n, k) => n + k.count, 0),
-      children: kids,
-    }
-  }
-  const group = (id: string, steps: VizStep[]): FlowNode[] => {
-    const out: FlowNode[] = []
-    let todo: FlowNode | null = null
-    for (const s of steps) {
-      const n = node(s)
-      if (!n) continue
-      const doing = s.kind === 'plan' ? undefined : todosAt(m, s.start).find((t) => t.status === 'in_progress')
-      if (!doing) {
-        todo = null
-        out.push(n)
-        continue
-      }
-      if (!todo || todo.label !== doing.text) {
-        todo = { id: `${id}/todo${out.length}`, type: 'todo', label: doing.text, tag: 'To-do', start: s.start, end: s.end, errors: 0, count: 0, children: [] }
-        out.push(todo)
-      }
-      todo.children.push(n)
-      todo.end = s.end
-      todo.errors += n.errors
-      todo.count += n.count
-    }
-    return out
-  }
-  const main = byLane.get(MAIN) ?? []
-  const out: FlowNode[] = []
-  const turnNode = (id: string, label: string, tag: string, start: number, end: number | null, steps: VizStep[], turn?: VizTurn) => {
-    const children = group(id, steps)
-    if (!children.length && (f.errorsOnly || f.hidden.length > 0 || f.lane !== null)) return
-    out.push({ id, type: 'turn', label, tag, ...(turn ? { turn } : {}), start, end, errors: children.reduce((n, k) => n + k.errors, 0), count: children.reduce((n, k) => n + k.count, 0), children })
-  }
-  const early = main.filter((s) => s.turn < 0)
-  if (early.length) turnNode('t-1', 'Before the first prompt', 'Start', early[0].start, early[early.length - 1].end, early)
-  const from = { user: 'You', deck: 'MasterDeck', notice: 'Reported back' } as const
-  for (const t of m.turns) {
-    turnNode(t.id, t.prompt, from[t.from], t.start, t.end, main.filter((s) => s.turn === t.n), t)
-  }
-  // One subagent's lane alone: its calls under its own heading, whoever started it.
-  if (f.lane !== null && f.lane !== MAIN) {
-    const l = m.lanes.find((x) => x.id === f.lane)
-    out.length = 0
-    seen.clear()
-    seen.add(f.lane)
-    const children = (byLane.get(f.lane) ?? []).map(node).filter((n): n is FlowNode => !!n)
-    if (l) out.push({ id: l.id, type: 'turn', label: l.detail ?? l.name, tag: l.name, start: l.start, end: l.end, errors: children.reduce((n, k) => n + k.errors, 0), count: children.reduce((n, k) => n + k.count, 0), children })
-  }
-  return out
-}
-
-/** The ids from a root down to the node holding step `stepId` (empty: not in the tree). */
-export function flowPath(tree: FlowNode[], stepId: string): string[] {
-  const walk = (nodes: FlowNode[], trail: string[]): string[] | null => {
-    for (const n of nodes) {
-      const here = [...trail, n.id]
-      if (n.type === 'step' && n.id === stepId) return here
-      const below = walk(n.children, here)
-      if (below) return below
-    }
-    return null
-  }
-  return walk(tree, []) ?? []
-}
-
-export interface FlowRow {
-  node: FlowNode
-  depth: number
-  open: boolean
-}
-
-/** The tree as the rows on screen: a node's children follow it only when it is open. */
-export function flowRows(tree: FlowNode[], open: ReadonlySet<string>): FlowRow[] {
-  const out: FlowRow[] = []
-  const walk = (nodes: FlowNode[], depth: number) => {
-    for (const n of nodes) {
-      const isOpen = n.children.length > 0 && open.has(n.id)
-      out.push({ node: n, depth, open: isOpen })
-      if (isOpen) walk(n.children, depth + 1)
-    }
-  }
-  walk(tree, 0)
-  return out
-}
-
 /** Replay's stops, in order: every step's start and every marker. */
 export function replayStops(m: VizModel): number[] {
   const out: number[] = []
@@ -1480,16 +1346,16 @@ export function shortLabel(label: string, cwd: string): string {
   return root.length > 1 ? label.split(`${root}/`).join('') : label
 }
 
-/** `850 ms`, `4.2 s`, `3m 05s`, `2h 14m`, `3d 4h`. */
+/** `850 ms`, `4.2 s`, `3 m 5 s`, `2 h 14 m`, `3 d 4 h`. */
 export function formatSpan(ms: number): string {
   if (ms < 1000) return `${Math.max(0, Math.round(ms))} ms`
   const s = ms / 1000
   if (s < 60) return `${s < 10 ? s.toFixed(1) : Math.round(s)} s`
   const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m ${String(Math.floor(s % 60)).padStart(2, '0')}s`
+  if (m < 60) return Math.floor(s % 60) ? `${m} m ${Math.floor(s % 60)} s` : `${m} m`
   const h = Math.floor(m / 60)
-  if (h < 48) return `${h}h ${String(m % 60).padStart(2, '0')}m`
-  return `${Math.floor(h / 24)}d ${h % 24}h`
+  if (h < 48) return m % 60 ? `${h} h ${m % 60} m` : `${h} h`
+  return h % 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h / 24} d`
 }
 
 export function formatSize(chars: number): string {
