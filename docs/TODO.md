@@ -8,6 +8,12 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Windows paths in Visualize: open point (2026-12-24)
+
+- **On Windows the Files view and a step's details take every file as outside the session's folder**
+  (no Open file / Open diff): `under` in `shared/visualize.ts` and `StepPanel` compare with `/` only.
+  Use `relativeTo` (`shared/filePath.ts`), which knows both slashes.
+
 ## Energy and many sessions: open points (2026-12-24)
 
 Three stacked PRs (periodic work; terminals; the state's way to the window). Left open:
@@ -1276,11 +1282,16 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 
 ## Recently done
 
+- **Windows paths and a slow release test**: `relativeTo` (`shared/filePath.ts`) knows Windows folders
+  (the rewind dialog's own paths were fixed in #208); the bridge's "one notice" test, which waits
+  about 5 s by itself, has a longer limit. (branch `fix/windows-release-tests`)
+
 - **"Too much to send" on a Mac with a lot on it**: a 2.8 MB state (a large board, a long cost
   history, many proposals) was still 1.33 MB after every cut of #168, over the frame. Large bridge
   messages are now compressed for a browser that can read them (`shared/zmsg.ts`, `caps` / `z`),
   and such a browser's state budget is 4 MB (REMOTE "Large messages travel compressed"). Branch
   `fix-web-state-too-large`.
+
 - **Visualize, design polish (#198, 2026-12-24)**: a top line for what the session does now, figures
   in one line, the steps as a list under the timeline, Flow and Files on the same rows, four colour
   families, icons per kind, a compact layout for narrow panes, loading / empty / error states,

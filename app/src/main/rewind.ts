@@ -188,7 +188,7 @@ export interface RestoreFile extends RewindFile {
 /** The files a rewind of the code will change: those that differ now from their saved copies. */
 /**
  * `path` as shown inside the folder `cwd` (forward slashes), or null outside it. Node's own paths, not
- * `relativeTo`: that one reads paths a session printed and knows only `/`, so on Windows it found nothing.
+ * `relativeTo`: that one reads paths a session printed.
  */
 function relIn(cwd: string, path: string): string | null {
   const r = relative(cwd, path)
