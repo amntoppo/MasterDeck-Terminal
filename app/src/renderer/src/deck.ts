@@ -64,7 +64,8 @@ export function useNow(ms = 5000): number {
   const looking = useLooking()
   useEffect(() => {
     if (!looking) return
-    setNow(Date.now())
+    // Back on screen after a pause: the labels move now, not a tick later (the same value re-renders nothing).
+    setNow((n) => (Date.now() - n >= ms ? Date.now() : n))
     const t = setInterval(() => setNow(Date.now()), ms)
     return () => clearInterval(t)
   }, [ms, looking])

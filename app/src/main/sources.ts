@@ -2014,7 +2014,7 @@ export class Sources {
         // git processes each: with many tabs that was most of what MasterDeck started).
         const gitDue =
           id === this.focused ||
-          this.git[id]?.dir !== dir ||
+          (!!this.git[id] && this.git[id].dir !== dir) ||
           now - (this.gitAt[id] ?? 0) >= GIT_BACKGROUND_MS;
         if (dir && gitDue) {
           this.gitAt[id] = now;
