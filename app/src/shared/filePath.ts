@@ -24,11 +24,20 @@ export function insideRoot(p: unknown): string | null {
   return out.length ? out.join('/') : null
 }
 
+const slashed = (p: string) => p.replace(/\\/g, '/')
+
 /**
  * A path as a session printed it (relative to its folder, or absolute inside it) as a path inside
- * the folder `root`, or null when it points anywhere else.
+ * the folder `root`, or null when it points anywhere else. A Windows folder (`C:\…`, `\\server\…`)
+ * takes either slash and any case, as Windows does; the answer always has `/`.
  */
 export function relativeTo(root: string, p: string): string | null {
+  if (/^([A-Za-z]:[\\/]|\\\\)/.test(root)) {
+    const r = `${slashed(root).replace(/\/+$/, '')}/`
+    const f = slashed(p)
+    if (f.toLowerCase().startsWith(r.toLowerCase())) return insideRoot(f.slice(r.length))
+    return insideRoot(f)
+  }
   const r = root.replace(/\/+$/, '')
   if (!r) return null
   if (p.startsWith('/')) return p.startsWith(`${r}/`) ? insideRoot(p.slice(r.length + 1)) : null

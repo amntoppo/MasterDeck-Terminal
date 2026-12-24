@@ -664,7 +664,8 @@ describe('BrowserBridge fix round 1', () => {
     expect(got.v.proposals[0].message).toBe('')
   })
 
-  it('#168: a state that cannot be fitted sends one notice, not silence', async () => {
+  // It waits about 5 s by itself (three resync windows): the default limit is too close on a slow machine.
+  it('#168: a state that cannot be fitted sends one notice, not silence', { timeout: 20_000 }, async () => {
     const w = await world()
     const c = await connected(w)
     await c.sub(CH.state)

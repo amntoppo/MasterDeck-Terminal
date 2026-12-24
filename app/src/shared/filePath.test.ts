@@ -29,6 +29,15 @@ describe('relativeTo', () => {
     expect(relativeTo('/w/repo', '../x.ts')).toBeNull()
     expect(relativeTo('', 'a.ts')).toBeNull()
   })
+  it('knows a Windows folder, with either slash and any case', () => {
+    expect(relativeTo('C:\\w\\repo', 'C:\\w\\repo\\sub\\a.ts')).toBe('sub/a.ts')
+    expect(relativeTo('C:\\w\\repo\\', 'c:/W/repo/a.ts')).toBe('a.ts')
+    expect(relativeTo('C:\\w\\repo', 'sub\\a.ts')).toBe('sub/a.ts')
+    expect(relativeTo('\\\\srv\\share\\repo', '\\\\srv\\share\\repo\\a.ts')).toBe('a.ts')
+    for (const p of ['C:\\w\\repo-other\\a.ts', 'D:\\w\\repo\\a.ts', 'C:\\w\\repo\\..\\x.ts', '..\\x.ts', '\\\\srv\\share\\a.ts', '/etc/hosts', 'C:\\w\\repo']) expect(relativeTo('C:\\w\\repo', p)).toBeNull()
+    // Elsewhere a backslash is no separator.
+    expect(relativeTo('/w/repo', '/w/repo/sub\\a.ts')).toBeNull()
+  })
 })
 
 describe('findPaths', () => {

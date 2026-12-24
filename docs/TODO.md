@@ -8,6 +8,12 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Windows paths in Visualize: open point (2026-12-24)
+
+- **On Windows the Files view and a step's details take every file as outside the session's folder**
+  (no Open file / Open diff): `under` in `shared/visualize.ts` and `StepPanel` compare with `/` only.
+  Use `relativeTo` (`shared/filePath.ts`), which knows both slashes.
+
 ## Visualize's GitHub bar (#197): open points (2026-12-24)
 
 - **Checks of older commits and conflicts have no Timeline marker**: GitHub gives check times for
@@ -1243,6 +1249,10 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   `web-deploy.yml`'s `paths` are fixed lists: a new folder of either kind needs adding there.
 
 ## Recently done
+
+- **Two tests that stopped the release on Windows**: `relativeTo` (`shared/filePath.ts`) knows Windows
+  folders, so the rewind dialog names files inside the session's folder; the bridge's "one notice"
+  test, which waits about 5 s by itself, has a longer limit. (branch `fix/windows-release-tests`)
 
 - **Visualize, design polish (#198, 2026-12-24)**: a top line for what the session does now, figures
   in one line, the steps as a list under the timeline, Flow and Files on the same rows, four colour
