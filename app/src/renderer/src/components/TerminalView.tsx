@@ -129,7 +129,11 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
       // hidden on mount; fitted when shown
     }
     let disposed = false
+    // WebGL is wanted (the view is shown), and how often it was put back after the context was lost.
+    let wanted = false
+    let losses = 0
     setWebgl.current = (on) => {
+      wanted = on
       if (disposed || !!webgl.current === on) return
       if (!on) {
         webgl.current?.dispose()
@@ -142,6 +146,8 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
         gl.onContextLoss(() => {
           gl.dispose()
           if (webgl.current === gl) webgl.current = null
+          // A view still in front gets it back (a GPU reset), a few times at most.
+          if (losses++ < 3) setTimeout(() => wanted && setWebgl.current(true), 1000)
         })
         t.loadAddon(gl)
         webgl.current = gl
@@ -399,16 +405,21 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
       if (stale.current) resync.current()
       if (focusOnShow) term.current?.focus()
     }
-    setWebgl.current(true)
     const id = requestAnimationFrame(() => (pred.current ? pred.current.clear(shown) : shown()))
     return () => {
       live = false
       cancelAnimationFrame(id)
-      setWebgl.current(false)
       // Hidden or gone: this view no longer holds the PTY's size (cols 0 resizes nothing; spec §4 size rule).
       deck().ptyResize(paneId, 0, 0)
     }
   }, [visible, focusOnShow, paneId])
+
+  // On its own, so a change of focus (a click on the other pane of a split) builds no new renderer.
+  useEffect(() => {
+    if (!visible) return
+    setWebgl.current(true)
+    return () => setWebgl.current(false)
+  }, [visible, paneId])
 
   // Once per focusAt: the tab may already have been the shown one, so the effect above does not run again.
   const focused = useRef(0)

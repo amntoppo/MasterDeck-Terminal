@@ -11,6 +11,22 @@ function make(front: () => boolean) {
 }
 
 describe('PtyBatch', () => {
+  it('sends a question to the terminal at once, with what waited before it, from a hidden pane too', () => {
+    vi.useFakeTimers()
+    const sent: Array<[string, string, number]> = []
+    const b = new PtyBatch((id, d, seq) => sent.push([id, d, seq]), () => false)
+    b.push('p', 'hello', 5)
+    expect(sent).toEqual([])
+    b.push('p', '\x1b[6n', 9)
+    expect(sent).toEqual([['p', 'hello\x1b[6n', 9]])
+    b.push('q', '\x1b]11;?\x07', 12)
+    expect(sent[1]).toEqual(['q', '\x1b]11;?\x07', 12])
+    // Colours and cursor moves ask nothing.
+    b.push('r', '\x1b[31mred\x1b[0m\x1b[2;5H', 30)
+    expect(sent).toHaveLength(2)
+    vi.useRealTimers()
+  })
+
   it('sends a quiet front pane at once: a key\'s echo waits for nothing', () => {
     const { b, sent } = make(() => true)
     b.push('a', 'x', 1)

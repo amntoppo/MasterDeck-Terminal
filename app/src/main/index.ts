@@ -4628,7 +4628,8 @@ function registerIpc(): void {
     },
   );
   reg.on(CH.ptyWrite, (e, id: string, data: string) => {
-    if (!isRemote(e)) paneTypedAt.set(id, Date.now());
+    // Typing only: xterm's own answers to a program's questions come from hidden panes too.
+    if (!isRemote(e) && isTyping(data)) paneTypedAt.set(id, Date.now());
     // The pane takes the size of whoever types into it: a browser's, then the window's again (#192).
     const size = isTyping(data) ? macPanes.typed(id, isRemote(e)) : null;
     if (size) ptys.resize(id, size[0], size[1]);

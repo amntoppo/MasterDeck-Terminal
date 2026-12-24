@@ -22,6 +22,14 @@ interface Waiting {
   due: number;
 }
 
+/**
+ * Output that asks the terminal something and waits for its answer: device attributes (`CSI c`,
+ * `CSI > c`), status and cursor position (`CSI 5 n`, `CSI 6 n`), the terminal's name (`CSI > q`),
+ * a mode (`CSI ? … $ p`), a colour (`OSC 4/10/11/12 ; ?`), a setting (`DCS $ q`).
+ */
+// eslint-disable-next-line no-control-regex
+const ASKS = /\x1b\[[>=]?\d*c|\x1b\[\??[56]n|\x1b\[>\d*q|\x1b\[\??\d+\$p|\x1b\](?:4;\d+|1[0-2]);\?|\x1bP\$q/;
+
 export class PtyBatch {
   private waiting = new Map<string, Waiting>();
   private sentAt = new Map<string, number>();
@@ -37,7 +45,9 @@ export class PtyBatch {
   push(id: string, d: string, seq: number): void {
     const now = this.now();
     const w = this.waiting.get(id);
-    const front = this.front(id);
+    // A question to the terminal is answered by the window's xterm, hidden or not: it goes now.
+    const asks = ASKS.test(d);
+    const front = asks || this.front(id);
     if (!w) {
       if (front && now - (this.sentAt.get(id) ?? -Infinity) >= FRONT_MS) {
         this.sentAt.set(id, now);
@@ -50,7 +60,8 @@ export class PtyBatch {
     }
     w.d += d;
     w.seq = seq;
-    if (!front && w.d.length >= HIDDEN_MAX) this.flush(id);
+    if (asks) this.flush(id);
+    else if (!front && w.d.length >= HIDDEN_MAX) this.flush(id);
     // It came to the front while its output waited as a hidden pane's.
     else if (front && w.due - now > FRONT_MS) this.flush(id);
   }
