@@ -1,7 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join } from 'node:path'
-import { relativeTo } from '@shared/filePath'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { promptDraft } from '@shared/heldMessages'
 import {
   confirmMatches,
@@ -187,6 +186,15 @@ export interface RestoreFile extends RewindFile {
 }
 
 /** The files a rewind of the code will change: those that differ now from their saved copies. */
+/**
+ * `path` as shown inside the folder `cwd` (forward slashes), or null outside it. Node's own paths, not
+ * `relativeTo`: that one reads paths a session printed.
+ */
+function relIn(cwd: string, path: string): string | null {
+  const r = relative(cwd, path)
+  return !r || r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r) ? null : r.split(sep).join('/')
+}
+
 export async function rewindFiles(run: Runner, files: Map<string, FileBackup>, dir: string, cwd: string): Promise<RestoreFile[]> {
   const out: RestoreFile[] = []
   for (const [name, b] of files) {
@@ -195,7 +203,7 @@ export async function rewindFiles(run: Runner, files: Map<string, FileBackup>, d
     const saved = b.name === null ? null : join(dir, basename(b.name))
     const have = await read(path)
     const want = saved === null ? null : await read(saved)
-    const base = { path, rel: relativeTo(cwd, path), saved }
+    const base = { path, rel: relIn(cwd, path), saved }
     const named = isAbsolute(name) ? name : join(cwd, name)
     const also = named === path ? {} : { also: named }
     if (saved !== null && want === null) {

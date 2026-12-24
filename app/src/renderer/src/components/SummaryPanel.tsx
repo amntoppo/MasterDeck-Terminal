@@ -3,7 +3,7 @@ import { ticketLabel } from '@shared/ticket'
 import { formatAgo } from '@shared/format'
 import type { SessionSummary } from '@shared/summary'
 import type { AppState } from '@shared/types'
-import { deck } from '../deck'
+import { deck, useNow } from '../deck'
 
 /** **bold** and `code` inside a line. */
 function inline(text: string): ReactNode[] {
@@ -44,7 +44,7 @@ export function SummaryPanel({ state, activeKey, onClose }: { state: AppState; a
   const [stale, setStale] = useState(false)
   const [busy, setBusy] = useState<'make' | 'post' | null>(null)
   const [msg, setMsg] = useState<string | null>(null)
-  const now = Date.now()
+  const now = useNow(30_000)
 
   const load = useCallback(async () => {
     setMsg(null)

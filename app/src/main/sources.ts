@@ -19,6 +19,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   watchFile,
   unwatchFile,
   writeFileSync,
@@ -167,6 +168,7 @@ import { repoViewDeriver } from "@shared/repoView";
 import { ghErrorText, type GhRunner } from "./ghc";
 import { GitHub } from "./github";
 import {
+  fileSig,
   mtime,
   readHead,
   readNewLines,
@@ -232,6 +234,14 @@ const MENUS_MS = 4_000;
 // A snapshot is the heavy call (board + PR GraphQL); a PR check is one light request.
 /** Issues, PRs and the sprint board come from GitHub at startup, then once an hour (or on Refresh). */
 const GITHUB_MS = 3_600_000;
+/** How long a read of the shared gh cache's status (pause, today's counts) is good for. */
+const GH_CACHE_STATUS_MS = 5_000;
+/** How often an open tab that is not in front has its folder asked of git. */
+const GIT_BACKGROUND_MS = 30_000;
+const QUIET_DETAILS_EVERY = 10;
+/** A waiting session's screen: read at every pass this many times, then every `MENU_SETTLED_MS` while it writes nothing. */
+const MENU_EAGER_READS = 3;
+const MENU_SETTLED_MS = 20_000;
 const GH_MS = 120_000;
 const GH_BACKGROUND_MS = 600_000;
 /** Sessions with an open PR, open in a tab or not: their comments, for the Ready-for-Review timer. */
@@ -442,6 +452,24 @@ export class Sources {
   private transcripts: TranscriptIndex;
   private snapshotRunning = false;
   private detailRunning = false;
+  private ghCacheAt = -Infinity;
+  private ghCacheRead: GhCacheStatus | null = null;
+  /** The `claude agents` read that is out, and the one promised after it (`refreshAgents`). */
+  private agentsOut: Promise<void> | null = null;
+  private agentsNext: Promise<void> | null = null;
+  /** Nobody is looking (`setQuiet`): the polls that only keep the screen fresh run less often. */
+  private quiet = false;
+  private quietTicks = { details: 0 };
+  /** When each session's folder was last asked of git. */
+  private gitAt: Record<string, number> = {};
+  /** What `pollDetails` last read of a session's files (mtimes), to skip a read of the same bytes. */
+  private detailSeen: Record<string, { stats: number | null; tail: number | null; path: string | null }> = {};
+  /** The ledger file as last read (mtime and size), and when. */
+  private ledgerSeen = { sig: "", at: 0 };
+  /** Status line files as last parsed, by file name: read again only when the file changed. */
+  private statsSeen = new Map<string, { mtimeMs: number; size: number; st: SessionStats | null }>();
+  /** Screen reads per waiting session: how many, the last one's time and the transcript's mtime then. */
+  private menuReads = new Map<string, { n: number; at: number; write: number }>();
   statuslineInstalled = false;
 
   constructor(
@@ -936,8 +964,16 @@ export class Sources {
   }
 
   /** Read `claude agents` now (after stopping a session, so it leaves the list at once). */
-  refreshAgents(): Promise<void> {
-    return this.pollAgents();
+  async refreshAgents(): Promise<void> {
+    // A read that is already out started before the caller's action (a stop, a resume): wait for
+    // it, then read again. Callers that come meanwhile share that one read.
+    if (this.agentsNext) return this.agentsNext;
+    if (!this.agentsOut) return this.pollAgents();
+    this.agentsNext = this.agentsOut.then(() => {
+      this.agentsNext = null;
+      return this.pollAgents(true);
+    });
+    return this.agentsNext;
   }
 
   private get sessionPrsPath(): string {
@@ -1178,11 +1214,28 @@ export class Sources {
     const entries: CostEntry[] = [];
     const bySession = new Map(this.rawSessions.map((s) => [s.sessionId, s]));
     const issueOf = this.issueOf();
+    const live = new Set(files);
+    for (const f of this.statsSeen.keys()) if (!live.has(f)) this.statsSeen.delete(f);
     for (const f of files) {
       const id = f.slice(0, -5);
-      const t = readTail(join(this.paths.statsDir, f), 256 * 1024);
-      if (!t || now - t.mtimeMs > 30 * 86_400_000) continue;
-      const st = parseStatusline(t.text, t.mtimeMs);
+      // A stat per file; the file itself only when it is new or changed, and never one too old to count.
+      const path = join(this.paths.statsDir, f);
+      let at: { mtimeMs: number; size: number };
+      try {
+        at = statSync(path);
+      } catch {
+        continue;
+      }
+      if (now - at.mtimeMs > 30 * 86_400_000) continue;
+      let seen = this.statsSeen.get(f);
+      if (!seen || seen.mtimeMs !== at.mtimeMs || seen.size !== at.size) {
+        const read = readTail(path, 256 * 1024);
+        if (!read) continue;
+        seen = { mtimeMs: read.mtimeMs, size: at.size, st: parseStatusline(read.text, read.mtimeMs) };
+        this.statsSeen.set(f, seen);
+      }
+      const t = { mtimeMs: seen.mtimeMs };
+      const st = seen.st;
       if (!st) continue;
       next[id] = {
         costUsd: st.costUsd,
@@ -1343,8 +1396,17 @@ export class Sources {
     watchFile(this.paths.ledger, { interval: 1000 }, () => this.readLedger());
     void this.pollAgents();
     void this.refreshGithub();
-    this.timers.push(setInterval(() => void this.pollAgents(), AGENTS_MS));
-    this.timers.push(setInterval(() => void this.pollDetails(), DETAIL_MS));
+    this.timers.push(
+      setInterval(() => {
+        void this.pollAgents();
+      }, AGENTS_MS),
+    );
+    this.timers.push(
+      setInterval(() => {
+        if (this.quiet && ++this.quietTicks.details % QUIET_DETAILS_EVERY) return;
+        void this.pollDetails();
+      }, DETAIL_MS),
+    );
     this.timers.push(setInterval(() => void this.pollMenus(), MENUS_MS));
     this.timers.push(
       setInterval(() => {
@@ -1358,7 +1420,9 @@ export class Sources {
     setTimeout(() => this.writeTicketContext(this.lastSessions), 15_000);
     this.timers.push(setInterval(() => void this.pollReview(), 30_000));
     this.timers.push(setInterval(() => void this.refreshGithub(), GITHUB_MS));
-    this.timers.push(setInterval(() => this.readLedger(), 5_000));
+    // The watch above sees a change within a second; this is the net under it (a missed event, and
+    // the snapshot the ledger lends while ours is empty), so it reads only a changed file, or once a minute.
+    this.timers.push(setInterval(() => this.pollLedger(), 5_000));
     setTimeout(() => this.scanAllStats(), 2_000);
     this.timers.push(setInterval(() => this.scanAllStats(), 30_000));
   }
@@ -1675,6 +1739,19 @@ export class Sources {
     void this.pollDetails();
   }
 
+  /**
+   * Nobody is looking (the window is hidden, or unfocused on battery, and no browser shows the
+   * deck): the open tabs' details are read every 30 s. The session list keeps its 3 s: every
+   * notification, the PR watch and the remote snapshot follow a session's state from it. Looking
+   * again reads the details at once.
+   */
+  setQuiet(on: boolean): void {
+    if (this.quiet === on) return;
+    this.quiet = on;
+    this.quietTicks = { details: 0 };
+    if (!on) void this.pollDetails();
+  }
+
   private setHealth(name: string, ok: boolean, error?: string): void {
     this.health[name] = ok ? "ok" : "error";
     if (ok) delete this.errors[name];
@@ -1686,7 +1763,18 @@ export class Sources {
     else this.missing.delete(name);
   }
 
-  private async pollAgents(): Promise<void> {
+  private pollAgents(again = false): Promise<void> {
+    // A slow `claude agents` (up to its 15 s timeout) is not asked again on top of itself: the
+    // timer's call shares the read that is out. `refreshAgents` is the one that reads after it.
+    if (this.agentsOut && !again) return this.agentsOut;
+    const out: Promise<void> = this.readAgents().finally(() => {
+      if (this.agentsOut === out) this.agentsOut = null;
+    });
+    this.agentsOut = out;
+    return out;
+  }
+
+  private async readAgents(): Promise<void> {
     const r = await this.run(this.claude(), ["agents", "--json"], {
       timeoutMs: 15_000,
     });
@@ -1748,8 +1836,17 @@ export class Sources {
     this.emit();
   }
 
+  /** The ledger's timer: a read only when the file changed since the last one, or a minute passed. */
+  private pollLedger(): void {
+    const now = Date.now();
+    if (now - this.ledgerSeen.at < 60_000 && fileSig(this.paths.ledger) === this.ledgerSeen.sig) return;
+    this.readLedger();
+  }
+
   private readLedger(): void {
     let text: string;
+    // Taken before the read: a write in between only makes the next poll read once more.
+    this.ledgerSeen = { sig: fileSig(this.paths.ledger), at: Date.now() };
     try {
       text = readFileSync(this.paths.ledger, "utf8");
     } catch {
@@ -1793,6 +1890,19 @@ export class Sources {
     this.emit();
   }
 
+  /**
+   * The shared gh cache's status, read at most every 5 s: the read lists the cache's whole folder,
+   * and every state build and every GitHub caller asks.
+   */
+  private ghCacheNow(): GhCacheStatus | null {
+    const now = Date.now();
+    if (now - this.ghCacheAt >= GH_CACHE_STATUS_MS) {
+      this.ghCacheAt = now;
+      this.ghCacheRead = this.readGhCache();
+    }
+    return this.ghCacheRead;
+  }
+
   /** For the PR watch: the same pause every GitHub caller here obeys. */
   isGithubPaused(output?: string): boolean {
     return this.githubPaused(output);
@@ -1804,7 +1914,7 @@ export class Sources {
     if (output && RATE_LIMITED.test(output))
       this.ghPausedUntil = now + RATE_LIMIT_PAUSE_MS;
     // The shared pause (ghc): a rate limit hit by master's sweep or a babysit loop stops us too.
-    this.ghCache = this.readGhCache();
+    this.ghCache = this.ghCacheNow();
     const until = Math.max(this.ghPausedUntil, this.ghCache?.pausedUntil ?? 0);
     if (now >= until) {
       delete this.errors.github;
@@ -1884,17 +1994,29 @@ export class Sources {
       for (const id of ids) {
         const s = this.rawSessions.find((x) => x.sessionId === id);
         const statsPath = join(this.paths.statsDir, `${id}.json`);
-        const st = readTail(statsPath, 256 * 1024);
-        const parsed = st ? parseStatusline(st.text, st.mtimeMs) : null;
-        if (parsed) this.stats[id] = parsed;
         const tp = this.transcripts.find(id, now);
-        const tail = tp ? readTail(tp) : null;
-        if (tail) {
-          this.tails[id] = parseTranscriptTail(tail.text, tail.fromStart);
-          this.lastWrite[id] = tail.mtimeMs;
-          if (!this.stats[id] || this.stats[id].source === "transcript")
-            this.stats[id] = statsFromTranscript(this.tails[id], now);
+        // Both files are read only when they changed since the last pass (a stat each, else).
+        const seen = (this.detailSeen[id] ??= { stats: null, tail: null, path: null });
+        const statsM = mtime(statsPath);
+        if (statsM !== seen.stats || !this.stats[id]) {
+          seen.stats = statsM;
+          const st = readTail(statsPath, 256 * 1024);
+          const parsed = st ? parseStatusline(st.text, st.mtimeMs) : null;
+          if (parsed) this.stats[id] = parsed;
         }
+        const tailM = tp ? mtime(tp) : null;
+        if (tp && (tailM !== seen.tail || tp !== seen.path || !this.tails[id])) {
+          seen.tail = tailM;
+          seen.path = tp;
+          const tail = readTail(tp);
+          if (tail) {
+            this.tails[id] = parseTranscriptTail(tail.text, tail.fromStart);
+            this.lastWrite[id] = tail.mtimeMs;
+          }
+        }
+        if (tailM !== null) this.lastWrite[id] = tailM;
+        if (this.tails[id] && (!this.stats[id] || this.stats[id].source === "transcript"))
+          this.stats[id] = statsFromTranscript(this.tails[id], now);
         // Not awaited: a first read of a long history (or the Costs view's) must not hold up the details.
         if (!this.tokenPending.has(id)) {
           this.tokenPending.add(id);
@@ -1910,7 +2032,16 @@ export class Sources {
         const key = s?.key ?? id;
         const created = tp ? this.followPrs(tp, key) : false;
         const dir = this.stats[id]?.currentDir ?? this.tails[id]?.cwd ?? s?.cwd;
-        if (dir) await this.pollGit(id, dir);
+        // git for the tab in front at every pass; the other open tabs' folders every 30 s (three
+        // git processes each: with many tabs that was most of what MasterDeck started).
+        const gitDue =
+          id === this.focused ||
+          (!!this.git[id] && this.git[id].dir !== dir) ||
+          now - (this.gitAt[id] ?? 0) >= GIT_BACKGROUND_MS;
+        if (dir && gitDue) {
+          this.gitAt[id] = now;
+          await this.pollGit(id, dir);
+        }
         // A PR the session just created is fetched at once; otherwise the focused tab every
         // minute and other open tabs every five.
         const every = id === this.focused ? GH_MS : GH_BACKGROUND_MS;
@@ -2126,7 +2257,9 @@ export class Sources {
   }
 
   /** Read the menus of the sessions waiting on input; the others have none. */
-  async pollMenus(): Promise<void> {
+  /** `force`: after an answer or a screen that changed, every waiting session is read now. */
+  async pollMenus(force = false): Promise<void> {
+    if (force) this.menuReads.clear();
     if (this.menusRunning) return;
     this.menusRunning = true;
     try {
@@ -2144,12 +2277,28 @@ export class Sources {
           this.menus.delete(key);
           changed = true;
         }
+      for (const key of [...this.menuReads.keys()])
+        if (!waiting.some((s) => s.key === key)) this.menuReads.delete(key);
+      const now = Date.now();
       for (const s of waiting) {
+        // The first reads come at every pass (the menu may still be drawing); after that a screen
+        // whose session wrote nothing is read every 20 s: each read starts `claude logs` and
+        // renders the whole log.
+        const write = this.lastWrite[s.sessionId] ?? 0;
+        const r = this.menuReads.get(s.key);
+        if (r && r.n >= MENU_EAGER_READS && r.write === write && now - r.at < MENU_SETTLED_MS) continue;
+        this.menuReads.set(s.key, { n: r && r.write === write ? r.n + 1 : 1, at: now, write });
         const menu = await this.readMenu(s);
         const before = JSON.stringify(this.menus.get(s.key) ?? null);
         if (menu) this.menus.set(s.key, menu);
         else this.menus.delete(s.key);
-        if (JSON.stringify(menu) !== before) changed = true;
+        if (JSON.stringify(menu) !== before) {
+          changed = true;
+          // A new question on the screen (answered in the terminal, the next of several): it may
+          // still be drawing, so the eager reads start again.
+          const seen = this.menuReads.get(s.key);
+          if (seen) seen.n = 1;
+        }
       }
       if (changed) this.emit();
     } finally {
@@ -2683,7 +2832,7 @@ export class Sources {
       costBook: structuredClone(this.costBook),
       lastActivity: { ...this.lastWrite },
       boardHistory: this.boardHistory,
-      ghCache: (this.ghCache = this.readGhCache()),
+      ghCache: (this.ghCache = this.ghCacheNow()),
       teamPrs: this.teamPrs,
       teamPrsAt: this.teamPrsAt,
       teamPrsLoading: this.teamPrsLoading,

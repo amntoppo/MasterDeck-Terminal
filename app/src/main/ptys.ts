@@ -34,10 +34,14 @@ function mirror(cols: number, rows: number): Mirror {
   return { term, serialize };
 }
 
+/** The pane's raw output as views get it: the last `REPLAY_MAX` characters. */
+const kept = (p: Pane): string => (p.buffer.length > REPLAY_MAX ? p.buffer.slice(-REPLAY_MAX) : p.buffer);
+
 interface Pane {
   /** What it runs (`PaneSpec.kind`). */
   kind: PaneSpec["kind"];
   proc: pty.IPty | null;
+  /** The raw output kept: up to twice `REPLAY_MAX` between cuts; read through `kept`. */
   buffer: string;
   /** Total characters emitted so far; lets a view drop data already in its replay. */
   seq: number;
@@ -102,7 +106,7 @@ export class PtyManager {
       if (!existing.exited && cols > 0 && rows > 0) this.resize(id, cols, rows);
       return {
         ok: true,
-        replay: existing.buffer,
+        replay: kept(existing),
         seq: existing.seq,
         exited: existing.exited,
       };
@@ -200,7 +204,10 @@ export class PtyManager {
       const current = () => this.panes.get(id) === pane;
       proc.onData((d) => {
         if (!current()) return;
-        pane.buffer = (pane.buffer + d).slice(-REPLAY_MAX);
+        // Cut only once it holds twice what is kept: a cut copies the whole text, and a working
+        // session's output comes in many small pieces (readers take the last REPLAY_MAX: `kept`).
+        pane.buffer += d;
+        if (pane.buffer.length > 2 * REPLAY_MAX) pane.buffer = pane.buffer.slice(-REPLAY_MAX);
         pane.seq += d.length;
         this.send(`pty:data:${id}`, d, pane.seq);
         try {
@@ -248,7 +255,7 @@ export class PtyManager {
   /** The pane's output so far and its size: its screen as it stands, once rendered. */
   screen(id: string): { raw: string; cols: number; rows: number; seq: number } | null {
     const p = this.panes.get(id);
-    return p ? { raw: p.buffer, cols: p.cols, rows: p.rows, seq: p.seq } : null;
+    return p ? { raw: kept(p), cols: p.cols, rows: p.rows, seq: p.seq } : null;
   }
 
   /**
@@ -296,7 +303,7 @@ export class PtyManager {
     if (pane.mirror) return pane.mirror;
     try {
       pane.mirror = mirror(pane.cols, pane.rows);
-      if (pane.buffer) pane.mirror.term.write(pane.buffer);
+      if (pane.buffer) pane.mirror.term.write(kept(pane));
     } catch {
       pane.mirror = null; // no mirror: a late view gets the raw output, as before
     }

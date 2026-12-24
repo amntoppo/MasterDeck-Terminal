@@ -29,6 +29,8 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   browserDecide: blocked,
   browserRevoke: blocked,
   onState: { kind: "event", ch: CH.state },
+  // The window's own: a browser gets patches over the bridge instead.
+  onStatePart: local,
   onFocusSession: { kind: "event", ch: CH.focusSession },
   onShowNeedsYou: { kind: "event", ch: CH.showNeedsYou },
   onShowInboxItem: { kind: "event", ch: CH.showInboxItem },

@@ -23,7 +23,7 @@ import {
   type LoopView,
 } from "@shared/loops";
 import type { AppState, Session } from "@shared/types";
-import { deck, useNow } from "../deck";
+import { deck, useLooking, useNow } from "../deck";
 import { webConfirm } from "../webConfirm";
 import { FlowEditor, type Skill } from "./FlowEditor";
 import { MarkdownView } from "./MarkdownView";
@@ -59,11 +59,13 @@ export function WorkflowWidget({
     async () => setSt(await deck().workflowStatus(s.sessionId)),
     [s.sessionId],
   );
+  const looking = useLooking();
   useEffect(() => {
+    if (!looking) return;
     void load();
     const id = setInterval(() => void load(), 4000);
     return () => clearInterval(id);
-  }, [load]);
+  }, [load, looking]);
 
   const cur = st?.current ?? null;
   const ongoing = !!cur?.ongoing;

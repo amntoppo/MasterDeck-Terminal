@@ -461,6 +461,19 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **Less energy, and no lag with many sessions** (2026-12-24): three stacked draft PRs, not
+  merged, **not installed** (the rebuild of the real app waits for the user's word). (1)
+  `perf/1-quick-wins`: git only for the tab in front (others every 30 s), files read only when a
+  stat says they changed, a waiting session's screen read 3 times then every 20 s, a quiet mode
+  while nobody looks (`Sources.setQuiet`, `useLooking`). (2) `perf/2-terminals`: the window's
+  terminals draw with WebGL, output to the window goes through `PtyBatch` (hidden panes every
+  300 ms). (3) `perf/3-state`: the window gets only the state's changed parts (`StateParts`,
+  `state:part`) and keeps unchanged objects (`share`). ARCHITECTURE "Polling" and "The state's way
+  to the window". Measured in the isolated app: six spinning terminals, renderer 15 % → 4.5 % of a
+  core; idle with this Mac's real session list and a 2.8 MB state, 7.0 % → 3.5 % in all. Checked:
+  typecheck, vitest (275 files passed, 2 skipped; 3710 tests passed, 5 skipped). Not checked: the
+  installed app, Windows, the web app over the bridge. Open points: TODO ("Energy and many sessions").
+
 - **"Too much to send" in the web app is fixed** on branch `fix-web-state-too-large` (draft PR, not
   merged): a Mac whose state stayed over one frame after #168's cuts (2.8 MB: a large board, a long
   cost history, many proposals) never reached the web app. Large bridge messages are compressed for

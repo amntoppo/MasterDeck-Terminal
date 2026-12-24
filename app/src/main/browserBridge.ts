@@ -254,6 +254,12 @@ export class BrowserBridge {
   }
 
   /** "Possible tampering…" after 3 channel failures for one browser within an hour. */
+  /** A browser shows the deck now (connected, its tab in front): the Mac keeps its state fresh for it. */
+  watched(): boolean {
+    for (const c of this.conns.values()) if (c.state === 'open' && c.visible) return true
+    return false
+  }
+
   warning(): string | null {
     const t = this.now()
     for (const f of this.failures.values()) if (f.at.filter((x) => x > t - HOUR).length >= 3) return `Possible tampering on the connection to ${f.name}`

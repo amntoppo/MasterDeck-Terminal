@@ -180,6 +180,10 @@ export class MacPanes {
     else this.shown.delete(id)
     this.lent.delete(id)
   }
+  /** Whether the window shows the pane now. */
+  shows(id: string): boolean {
+    return this.shown.has(id)
+  }
   closed(id: string): void {
     this.shown.delete(id)
     this.wanted.delete(id)
