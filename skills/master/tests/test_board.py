@@ -142,6 +142,7 @@ class SprintAndFieldsTest(unittest.TestCase):
         self.assertEqual(c["assignees"], ["erin", "alice"])
         self.assertEqual(c["labels"], ["bug", "mobile"])
         self.assertEqual(c["milestone"], "Oct release")
+        self.assertEqual(c["sprint"], "Sprint 6")
         self.assertEqual(c["type"], "Bug")
         bare = board.build([item(6, "In Dev")], {}, NOW)["cards"][0]
         self.assertEqual((bare["labels"], bare["milestone"], bare["type"]), ([], None, None))

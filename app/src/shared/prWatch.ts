@@ -234,7 +234,7 @@ export const THREAD_RULE =
 const where = (t: { path: string; line: number | null }) => (t.path ? `${t.path}${t.line ? `:${t.line}` : ''}` : '')
 const threadLine = (t: PrItem): string =>
   `- ${[t.thread?.id, t.thread && where(t.thread), `${t.by}: "${clip(t.text)}"`, t.thread?.url].filter(Boolean).join(' · ')}`
-const postAs = (viewer?: string | null) => (viewer ? `Post as ${viewer} (gh api user -q .login must print ${viewer}). ` : '')
+export const postAs = (viewer?: string | null) => (viewer ? `Post as ${viewer} (gh api user -q .login must print ${viewer}). ` : '')
 
 export function prWatchMessage(ref: PrRef, items: PrItem[], nudges: number, viewer?: string | null): { text: string; nudges: number } {
   const head = `[MasterDeck PR watch] ${ref.repo}#${ref.number}:`
