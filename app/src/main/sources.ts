@@ -1787,6 +1787,8 @@ export class Sources {
         false,
         `claude agents: ${(r.stderr || r.stdout).trim().slice(0, 200)}`,
       );
+      // The next good read is news, whatever it reads.
+      delete this.pollSeen.agents;
       this.emit();
       return;
     }
@@ -1823,7 +1825,7 @@ export class Sources {
     else
       this.emitIfNew(
         "agents",
-        JSON.stringify([r.stdout, file, this.health.agents, this.rawSessions.map((s) => this.lastWrite[s.sessionId] ?? 0)]),
+        JSON.stringify([r.stdout, file, this.health.agents, this.rawSessions.map((s) => this.lastWrite[s.sessionId] ?? 0), this.idleSig()]),
       );
     // PeerSync refreshes the new session's peers: their deltas and every context file.
     if (claimed.length) for (const cb of this.claimListeners) cb(claimed);
@@ -2069,7 +2071,12 @@ export class Sources {
       }
       this.emitIfNew(
         "details",
-        JSON.stringify([...ids].map((id) => [id, this.stats[id] ?? null, this.git[id] ?? null, this.lastWrite[id] ?? 0])),
+        JSON.stringify(
+          [...ids].map((id) => {
+            const key = this.rawSessions.find((x) => x.sessionId === id)?.key ?? id;
+            return [id, this.stats[id] ?? null, this.git[id] ?? null, this.lastWrite[id] ?? 0, this.prUrlsFor(id, key).map((u) => this.prLive[u] ?? null)];
+          }),
+        ),
       );
     } finally {
       this.detailRunning = false;
@@ -2262,6 +2269,8 @@ export class Sources {
     this.pollSeen[poll] = { sig, at: now };
     this.emit();
   }
+  /** What the owner reads itself for each state (mod heartbeats): a change there is news too. */
+  idleSig: () => string = () => "";
   private pollSeen: Partial<Record<"agents" | "details", { sig: string; at: number }>> = {};
 
   private emit(): void {

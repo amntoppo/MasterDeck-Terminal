@@ -1194,7 +1194,9 @@ const sources = new Sources(
     latest = state;
     // Accounts changed (Setup saved, config edited): new tokens and settings files.
     if (accountsKeyOf(state.config) !== accountsKey) void refreshAccounts();
-    sessionAccounts.claim(state.sessions);
+    // A session's account recorded just now is in the next state, not this one: ask for it (an
+    // idle Mac gives no other for up to 12 s).
+    if (sessionAccounts.claim(state.sessions)) sources.changed();
     // A past session resumes as the account it was started as (shown in the Start dialog).
     if (isMulti(state.config))
       for (const list of Object.values(state.pastSessions))
@@ -5458,6 +5460,8 @@ app.whenReady().then(async () => {
     );
   setInterval(() => void refreshAccounts(), 3_600_000);
   setInterval(() => void refreshGhActive().catch(() => {}), 60_000);
+  // A mod's first heartbeat (Tools → Mods, the reload offer) is read by the state callback only.
+  sources.idleSig = () => JSON.stringify(Object.entries(deckHooks.modBeats()).map(([id, b]) => [id, b.version, b.mods]));
   sources.start();
   // Nobody looking: the polls that only keep the screen fresh slow down (Sources.setQuiet). The
   // window says when it changes; a browser coming or going and the power source are seen by the tick.
