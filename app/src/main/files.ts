@@ -34,6 +34,16 @@ export function readHead(path: string, max = 64 * 1024): string | null {
   }
 }
 
+/** A file's mtime and size as one string ("" when it is missing): the same string means the same bytes, as far as a stat can say. */
+export function fileSig(path: string): string {
+  try {
+    const st = statSync(path)
+    return `${st.mtimeMs}:${st.size}`
+  } catch {
+    return ''
+  }
+}
+
 export function mtime(path: string): number | null {
   try {
     return statSync(path).mtimeMs

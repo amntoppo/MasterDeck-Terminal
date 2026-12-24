@@ -81,7 +81,7 @@ import { resumedSession, type ResumeTarget } from "@shared/resumeOpen";
 import type { LinkOffer } from "@shared/deepLink";
 import { LinkOfferDialog } from "./components/LinkOfferDialog";
 import { relativeTo } from "@shared/filePath";
-import { deck, load, save, useAppState } from "./deck";
+import { deck, load, save, ShownContext, useAppState } from "./deck";
 import { pickGroup } from "./sessionGroupPick";
 import { savedPref, useTheme, useWebThemePref } from "./theme";
 
@@ -871,8 +871,10 @@ export function App() {
   useEffect(() => {
     const p = pendingFocus.current;
     if (!p || !state) return;
-    const s = state.sessions.find((x) => x.key === p.key);
-    if (s || Date.now() - p.at > 30_000) pendingFocus.current = null;
+    // The age is checked before opening: this runs only when the state changes, which can be minutes apart.
+    const late = Date.now() - p.at > 30_000;
+    const s = late ? undefined : state.sessions.find((x) => x.key === p.key);
+    if (s || late) pendingFocus.current = null;
     if (s) openSession(s);
   }, [state, openSession]);
 
@@ -1673,6 +1675,7 @@ export function App() {
         className="insp-slot"
         style={panelShown ? undefined : { display: "none" }}
       >
+        <ShownContext value={panelShown}>
         <Inspector
           state={state}
           notes={notes.metas}
@@ -1690,6 +1693,7 @@ export function App() {
           onAskMaster={askMaster}
           masterAttached={masterAttached}
         />
+        </ShownContext>
       </div>
       {masterShown && (
         <div

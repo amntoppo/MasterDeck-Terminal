@@ -146,6 +146,8 @@ import { randomUUID } from "node:crypto";
 import { RemoteCommands } from "./remoteCommands";
 import { CloudSync } from "./cloudSync";
 import { IpcRegistry, isRemote } from "./ipcRegistry";
+import { PtyBatch } from "./ptyBatch";
+import { StateParts } from "@shared/statePart";
 import { chosenFolder, claudeFolder, inboxActCall, knownDirsOnly, MacPanes, remoteSettings, sessionFileCall, updateHandlers, worktreeFolder } from "./remoteGuards";
 import { SessionFiles } from "./sessionFiles";
 import { REWIND_MODES, type RewindMode, type RewindResult } from "@shared/rewind";
@@ -322,9 +324,53 @@ if (process.env.MASTERDECK_NO_DIRECT !== "1") {
   app.commandLine.appendSwitch("disable-features", [off, "WebRtcHideLocalIpsWithMdns"].filter(Boolean).join(","));
 }
 const reg = new IpcRegistry(ipcMain);
+/** Whether anyone can see the deck: the window (focused, when on battery) or a browser's tab. */
+function applyQuiet(): void {
+  try {
+    const shown = !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+    const looking = shown && (win!.isFocused() || !powerMonitor.isOnBatteryPower());
+    sources.setQuiet(!looking && !bridge?.watched());
+  } catch {
+    // a window being torn down: the next event or tick decides
+  }
+}
+/** When the window last typed into each pane: such a pane is in front, whatever its view last said. */
+const paneTypedAt = new Map<string, number>();
+const windowShown = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+/** Terminal output to the window, gathered per pane: at once for a pane in front, a few times a second for the others. */
+const winPty = new PtyBatch(
+  (id, d, seq) => win?.webContents.send(`${CH.ptyData}:${id}`, d, seq),
+  (id) => windowShown() && (macPanes.shows(id) || Date.now() - (paneTypedAt.get(id) ?? 0) < 5_000),
+);
+const PTY_DATA = `${CH.ptyData}:`;
+const PTY_EXIT = `${CH.ptyExit}:`;
+/** What the window last got of the state: it is sent only the parts that changed since. */
+const winState = new StateParts();
+/** A new state: its changed parts to the window, the state to any connected browser (which gets patches of it). */
+function emitState(state: AppState): void {
+  try {
+    const part = winState.next(state);
+    if (part) win?.webContents.send(CH.statePart, part);
+  } catch (e) {
+    // A state that cannot be compared still reaches the window, whole.
+    console.error(`state parts: ${String(e)}`);
+    win?.webContents.send(CH.statePart, { set: state, gone: [] });
+  }
+  try {
+    // Web tabs get the state without the offered call app (webState).
+    bridge?.event(CH.state, [webState(state)]);
+  } catch (e) {
+    console.error(`browser bridge: ${String(e)}`);
+  }
+}
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
-  win?.webContents.send(channel, ...args);
+  if (channel.startsWith(PTY_DATA)) winPty.push(channel.slice(PTY_DATA.length), String(args[0]), Number(args[1]));
+  else {
+    // The pane's last output before the news that it ended.
+    if (channel.startsWith(PTY_EXIT)) winPty.flush(channel.slice(PTY_EXIT.length));
+    win?.webContents.send(channel, ...args);
+  }
   try {
     // Web tabs get the state without the offered call app (webState).
     bridge?.event(channel, channel === CH.state && args[0] ? [webState(args[0] as AppState), ...args.slice(1)] : args);
@@ -1259,7 +1305,7 @@ const sources = new Sources(
     } catch (e) {
       console.error(`queue after a loop: ${String(e)}`);
     }
-    emit(CH.state, state);
+    emitState(state);
     resolveDeepLink();
     // The session list is in: commands that waited while MasterDeck was closed can run now.
     if (!sessionsLoaded && sources.isHealthy("agents")) {
@@ -1653,7 +1699,7 @@ async function answerMenuFor(
       !menu?.permission ||
       `permission:${permissionKey(menu.permission)}` !== question
     ) {
-      void sources.pollMenus();
+      void sources.pollMenus(true);
       return {
         ok: false,
         message: `${s.name}: the permission on its screen changed; look again`,
@@ -1672,14 +1718,14 @@ async function answerMenuFor(
     )
       return { ok: false, message: "no such option" };
     const r = await sender.answerMenu(s, [{ keys: String(n + 1), wait: 700 }]);
-    void sources.pollMenus();
+    void sources.pollMenus(true);
     return r.ok
       ? { ok: true, message: `${s.name}: ${menu.permission.options[n]}` }
       : r;
   }
   const now = menu?.question?.question ?? null;
   if (!menu || now !== (typeof question === "string" ? question : null)) {
-    void sources.pollMenus();
+    void sources.pollMenus(true);
     return {
       ok: false,
       message: `${s.name}: the question on its screen changed; look again`,
@@ -1698,7 +1744,7 @@ async function answerMenuFor(
   const steps = answerKeys(menu, a);
   if (typeof steps === "string") return { ok: false, message: steps };
   const r = await sender.answerMenu(s, steps);
-  void sources.pollMenus();
+  void sources.pollMenus(true);
   return r;
 }
 
@@ -3015,7 +3061,19 @@ function workspaceFolders(): string[] {
 }
 
 function registerIpc(): void {
-  reg.handle(CH.getState, (e) => (latest && isRemote(e) ? webState(latest) : latest));
+  reg.handle(CH.getState, (e) => {
+    if (latest && isRemote(e)) return webState(latest);
+    // The window now holds this state whole: its next part is what differs from it. (A state whose
+    // callback failed before `emitState` would otherwise leave the two a state apart.)
+    if (latest) {
+      try {
+        winState.next(latest);
+      } catch (err) {
+        console.error(`state parts: ${String(err)}`);
+      }
+    }
+    return latest;
+  });
   reg.handle(CH.approve, (_e, id: number) => cli.approve([id]));
   reg.handle(CH.reject, (_e, id: number) => cli.reject([id]));
   reg.handle(
@@ -4602,6 +4660,8 @@ function registerIpc(): void {
     },
   );
   reg.on(CH.ptyWrite, (e, id: string, data: string) => {
+    // Typing only: xterm's own answers to a program's questions come from hidden panes too.
+    if (!isRemote(e) && isTyping(data)) paneTypedAt.set(id, Date.now());
     // The pane takes the size of whoever types into it: a browser's, then the window's again (#192).
     const size = isTyping(data) ? macPanes.typed(id, isRemote(e)) : null;
     if (size) ptys.resize(id, size[0], size[1]);
@@ -4617,9 +4677,13 @@ function registerIpc(): void {
     } else if (!macPanes.remoteSize(id, cols, rows)) return;
     // cols 0: the window hid the pane; nothing to resize.
     if (cols > 0 && rows > 0) ptys.resize(id, cols, rows);
+    // The window shows it (again): the output that waited while it was hidden goes now.
+    if (!isRemote(e) && cols > 0) winPty.flush(id);
   });
   reg.on(CH.ptyClose, (_e, id: string) => {
     macPanes.closed(id);
+    winPty.drop(id);
+    paneTypedAt.delete(id);
     ptys.close(id);
   });
 }
@@ -4785,6 +4849,10 @@ function createWindow(): void {
       sandbox: false,
     },
   });
+  for (const ev of ["show", "hide", "minimize", "restore", "focus", "blur"] as const)
+    win.on(ev as "show", applyQuiet);
+  // Back on screen: what waited for its terminals goes now.
+  for (const ev of ["show", "restore"] as const) win.on(ev as "show", () => winPty.flushAll());
   win.on("ready-to-show", () => {
     if (!SMOKE) win?.show();
   });
@@ -5391,6 +5459,11 @@ app.whenReady().then(async () => {
   setInterval(() => void refreshAccounts(), 3_600_000);
   setInterval(() => void refreshGhActive().catch(() => {}), 60_000);
   sources.start();
+  // Nobody looking: the polls that only keep the screen fresh slow down (Sources.setQuiet). The
+  // window says when it changes; a browser coming or going and the power source are seen by the tick.
+  powerMonitor.on("on-battery", applyQuiet);
+  powerMonitor.on("on-ac", applyQuiet);
+  setInterval(applyQuiet, 5_000);
   // The window was made before start() read settings.json: put it on the saved theme now (still hidden).
   applyNativeTheme(sources.getSettings().theme);
   // Updates: what the last install left, then a check in 30 s and every 6 h (settings are read now).

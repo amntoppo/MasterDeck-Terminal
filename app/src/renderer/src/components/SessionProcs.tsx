@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Session } from '@shared/types'
 import { formatMem, formatUptime, portLabel, portUrl, type ProcsAnswer, type SessionProc } from '@shared/sessionProcs'
-import { deck } from '../deck'
+import { deck, useLooking } from '../deck'
 import { can } from '../web'
 
 /** How often the open section reads the list again (one `ps`, two `lsof`). */
@@ -10,8 +10,10 @@ const POLL_MS = 2500
 /** The session's processes, read again every POLL_MS while the section is on screen and the window visible. */
 function useProcs(key: string): ProcsAnswer | null {
   const [answer, setAnswer] = useState<ProcsAnswer | null>(null)
+  const looking = useLooking()
+  useEffect(() => setAnswer(null), [key])
   useEffect(() => {
-    setAnswer(null)
+    if (!looking) return
     let live = true
     let timer: ReturnType<typeof setTimeout> | null = null
     const tick = async () => {
@@ -29,7 +31,7 @@ function useProcs(key: string): ProcsAnswer | null {
       live = false
       if (timer) clearTimeout(timer)
     }
-  }, [key])
+  }, [key, looking])
   return answer
 }
 
@@ -136,8 +138,9 @@ function ProcDetail({ sessionKey, p }: { sessionKey: string; p: SessionProc }) {
   useEffect(() => {
     if (pre.current) pre.current.scrollTop = pre.current.scrollHeight
   }, [text])
+  const looking = useLooking()
   useEffect(() => {
-    if (!p.hasOutput) return
+    if (!p.hasOutput || !looking) return
     let live = true
     const read = () =>
       void deck()
@@ -150,7 +153,7 @@ function ProcDetail({ sessionKey, p }: { sessionKey: string; p: SessionProc }) {
       live = false
       clearInterval(t)
     }
-  }, [sessionKey, p.pid, p.hasOutput])
+  }, [sessionKey, p.pid, p.hasOutput, looking])
   return (
     <div className="d-proc-detail">
       {p.children.length > 0 && (
