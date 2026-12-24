@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { KIND_INFO, NO_VIZ_FILTER, type VizFilter, type VizLane, type VizStats } from '@shared/visualize'
+import { KIND_INFO, NO_VIZ_FILTER, type VizFilter, type VizKind, type VizLane, type VizStats } from '@shared/visualize'
 import { FAMILIES } from '@shared/vizView'
 import { Icon } from './icons'
 
 /** What the views show: kinds of step by colour family, one agent, only failures; and how the timeline is drawn. */
-export function FilterMenu({ filter, onFilter, stats, lanes, compact, fold, onFold }: { filter: VizFilter; onFilter: (f: VizFilter) => void; stats: VizStats; lanes: VizLane[]; compact: boolean; /** Idle time folded (null: this view has no time axis). */ fold: boolean | null; onFold: (on: boolean) => void }) {
+export function FilterMenu({ filter, onFilter, stats, used, lanes, compact, fold, onFold }: { filter: VizFilter; onFilter: (f: VizFilter) => void; stats: VizStats; /** The kinds on screen: rewound steps are drawn but not counted. */ used: ReadonlySet<VizKind>; lanes: VizLane[]; compact: boolean; /** Idle time folded (null: this view has no time axis). */ fold: boolean | null; onFold: (on: boolean) => void }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -38,7 +38,7 @@ export function FilterMenu({ filter, onFilter, stats, lanes, compact, fold, onFo
       {open && (
         <div className="viz-menu viz-in" role="group" aria-label="Filter">
           {families
-            .filter((f) => f.count > 0 || f.off)
+            .filter((f) => f.off || f.kinds.some((k) => used.has(k)))
             .map((f) => (
               <label key={f.id}>
                 <input type="checkbox" checked={!f.off} onChange={() => onFilter({ ...filter, hidden: f.off ? filter.hidden.filter((k) => !f.kinds.includes(k)) : [...filter.hidden, ...f.kinds] })} />

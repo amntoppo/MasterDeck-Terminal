@@ -3,13 +3,15 @@ import { menuOnScreen, plainScreen, type KeyStep } from '@shared/ask'
 import { heldReasonText, isCommand, promptDraft, type HeldMessage, type HeldReason } from '@shared/heldMessages'
 import { isSafeBgId } from '@shared/paneCommand'
 import { looksLikePrompt } from '@shared/promptGuard'
+import type { RewindMode, RewindResult } from '@shared/rewind'
 import { canSend, pasteSequence } from '@shared/send'
 import type { CliResult, Session } from '@shared/types'
 import type { HeldStore } from './held'
 import type { MasterCli } from './masterCli'
 import type { ModDeliverResult } from './modDeliver'
 import type { PtyManager } from './ptys'
-import { promptLines } from './screen'
+import { driveRewind, type RewindTarget } from './rewind'
+import { LiveScreen, promptLines } from './screen'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -62,6 +64,8 @@ export class Sender {
   /** When a held message of a session was last tried through a hidden attach, by session key. */
   private attachTried = new Map<string, number>()
   private pumping = false
+  /** What a rewind left in a session's prompt box (Claude Code puts the old prompt back there), by session key. */
+  private leftInBox = new Map<string, string>()
 
   constructor(
     private ptys: PtyManager,
@@ -255,6 +259,65 @@ export class Sender {
     }
   }
 
+  /**
+   * Rewind the session to before a prompt with Claude Code's own `/rewind` (#200), in its open tab
+   * or a hidden attach. No message goes in meanwhile. A session in another terminal can't be reached.
+   */
+  async rewind(s: Session, target: Omit<RewindTarget, 'mayClear'>, newest: string | null, mode: RewindMode, interrupt: boolean): Promise<RewindResult> {
+    if (this.inFlight.has(s.key)) return { ok: false, message: `${s.name}: a message is being sent to it. Try again in a moment.` }
+    const paneId = `s:${s.key}`
+    const route = canSend(s, this.ptys.isAlive(paneId), false)
+    if (!route.ok) {
+      if (s.kind !== 'background' && s.state !== 'done' && s.state !== 'needs-input') return { ok: false, message: `${s.name} runs in another terminal: use /rewind there.` }
+      return { ok: false, message: `${s.name}: ${route.reason}` }
+    }
+    this.inFlight.add(s.key)
+    try {
+      const left = this.leftInBox.get(s.key)
+      // An interrupt before Claude's first word puts the newest prompt back in the box.
+      const t: RewindTarget = { ...target, mayClear: [left, interrupt ? newest : null].filter((x): x is string => !!x) }
+      const o = { interrupt, working: s.state === 'working' }
+      const r =
+        route.via === 'pane'
+          ? await this.inPane(paneId, (term) => driveRewind(term, t, mode, o))
+          : await this.withAttach(s, (write, _screen, live) => driveRewind({ write, rows: (undim) => live.rows(undim), touched: () => false }, t, mode, o))
+      if (r.ok && mode !== 'code') this.leftInBox.set(s.key, target.text)
+      return r
+    } finally {
+      this.inFlight.delete(s.key)
+    }
+  }
+
+  /** Work in a session's open tab, following its screen. */
+  private async inPane<T>(id: string, act: (t: { write(d: string): void; rows(undim?: boolean): Promise<string[]>; touched(): boolean }) => Promise<T>): Promise<T> {
+    let live: LiveScreen | null = null
+    let size = ''
+    let seq = 0
+    const since = this.ptys.inputAt(id)
+    try {
+      return await act({
+        write: (d) => this.ptys.write(id, d),
+        rows: async (undim) => {
+          const sc = this.ptys.screen(id)
+          if (!sc) throw new Error('its tab was closed')
+          const dims = `${sc.cols}x${sc.rows}`
+          // Resized, or more came than the pane keeps: from its whole buffer again.
+          if (!live || size !== dims || sc.seq - seq > sc.raw.length) {
+            live?.dispose()
+            live = new LiveScreen(sc.cols, sc.rows)
+            size = dims
+            live.feed(sc.raw)
+          } else if (sc.seq > seq) live.feed(sc.raw.slice(-(sc.seq - seq)))
+          seq = sc.seq
+          return live.rows(undim)
+        },
+        touched: () => this.ptys.inputAt(id) !== since,
+      })
+    } finally {
+      ;(live as LiveScreen | null)?.dispose()
+    }
+  }
+
   private async typeKeys(s: Session, steps: KeyStep[], write: (d: string) => void, screen: () => string): Promise<CliResult> {
     // A fresh attach can go quiet before it redraws the prompt: give it a moment to show.
     for (let waited = 0; !menuOnScreen(screen()) && waited < 3000; waited += 250) await sleep(250)
@@ -286,7 +349,7 @@ export class Sender {
   }
 
   /** A hidden `claude attach` to a background session: once its screen settles, `act` types into it. */
-  private withAttach(s: Session, act: (write: (d: string) => void, screen: () => string) => Promise<SendResult>): Promise<SendResult> {
+  private withAttach<R extends CliResult>(s: Session, act: (write: (d: string) => void, screen: () => string, live: LiveScreen) => Promise<R>): Promise<R | CliResult> {
     const bgId = s.bgId
     if (!bgId || !isSafeBgId(bgId)) return Promise.resolve({ ok: false, message: 'bad background id' })
     return new Promise((resolve) => {
@@ -307,13 +370,16 @@ export class Sender {
       let last = Date.now()
       let exited = false
       let screen = ''
+      const live = new LiveScreen(ATTACH_COLS, ATTACH_ROWS)
       proc.onData((d) => {
         last = Date.now()
+        live.feed(d)
         screen = (screen + d).slice(-20_000)
       })
       proc.onExit(() => (exited = true))
       const started = Date.now()
-      const done = (r: CliResult) => {
+      const done = (r: R | CliResult) => {
+        live.dispose()
         try {
           proc.kill()
         } catch {
@@ -335,7 +401,7 @@ export class Sender {
           const r = await act((d) => {
             if (exited) throw new Error('attach exited while typing')
             proc.write(d)
-          }, () => screen)
+          }, () => screen, live)
           if (r.ok) await sleep(1500)
           done(r)
         } catch (e) {

@@ -40,6 +40,17 @@ fixes it, and move the item here to "Recently done".
 - **Not checked**: the Electron window, the real web app over the bridge, a real phone, Windows,
   a session that is live while watched (the preview's fixture only).
 
+## Rewind from the timeline (#200): open points (2026-12-24)
+
+- **It reads Claude Code's `/rewind` menu off the screen** (checked with 2.1.357). When the menu's
+  words change, a rewind stops with a message and nothing restored; update `shared/rewind.ts` and its
+  tests with the new screens. An API for a running session would replace the whole driver.
+- **A `/rewind` of the code only, typed in the terminal, is never seen**: Claude Code writes nothing
+  about it. After **Summarize from here** a terminal rewind may grey too few steps.
+- **A very short terminal** can cut the menu; the rewind then stops and says to make it taller.
+- **Not checked**: the real web app over the bridge, a real phone, Windows, sessions with subagents'
+  edits, a conversation of hundreds of prompts.
+
 ## Session links (`masterdeck://`): open points (2026-12-15)
 
 - First check in the installed app: a click in Chrome on a copied link, with MasterDeck closed and

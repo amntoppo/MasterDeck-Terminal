@@ -13,7 +13,7 @@ const stamp = (t: number) => new Date(t).toLocaleString(undefined, { month: 'sho
  * One step in full (#189): what was called with what, what came back, and on request the
  * conversation around it. Read from the transcript when opened, not kept.
  */
-export function StepPanel({ step, lane, session, live, now, inline = false, hold = false, onClose }: { step: VizStep; lane: VizLane | undefined; session: Session; live: boolean; now: number; /** Beside the terminal: under its row in the list, which names it already. */ inline?: boolean; /** Replay is playing: its steps go by too fast to read each one. */ hold?: boolean; onClose: () => void }) {
+export function StepPanel({ step, lane, session, live, now, inline = false, hold = false, onRewind, onClose }: { step: VizStep; lane: VizLane | undefined; session: Session; live: boolean; now: number; /** Beside the terminal: under its row in the list, which names it already. */ inline?: boolean; /** Replay is playing: its steps go by too fast to read each one. */ hold?: boolean; /** Rewind to the prompt it came from; absent: not possible. */ onRewind?: () => void; onClose: () => void }) {
   const [detail, setDetail] = useState<VizDetail | null>(null)
   const [around, setAround] = useState(false)
   const focus = useRef<HTMLDivElement>(null)
@@ -76,6 +76,7 @@ export function StepPanel({ step, lane, session, live, now, inline = false, hold
             </>
           )}
         </dl>
+        {step.rewoundAt !== undefined && <div className="viz-hint">Rewound: this step is no longer in the conversation.</div>}
         {step.error && (
           <div className="viz-panel-err">
             <b>{step.denied ? 'Refused' : 'Failed'}</b> {step.error}
@@ -94,6 +95,13 @@ export function StepPanel({ step, lane, session, live, now, inline = false, hold
                 </button>
               )
             })}
+          </div>
+        )}
+        {onRewind && (
+          <div className="viz-acts">
+            <button className="btn" onClick={onRewind} title="Claude Code goes back to prompts only: to before the one this step came from">
+              Rewind to before its prompt…
+            </button>
           </div>
         )}
         {!detail ? (

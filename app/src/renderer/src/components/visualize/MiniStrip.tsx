@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { KIND_INFO, MAIN, stepShown, TimeScale, vizRange, workStretches, type VizFilter, type VizModel, type VizStep } from '@shared/visualize'
+import { isRewound, KIND_INFO, MAIN, stepShown, TimeScale, vizRange, workStretches, type VizFilter, type VizModel, type VizStep } from '@shared/visualize'
 import { onTheme } from '../../theme'
 import { readTokens } from './colors'
 
@@ -12,7 +12,7 @@ const LINE = 14
 const GAP = 3
 const PAD = 5
 const FOLD_PX = 6
-const TOKENS = ['bg', 'bg-3', 'text', 'red', ...new Set(Object.values(KIND_INFO).map((k) => k.token))]
+const TOKENS = ['bg', 'bg-3', 'faint', 'text', 'red', ...new Set(Object.values(KIND_INFO).map((k) => k.token))]
 
 export function MiniStrip({ model, filter, now, live, cursor, selected, summary, onSelect }: { model: VizModel; filter: VizFilter; now: number; live: boolean; cursor: number | null; selected: string | null; summary: string; onSelect: (s: VizStep) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -52,16 +52,17 @@ export function MiniStrip({ model, filter, now, live, cursor, selected, summary,
     for (const s of model.steps) {
       if (!stepShown(s, filter)) continue
       const x1 = PAD + scale.x(s.start)
-      const x2 = Math.max(x1 + 2.5, PAD + scale.x(s.end ?? (live ? now : s.start)))
+      const gone = isRewound(s, cursor)
+      const x2 = Math.max(x1 + 2.5, PAD + scale.x(s.end ?? (live && !gone ? now : s.start)))
       const y = PAD + (s.lane === MAIN ? 0 : LINE + GAP)
-      const color = tk[s.error ? 'red' : KIND_INFO[s.kind].token]
+      const color = tk[gone ? 'faint' : s.error ? 'red' : KIND_INFO[s.kind].token]
       // Many blocks on one pixel: one of a colour is enough.
       const key = `${y}${color}`
       const picked = s.id === selected
       if (!picked && last.get(key) === Math.floor(x1) && x2 - x1 <= 3) continue
       last.set(key, Math.floor(x1))
       const w = Math.max(2, x2 - x1 - 1)
-      const dim = cursor !== null && s.start > cursor ? 0.25 : 1
+      const dim = cursor !== null && s.start > cursor ? 0.25 : gone ? 0.5 : 1
       g.fillStyle = color
       g.globalAlpha = (w > 4 ? 0.28 : 0.7) * dim
       g.beginPath()

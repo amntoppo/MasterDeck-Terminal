@@ -3,7 +3,7 @@ import type { VizKind } from '@shared/visualize'
 /** The tab's icons on a 16 px grid, as strokes: one per tool kind and a few for controls. The canvas draws the same paths. */
 const circle = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
 
-export type IconName = VizKind | 'check' | 'cross' | 'message' | 'filter' | 'play' | 'pause' | 'back' | 'forward' | 'down' | 'right' | 'file' | 'dot' | 'close'
+export type IconName = VizKind | 'check' | 'cross' | 'message' | 'filter' | 'play' | 'pause' | 'back' | 'forward' | 'down' | 'right' | 'file' | 'dot' | 'close' | 'rewind'
 
 export const ICONS: Record<IconName, string> = {
   read: `${circle(7, 7, 4.5)}M10.5 10.5L14 14`,
@@ -27,6 +27,7 @@ export const ICONS: Record<IconName, string> = {
   right: 'M6 4l4 4-4 4',
   file: 'M4 2h5l3 3v9H4zM9 2v3h3',
   dot: circle(8, 8, 2.2),
+  rewind: 'M3 2.8v4h4M3.4 6.8a5.3 5.3 0 1 1-.5 3.4',
   close: 'M4 4l8 8M12 4l-8 8',
 }
 

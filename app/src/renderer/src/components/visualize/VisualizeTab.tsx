@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { prMarkers } from '@shared/githubBar'
-import { MAIN, NO_VIZ_FILTER, replayStops, shortLabel, stepAt, todosAt, tokenSeries, vizRange, vizStats, type VizFilter, type VizStep } from '@shared/visualize'
+import { canRewind, checkpointAt, checkpointOf, MAIN, NO_VIZ_FILTER, replayStops, shortLabel, stepAt, todosAt, tokenSeries, vizRange, vizStats, type VizFilter, type VizStep, type VizTurn } from '@shared/visualize'
 import { flowList, nowLine, storyRows, timelineSummary, type NowLine } from '@shared/vizView'
 import { TERMINAL_ID } from '@shared/sessionTabs'
 import type { AppState, Session } from '@shared/types'
@@ -8,6 +8,7 @@ import { load, save } from '../../deck'
 import { sessionTabs } from '../../sessionTabsStore'
 import { useGithubBar } from '../../githubBar'
 import { useViz } from '../../viz'
+import { can } from '../../web'
 import { Figures } from './Figures'
 import { FilesMap } from './FilesMap'
 import { FilterMenu } from './FilterMenu'
@@ -15,8 +16,10 @@ import { GithubBar } from './GithubBar'
 import { Icon } from './icons'
 import { MiniStrip } from './MiniStrip'
 import { NowBar } from './NowBar'
+import { PromptPanel, RewindMenu } from './PromptPanel'
 import { ReplayBar } from './ReplayBar'
-import { StepList } from './StepList'
+import { RewindDialog } from './RewindDialog'
+import { StepList, type RewindOf } from './StepList'
 import { StepPanel } from './StepPanel'
 import { Timeline } from './Timeline'
 
@@ -44,7 +47,9 @@ const COMPACT_PX = 620
 
 export function VisualizeTab({ session, state, visible, contextPct }: { session: Session; state: AppState; visible: boolean; contextPct: number | null }) {
   const live = session.state !== 'done' && session.state !== 'suspended'
-  const { model, loaded, error, asOf, retry } = useViz(session.key, visible, session.state)
+  /** Rewinds done here: each reads the session again at once. */
+  const [rewinds, setRewinds] = useState(0)
+  const { model, loaded, error, asOf, retry } = useViz(session.key, visible, `${session.state}/${rewinds}`)
   const now = live ? asOf : 0
   const github = useGithubBar(session, state, visible)
   const [view, setView] = useState<View>(() => {
@@ -53,6 +58,12 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   })
   const [filter, setFilter] = useState<VizFilter>(NO_VIZ_FILTER)
   const [selected, setSelected] = useState<string | null>(null)
+  /** A prompt picked instead of a step: one or the other. */
+  const [prompt, setPrompt] = useState<string | null>(null)
+  const [rewind, setRewind] = useState<{ turn: VizTurn & { uuid: string }; snapped: boolean } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; of: RewindOf } | null>(null)
+  /** What the last rewind did. */
+  const [note, setNote] = useState<string | null>(null)
   /** The details beside the list were closed: they stay closed until a step is picked. */
   const [closed, setClosed] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
@@ -65,6 +76,10 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   // Another session in this pane: its own selection and replay.
   useEffect(() => {
     setSelected(null)
+    setPrompt(null)
+    setRewind(null)
+    setMenu(null)
+    setNote(null)
     setClosed(false)
     setCursor(null)
     setPlaying(false)
@@ -124,8 +139,10 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   const current = useMemo(() => stepAt(model, cursor), [model, cursor])
   const summary = useMemo(() => timelineSummary(stats), [stats])
   const cur = current?.id ?? null
+  const turn = useMemo(() => (prompt ? (model.turns.find((t) => t.id === prompt) ?? null) : null), [model, prompt])
+  const used = useMemo(() => new Set(model.steps.map((s) => s.kind)), [model.steps])
   // Wide, the details show the step the session is on until you pick one.
-  const step: VizStep | null = useMemo(() => (selected ? (model.steps.find((s) => s.id === selected) ?? null) : compact || closed ? null : current), [model, selected, compact, closed, current])
+  const step: VizStep | null = useMemo(() => (selected ? (model.steps.find((s) => s.id === selected) ?? null) : compact || closed || turn ? null : current), [model, selected, turn, compact, closed, current])
   const listNow = live && cursor === null ? now : null
   const rows = useMemo(() => {
     if (view === 'files') return []
@@ -135,22 +152,46 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
 
   const close = () => {
     setSelected(null)
+    setPrompt(null)
     setClosed(true)
   }
   useEffect(() => {
-    if (!selected) return
+    if (!selected && !prompt) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.backdrop') && close()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selected])
+  }, [selected, prompt])
   /** A step picked: again in the compact list, it closes. */
   const select = (s: VizStep | null) => {
+    setPrompt(null)
     if (!s) return setSelected(null)
     setClosed(false)
     setSelected(compact && s.id === selected ? null : s.id)
     // What was folded by hand opens again if it holds this step.
     setOpen((o) => new Map([...o].filter(([, on]) => on)))
   }
+  const pickPrompt = (t: VizTurn) => {
+    setSelected(null)
+    setClosed(false)
+    setPrompt(compact && t.id === prompt ? null : t.id)
+  }
+  const canHere = can('rewind')
+  const toTurn = (t: VizTurn) => canRewind(t) && setRewind({ turn: t, snapped: false })
+  /** A step's rewind goes to the prompt it came from; undefined: there is none left. */
+  const fromStep = (s: VizStep): (() => void) | undefined => {
+    const t = canHere ? checkpointOf(model, s) : null
+    return canRewind(t) ? () => setRewind({ turn: t, snapped: true }) : undefined
+  }
+  /** What the right-click menu rewinds to: a prompt itself, else the one before that step or report. */
+  const fromMenu = (of: RewindOf): (() => void) | null => {
+    if ('step' in of) return fromStep(of.step) ?? null
+    if (canRewind(of.turn)) return () => toTurn(of.turn)
+    const t = of.turn.rewoundAt === undefined ? checkpointAt(model, of.turn.start) : null
+    return canRewind(t) ? () => setRewind({ turn: t, snapped: true }) : null
+  }
+  const closeRewind = useCallback(() => setRewind(null), [])
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const onMenu = canHere ? (at: { x: number; y: number }, of: RewindOf) => setMenu({ ...at, of }) : undefined
   const pick = (v: View) => {
     setView(v)
     save(VIEW_KEY, v)
@@ -168,7 +209,7 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
       : nowLine(model, session, asOf)
   const line = said.code ? { ...said, detail: shortLabel(said.detail, session.cwd) } : said
   const at = cursor ?? stops[stops.length - 1] ?? 0
-  const panel = step && <StepPanel step={step} lane={model.lanes.find((l) => l.id === step.lane)} session={session} live={live} now={now} inline={compact} hold={playing} onClose={close} />
+  const panel = turn ? <PromptPanel model={model} turn={turn} inline={compact} onRewind={canHere ? () => toTurn(turn) : undefined} onClose={close} /> : step && <StepPanel step={step} lane={model.lanes.find((l) => l.id === step.lane)} session={session} live={live} now={now} inline={compact} hold={playing} onRewind={fromStep(step)} onClose={close} />
   const figuresLine = <Figures stats={stats} contextPct={cursor === null ? contextPct : null} series={series} todos={todos} open={figures} onOpen={compact ? undefined : () => toggleFigures()} />
   const toggleFigures = () => {
     setFigures(!figures)
@@ -203,6 +244,7 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               filter={filter}
               onFilter={setFilter}
               stats={stats}
+              used={used}
               lanes={model.lanes}
               compact={compact}
               fold={view === 'timeline' && !compact ? fold : null}
@@ -219,6 +261,7 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
                 disabled={stops.length < 2}
                 onClick={() => {
                   setSelected(null)
+                  setPrompt(null)
                   setFollow(true)
                   setCursor(stops[0])
                   setPlaying(true)
@@ -229,6 +272,15 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               </button>
             )}
           </div>
+          {note && (
+            <div className="viz-said" role="status">
+              <Icon name="rewind" />
+              <span>{note}</span>
+              <button className="viz-ib" onClick={() => setNote(null)} aria-label="Dismiss" title="Dismiss">
+                <Icon name="close" />
+              </button>
+            </div>
+          )}
           {error && (
             <div className="viz-warn" role="status">
               Not up to date: {error}{' '}
@@ -237,7 +289,7 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               </button>
             </div>
           )}
-          {view === 'timeline' && !compact && <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={select} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} extra={prMoments} summary={summary} />}
+          {view === 'timeline' && !compact && <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={select} onPrompt={pickPrompt} onRewind={canHere ? toTurn : undefined} onMenu={onMenu} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} extra={prMoments} summary={summary} />}
           {view === 'files' ? (
             <FilesMap
               key={session.key}
@@ -247,6 +299,7 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               upTo={cursor}
               compact={compact}
               onStep={(s) => {
+                setPrompt(null)
                 setClosed(false)
                 setSelected(s.id)
                 pick('timeline')
@@ -261,12 +314,16 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
                 cwd={session.cwd}
                 live={live && cursor === null}
                 compact={compact}
-                selected={selected}
-                shown={step?.id ?? null}
+                upTo={cursor}
+                selected={prompt ?? selected}
+                shown={turn?.id ?? step?.id ?? null}
                 current={cur}
-                follow={(follow && !selected) || playing}
+                follow={(follow && !selected && !prompt) || playing}
                 onFollow={setFollow}
                 onSelect={select}
+                onPrompt={pickPrompt}
+                onRewind={canHere ? toTurn : undefined}
+                onMenu={onMenu}
                 onToggle={(id, on) => setOpen((o) => new Map(o).set(id, on))}
                 inline={compact ? panel : null}
                 empty={filter.errorsOnly || filter.hidden.length || filter.lane ? 'No steps match the filter.' : 'No steps yet.'}
@@ -291,6 +348,37 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
                 setPlaying(!playing)
               }}
               onLeave={leaveReplay}
+            />
+          )}
+          {menu && (
+            <RewindMenu
+              x={menu.x}
+              y={menu.y}
+              step={!('turn' in menu.of && canRewind(menu.of.turn))}
+              onRewind={fromMenu(menu.of)}
+              onOpen={() => {
+                // Show it, also when it is the one picked (a second pick closes it in the compact list).
+                const { of } = menu
+                setClosed(false)
+                setSelected('step' in of ? of.step.id : null)
+                setPrompt('step' in of ? null : of.turn.id)
+              }}
+              onClose={closeMenu}
+            />
+          )}
+          {rewind && (
+            <RewindDialog
+              session={session}
+              model={model}
+              turn={rewind.turn}
+              snapped={rewind.snapped}
+              onClose={closeRewind}
+              onDone={(m) => {
+                setRewind(null)
+                setNote(m)
+                leaveReplay()
+                setRewinds((x) => x + 1)
+              }}
             />
           )}
         </>

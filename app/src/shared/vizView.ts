@@ -1,4 +1,4 @@
-import { formatSpan, MAIN, stepShown, todosAt, vizFiles, vizRange, type FileRow, type TodoStatus, type VizFilter, type VizKind, type VizModel, type VizStats, type VizStep, type VizTurn } from './visualize'
+import { formatSpan, isRewound, MAIN, stepShown, todosAt, vizFiles, vizRange, type FileRow, type TodoStatus, type VizFilter, type VizKind, type VizModel, type VizStats, type VizStep, type VizTurn } from './visualize'
 import type { SessionState } from './types'
 
 /**
@@ -18,7 +18,7 @@ export const FAMILIES: { id: VizFamily; name: string; kinds: VizKind[]; icon: Vi
 
 /** A row of the Timeline's or the Flow's list. */
 export type ListRow =
-  | { type: 'turn'; id: string; label: string; from: VizTurn['from'] | 'start'; steps: number; ms: number | null }
+  | { type: 'turn'; id: string; label: string; from: VizTurn['from'] | 'start'; steps: number; ms: number | null; /** Its prompt (absent: work before the first one). */ turn?: VizTurn }
   | { type: 'step'; id: string; step: VizStep; depth: number }
   /** Steps folded into one row: lookups in a row (`look`), or a subagent's or background work's own steps (`inner`). */
   | { type: 'fold'; id: string; of: 'look' | 'inner'; steps: VizStep[]; errors: number; ms: number; depth: number; open: boolean }
@@ -47,6 +47,7 @@ interface TurnNodes {
   from: VizTurn['from'] | 'start'
   start: number
   end: number | null
+  turn?: VizTurn
   nodes: Node[]
 }
 
@@ -88,7 +89,7 @@ function turnNodes(m: VizModel, f: VizFilter, upTo: number | null): TurnNodes[] 
   const orphans = nodes(m.steps.filter((s) => s.start <= limit && !placed.has(s.id)))
   const all = orphans.length ? [...roots, ...orphans].sort((a, b) => a.step.start - b.step.start) : roots
 
-  const turns: TurnNodes[] = m.turns.filter((t) => t.start <= limit).map((t) => ({ id: t.id, label: t.prompt, from: t.from, start: t.start, end: t.end, nodes: [] }))
+  const turns: TurnNodes[] = m.turns.filter((t) => t.start <= limit).map((t) => ({ id: t.id, label: t.prompt, from: t.from, start: t.start, end: t.end, turn: t, nodes: [] }))
   const early: TurnNodes = { id: 't-1', label: 'Before the first prompt', from: 'start', start: 0, end: null, nodes: [] }
   const byTurn = new Map(m.turns.map((t, i) => [t.n, turns[i]]))
   let i = -1
@@ -140,6 +141,7 @@ const turnRow = (t: TurnNodes, now: number | null): ListRow => ({
   id: t.id,
   label: t.label,
   from: t.from,
+  ...(t.turn ? { turn: t.turn } : {}),
   steps: flat(t.nodes).length,
   ms: t.from === 'start' ? null : t.end !== null ? t.end - t.start : now !== null ? Math.max(0, now - t.start) : null,
 })
@@ -229,12 +231,12 @@ export function flowList(m: VizModel, f: VizFilter, now: number | null, o: RowOp
   return out
 }
 
-/** The row that shows step `id`: its own, else the fold or to-do holding it (-1: not in the list). */
+/** The row that shows step (or prompt) `id`: its own, else the fold or to-do holding it (-1: not in the list). */
 export function rowOfStep(rows: readonly ListRow[], id: string): number {
   let holder = -1
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i]
-    if (r.type === 'step' && r.id === id) return i
+    if ((r.type === 'step' || r.type === 'turn') && r.id === id) return i
     if ((r.type === 'fold' || r.type === 'todo') && r.steps.some((s) => s.id === id)) holder = i
   }
   return holder
@@ -248,9 +250,9 @@ export function fileLists(m: VizModel, cwd: string, f: VizFilter, upTo: number |
   return { changed, read: all.filter((r) => r.edits === 0).sort(by((r) => r.reads)), add: changed.reduce((n, r) => n + r.add, 0), del: changed.reduce((n, r) => n + r.del, 0) }
 }
 
-/** The steps that read or edited `path`, oldest first. */
+/** The steps that read or edited `path`, oldest first; an edit a rewind put back is not one (as in `vizFiles`). */
 export function fileSteps(m: VizModel, path: string, f: VizFilter, upTo: number | null): VizStep[] {
-  return m.steps.filter((s) => (upTo === null || s.start <= upTo) && stepShown(s, f) && s.files?.some((t) => t.path === path))
+  return m.steps.filter((s) => (upTo === null || s.start <= upTo) && stepShown(s, f) && s.files?.some((t) => t.path === path && !(t.undoneAt !== undefined && t.undoneAt <= (upTo ?? Infinity))))
 }
 
 /** Lines a step added and removed, over all its files (null: it edited none). */
@@ -293,10 +295,11 @@ export interface NowSession {
 }
 
 export function nowLine(m: VizModel, s: NowSession, now: number): NowLine {
-  const prompt = m.turns[m.turns.length - 1]?.prompt ?? ''
+  // What was rewound is no longer what the session is on.
+  const prompt = m.turns.filter((t) => !isRewound(t)).pop()?.prompt ?? ''
   const range = vizRange(m, 0, false)
   let running: VizStep | null = null
-  for (const x of m.steps) if (x.lane === MAIN && x.end === null) running = x
+  for (const x of m.steps) if (x.lane === MAIN && x.end === null && !isRewound(x)) running = x
   const since = (t: number) => Math.max(0, now - t)
   const quiet = m.steps.length || m.turns.length ? since(range.end) : null
   if (s.state === 'needs-input')
@@ -323,6 +326,7 @@ export function timelineSummary(st: VizStats): string {
   return [
     `${count(st.steps, 'step')} by the main agent${st.subagents ? ` and ${count(st.subagents, 'subagent')}` : ''} in ${count(st.turns, 'turn')} over ${formatSpan(st.end - st.start)}.`,
     problems ? `${problems}.` : 'Nothing failed.',
+    st.rewound > 0 && `${count(st.rewound, 'more step')} ${st.rewound === 1 ? 'was' : 'were'} rewound.`,
     st.todo.done + st.todo.doing + st.todo.pending > 0 && `${st.todo.done} of ${count(st.todo.done + st.todo.doing + st.todo.pending, 'to-do')} done.`,
     'The list below has every step.',
   ]

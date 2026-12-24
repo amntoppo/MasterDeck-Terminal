@@ -67,6 +67,12 @@ export function Figures({ stats, contextPct, series, todos, open, onOpen }: { st
             <dd>{stats.subagents}</dd>
             <dt>Commits</dt>
             <dd>{stats.commits}</dd>
+            {stats.rewound > 0 && (
+              <>
+                <dt>Rewound</dt>
+                <dd>{n(stats.rewound, 'step')}</dd>
+              </>
+            )}
           </dl>
           <dl className="viz-facts">
             <dt>Retries</dt>

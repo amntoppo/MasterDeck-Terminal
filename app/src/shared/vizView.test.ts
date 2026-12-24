@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { blend, contrast, DARK, LIGHT, type Token } from './themes'
-import { emptyModel, feedLine, KIND_INFO, MARKER_INFO, mergeViz, nameLane, newVizState, NO_VIZ_FILTER, VIZ_KINDS, vizDelta, vizStats, type VizModel, type VizState } from './visualize'
+import { applyRewinds, emptyModel, feedLine, KIND_INFO, MARKER_INFO, mergeViz, nameLane, newVizState, NO_VIZ_FILTER, setRewinds, VIZ_KINDS, vizDelta, vizStats, type VizModel, type VizState } from './visualize'
 import { FAMILIES, fileLists, fileSteps, flowList, nowLine, rowOfStep, stepLines, storyRows, timelineSummary, type ListRow } from './vizView'
 
 const T0 = Date.parse('2026-10-01T10:00:00.000Z')
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 const line = (o: object) => JSON.stringify(o)
 const user = (s: number, content: unknown, extra: object = {}) => line({ parentUuid: null, type: 'user', uuid: `u${s}`, timestamp: at(s), message: { role: 'user', content }, ...extra })
-const prompt = (s: number, text: string) => user(s, text, { origin: { kind: 'human' } })
+const prompt = (s: number, text: string, parentUuid: string | null = 'p') => user(s, text, { origin: { kind: 'human' }, parentUuid })
 const use = (s: number, id: string, name: string, input: object) =>
   line({ parentUuid: 'p', type: 'assistant', uuid: `a${s}-${id}`, timestamp: at(s), message: { id: `m${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } })
 const result = (s: number, id: string, extra: object = {}, isError = false) =>
@@ -181,4 +181,28 @@ it('lists 5,000 steps quickly', () => {
   storyRows(big, NO_VIZ_FILTER, null, { reveal: ['s4999'] })
   flowList(big, NO_VIZ_FILTER, null, { reveal: ['s4999'] })
   expect(performance.now() - t).toBeLessThan(300)
+})
+
+describe('after a rewind', () => {
+  const rewound = () => {
+    const st = build([prompt(0, 'one'), ...edit(1, 'x1', '/work/acme/a.ts', 1, 0), prompt(10, 'two', 'u2'), ...edit(11, 'x2', '/work/acme/a.ts', 2, 0), use(13, 'x3', 'Bash', { command: 'npm test' })])
+    setRewinds(st, [{ id: 'r', at: T0 + 20_000, uuid: 'u10', mode: 'both', files: ['/work/acme/a.ts'] }])
+    applyRewinds(st, T0 + 30_000)
+    return model(st)
+  }
+  it('keeps the rows, each prompt with its turn, and finds a prompt by its id', () => {
+    const rows = storyRows(rewound(), NO_VIZ_FILTER, null)
+    expect(rows.map(short)).toEqual(['# one', 'x1', '# two', 'x2', 'x3'])
+    expect(rows.map((r) => (r.type === 'turn' ? r.turn?.rewoundAt !== undefined : null))).toEqual([false, null, true, null, null])
+    expect(rowOfStep(rows, 't1')).toBe(2)
+  })
+  it('leaves the edits it put back out of a file\'s steps, but not in replay before it', () => {
+    expect(fileSteps(rewound(), '/work/acme/a.ts', NO_VIZ_FILTER, null).map((s) => s.id)).toEqual(['x1'])
+    expect(fileSteps(rewound(), '/work/acme/a.ts', NO_VIZ_FILTER, T0 + 15_000).map((s) => s.id)).toEqual(['x1', 'x2'])
+  })
+  it('says what the session is on now, not what was rewound', () => {
+    expect(nowLine(rewound(), { state: 'idle' }, T0 + 40_000)).toMatchObject({ title: 'Ready for your next message', detail: 'one' })
+    expect(nowLine(rewound(), { state: 'working' }, T0 + 40_000).title).toBe('Thinking')
+    expect(timelineSummary(vizStats(rewound(), 0, false))).toContain('2 more steps were rewound.')
+  })
 })

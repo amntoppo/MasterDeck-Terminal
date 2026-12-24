@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
+  canRewind,
   formatSize,
   formatSpan,
+  isRewound,
   KIND_INFO,
   shortLabel,
   MARKER_INFO,
@@ -16,6 +18,7 @@ import {
   type VizMarker,
   type VizModel,
   type VizStep,
+  type VizTurn,
 } from '@shared/visualize'
 import { onTheme } from '../../theme'
 import { kindVar, readTokens } from './colors'
@@ -57,6 +60,11 @@ export interface TimelineProps {
   cursor: number | null
   selected: string | null
   onSelect: (s: VizStep | null) => void
+  /** A prompt's marker was clicked. */
+  onPrompt: (t: VizTurn) => void
+  /** Rewind to a prompt (absent: not possible here). */
+  onRewind?: (t: VizTurn) => void
+  onMenu?: (at: { x: number; y: number }, of: { step: VizStep } | { turn: VizTurn }) => void
   /** Keep the newest work in view. */
   follow: boolean
   onFollow: (on: boolean) => void
@@ -70,7 +78,7 @@ export interface TimelineProps {
   summary: string
 }
 
-export function Timeline({ model, filter, now, live, cursor, selected, onSelect, follow, onFollow, fold, cwd, extra, summary }: TimelineProps) {
+export function Timeline({ model, filter, now, live, cursor, selected, onSelect, onPrompt, onRewind, onMenu, follow, onFollow, fold, cwd, extra, summary }: TimelineProps) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(0)
@@ -232,20 +240,22 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
       if (row === undefined || !stepShown(s, filter)) continue
       const x1 = X(s.start)
       if (x1 > width) break
-      const running = s.end === null && live
-      const x2 = Math.max(x1 + MIN_W, X(s.end ?? (live ? now : s.start)))
+      // Out of the conversation: greyed, still there to look at.
+      const gone = isRewound(s, cursor)
+      const running = s.end === null && live && !gone
+      const x2 = Math.max(x1 + MIN_W, X(s.end ?? (running ? now : s.start)))
       if (x2 < 0) continue
       const later = cursor !== null && s.start > cursor
       const plain = !s.error && s.id !== selected && s.id !== hover.current
       // Zoomed out, many blocks share a pixel: one of a kind is enough.
-      const px = `${s.lane}:${s.kind}`
+      const px = `${s.lane}:${s.kind}:${gone}`
       if (plain && x2 - x1 <= MIN_W && lastPx.get(px) === Math.floor(x1)) continue
       lastPx.set(px, Math.floor(x1))
       const y = rowY(row) + 5
       const h = ROW_H - 10
       const w = Math.max(MIN_W, x2 - x1 - 1)
-      const color = tk[s.error ? 'red' : KIND_INFO[s.kind].token]
-      const dim = later ? 0.25 : 1
+      const color = tk[gone ? 'faint' : s.error ? 'red' : KIND_INFO[s.kind].token]
+      const dim = later ? 0.25 : gone ? 0.6 : 1
       const box = new Path2D()
       box.roundRect(x1 + 0.5, y + 0.5, Math.max(1, w - 1), h - 1, Math.min(4, w / 2))
       g.fillStyle = color
@@ -279,7 +289,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
         g.beginPath()
         g.rect(x1, y, w - 5, h)
         g.clip()
-        g.fillStyle = tk.text
+        g.fillStyle = gone ? tk.muted : tk.text
         const label = shortLabel(s.label, cwd)
         g.fillText(s.kind === 'agent' || s.kind === 'mcp' || !label ? `${s.tool} ${label}` : label, inX + 17, y + h / 2 + 0.5)
         g.restore()
@@ -306,7 +316,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
       if (filter.errorsOnly && k.type !== 'error' && k.type !== 'retry' && k.type !== 'permission' && k.type !== 'checks-bad') continue
       const x = X(k.at)
       if (x < -8 || x > width + 8) continue
-      g.globalAlpha = cursor !== null && k.at > cursor ? 0.25 : 1
+      g.globalAlpha = cursor !== null && k.at > cursor ? 0.25 : isRewound(k, cursor) ? 0.4 : 1
       g.fillStyle = tk[MARKER_INFO[k.type].token]
       g.fillText(MARKER_INFO[k.type].glyph, x, my)
       out.push({ x1: x - 7, x2: x + 7, y1: AXIS_H, y2: AXIS_H + EVENTS_H, marker: k })
@@ -350,6 +360,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
     }
     return { hit: gap, x, y }
   }
+  const turnOf = (h: Hit | null): VizTurn | null => (h && 'marker' in h && h.marker.turn !== undefined ? (model.turns.find((t) => t.n === h.marker.turn) ?? null) : null)
   const idOf = (h: Hit | null) => (h && 'step' in h ? h.step.id : h && 'marker' in h ? h.marker.id : h ? `gap${h.x1}` : null)
 
   /** Zoom by `factor`, keeping the moment under pixel `px` where it is. */
@@ -461,10 +472,24 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
               drag.current = null
               if (d?.moved) return
               const { hit } = hitAt(e)
-              onSelect(hit && 'step' in hit ? hit.step : null)
+              const turn = turnOf(hit)
+              if (turn) onPrompt(turn)
+              else onSelect(hit && 'step' in hit ? hit.step : null)
             }}
-            onPointerLeave={() => {
+            onContextMenu={(e) => {
+              if (!onMenu) return
+              const { hit } = hitAt(e)
+              const turn = turnOf(hit)
+              const of = turn && turn.from !== 'notice' ? { turn } : hit && 'step' in hit ? { step: hit.step } : null
+              if (!of) return
+              e.preventDefault()
+              setTip(null)
+              onMenu({ x: e.clientX, y: e.clientY }, of)
+            }}
+            onPointerLeave={(e) => {
               if (drag.current) return
+              // Into the tip, which holds Rewind to here.
+              if (e.relatedTarget instanceof Element && e.relatedTarget.closest('.viz-tip')) return
               hover.current = null
               setTip(null)
               requestAnimationFrame(() => draw.current())
@@ -480,14 +505,14 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
               e.preventDefault()
             }}
           />
-          {tip && <Tip tip={tip} width={width} now={now} live={live} lanes={model.lanes} cwd={cwd} />}
+          {tip && <Tip tip={tip} width={width} now={now} live={live} lanes={model.lanes} cwd={cwd} turn={turnOf(tip.hit)} upTo={cursor} onRewind={onRewind} onLeave={() => setTip(null)} />}
         </div>
       </div>
     </div>
   )
 }
 
-function Tip({ tip, width, now, live, lanes, cwd }: { tip: { hit: Hit; x: number; y: number }; width: number; now: number; live: boolean; lanes: VizLane[]; cwd: string }) {
+function Tip({ tip, width, now, live, lanes, cwd, turn, upTo, onRewind, onLeave }: { tip: { hit: Hit; x: number; y: number }; width: number; now: number; live: boolean; lanes: VizLane[]; cwd: string; turn: VizTurn | null; /** Replay's moment. */ upTo: number | null; onRewind?: (t: VizTurn) => void; onLeave: () => void }) {
   const h = tip.hit
   const style = { left: Math.max(4, Math.min(tip.x + 10, width - 330)), top: tip.y + 6 }
   if ('gap' in h)
@@ -499,19 +524,35 @@ function Tip({ tip, width, now, live, lanes, cwd }: { tip: { hit: Hit; x: number
         </div>
       </div>
     )
-  if ('marker' in h)
+  if ('marker' in h) {
+    const can = !!onRewind && canRewind(turn)
+    // Right under the marker, no gap: the pointer can move into it to press the button.
     return (
-      <div className="viz-tip" style={style}>
+      <div className={`viz-tip${can ? ' act' : ''}`} style={can ? { left: Math.max(4, Math.min(tip.x - 24, width - 330)), top: tip.y - 2 } : style} onPointerLeave={can ? onLeave : undefined}>
         <b style={{ color: `var(--${MARKER_INFO[h.marker.type].token})` }}>
           {MARKER_INFO[h.marker.type].glyph} {MARKER_INFO[h.marker.type].name}
         </b>
         <span className="viz-tip-at">{clock(h.marker.at, true)}</span>
         <div className="viz-tip-text">{h.marker.text}</div>
+        {isRewound(h.marker, upTo) && <div className="viz-tip-sub">Rewound: no longer in the conversation</div>}
+        {can && (
+          <button
+            className="btn"
+            onClick={() => {
+              onLeave()
+              onRewind(turn)
+            }}
+          >
+            Rewind to here…
+          </button>
+        )}
       </div>
     )
+  }
   const s = h.step
+  const gone = isRewound(s, upTo)
   const lane = lanes.find((l) => l.id === s.lane)
-  const took = s.end !== null ? formatSpan(s.end - s.start) : live ? `running for ${formatSpan(Math.max(0, now - s.start))}` : 'no result'
+  const took = s.end !== null ? formatSpan(s.end - s.start) : live && !gone ? `running for ${formatSpan(Math.max(0, now - s.start))}` : 'no result'
   return (
     <div className="viz-tip" style={style}>
       <b>
@@ -527,6 +568,7 @@ function Tip({ tip, width, now, live, lanes, cwd }: { tip: { hit: Hit; x: number
       {s.label && <div className="viz-tip-text mono">{shortLabel(s.label, cwd)}</div>}
       {s.error && <div className="viz-tip-err">{s.denied ? 'Refused: ' : 'Error: '}{s.error}</div>}
       <div className="viz-tip-sub">
+        {gone && 'Rewound · '}
         {KIND_INFO[s.kind].name}
         {lane && lane.kind !== 'main' && ` · ${lane.name}`} · click for the full input and output
       </div>
