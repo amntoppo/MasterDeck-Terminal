@@ -112,6 +112,12 @@ import {
   cloneOptions,
 } from "@shared/clone";
 import { ModCatalog, ModOff } from "./modOff";
+import { TeamHidden } from "./teamHidden";
+import { TeamPresencePublisher } from "./teamPresence";
+import { TeamClient } from "./teams";
+import { presenceEntries } from "@shared/teamPresence";
+import { primaryRepo } from "@shared/appConfig";
+import type { TeamInfo } from "@shared/remote";
 import { SessionGroupStore } from "./sessionGroups";
 import { SharedPrStore } from "./sharedPrs";
 import { byPr, sharedMessage, sharedPrUrl, type SharedOutbox, type SharedPart, type SharedPrOp } from "@shared/sharedPr";
@@ -416,6 +422,11 @@ const superseded = new Superseded(join(paths.home, "superseded-sessions.json"));
 // The sessions Clone started (#136): never superseding their original.
 const clones = new CloneStore(join(paths.home, "session-clones.json"));
 const modOff = new ModOff(join(paths.home, "mod-off.json"));
+// Teams (#143): the sessions hidden from them, what the backend said the teams are, and this Mac's presence.
+const teamHidden = new TeamHidden(join(paths.home, "team-hidden.json"));
+let myTeams: TeamInfo[] | null = null;
+const teamPresence = new TeamPresencePublisher({ send: (entries) => cloud?.sendPresence(entries) ?? false });
+const teamClient = new TeamClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) });
 /** The session list's tabs (#146). */
 const sessionGroups = new SessionGroupStore(join(paths.home, "session-groups.json"));
 // Shared PRs (Details → GitHub → Shared PR): a main session and contributor sessions on one PR.
@@ -1252,6 +1263,9 @@ const sources = new Sources(
       if (state.sessions.length) modOff.prune(new Set(state.sessions.map((s) => s.key)));
     }
     state.modOff = modOff.all();
+    if (sources.isHealthy("agents") && state.sessions.length) teamHidden.prune(new Set(state.sessions.map((s) => s.key)));
+    state.teamHidden = teamHidden.all();
+    if (myTeams) state.teams = myTeams;
     // Done sessions are still listed, so a stopped one keeps its tab until it is removed. A session
     // started into a tab (#171) is put there before this state goes out.
     if (sources.isHealthy("agents") && state.sessions.length) {
@@ -1316,6 +1330,22 @@ const sources = new Sources(
       if (!SMOKE) void scheduler.tick();
     }
     // The remote line must never break the state callback (notifications, badge, auto-open below).
+    try {
+      // Board presence: only from a real session list, or a failed read would tell the team everything stopped.
+      if (sessionsLoaded && sources.isHealthy("agents"))
+        teamPresence.onEntries(
+          presenceEntries({
+            sessions: state.sessions,
+            lastActivity: state.lastActivity,
+            needsYou: new Set(state.inbox.open.flatMap((i) => (i.item.sessionKey ? [i.item.sessionKey] : []))),
+            hidden: teamHidden.set(),
+            primaryRepo: primaryRepo(state.config),
+            primaryLogin: primaryLogin(state.config),
+          }),
+        );
+    } catch (e) {
+      console.error(`team presence: ${String(e)}`);
+    }
     try {
       // Not before the session list: an empty one would wipe what the phone and web still show.
       if (sessionsLoaded) cloud?.push(toRemoteSnapshot(state, app.getVersion()));
@@ -2000,6 +2030,8 @@ function syncRemote(): void {
   cloud?.stop();
   cloud = null;
   cloudKey = key;
+  // Another account, or none: nothing of the last one's teams stays.
+  teamClient.forget();
   sources.setExternalItems([]);
   if (!key) {
     sources.setRemote(remoteStatusWhenOff(s, !!token));
@@ -2027,6 +2059,16 @@ function syncRemote(): void {
     // Channels only: approval requests survive a blip and complete after the reconnect.
     onDisconnect: () => bridge!.dropChannels(),
     onClients: (c) => sources.setRemoteClients(c),
+    onTeams: (t) => {
+      const was = JSON.stringify(myTeams);
+      myTeams = t;
+      teamPresence.onTeams(t);
+      if (JSON.stringify(t) !== was) {
+        teamClient.forget();
+        sources.changed();
+      }
+    },
+    onPresenceRetry: () => teamPresence.retry(),
   });
   cloud.start();
   if (latest && sessionsLoaded) cloud.push(toRemoteSnapshot(latest, app.getVersion()));
@@ -4364,6 +4406,18 @@ function registerIpc(): void {
     if (!modOff.set(key, mod, on)) return { ok: false, message: "Could not save the choice." };
     sources.changed();
     return { ok: true, message: `${mod} is ${on ? "on" : "off"} in this session.` };
+  });
+  // Settings → Team (#143). The backend decides who may do what; `teamRequest` keeps the calls to a fixed set.
+  reg.handle(CH.teamsList, () => teamClient.list());
+  reg.handle(CH.teamGet, (_e, id: unknown) => teamClient.get(id));
+  reg.handle(CH.teamAct, (_e, op: unknown) => teamClient.act(op));
+  reg.handle(CH.teamPresence, (_e, tickets: unknown) => teamClient.presence(tickets));
+  // Session menu → Hide from team: in effect with the next state, which publishes the set without it.
+  reg.handle(CH.teamHide, (_e, key: unknown, hidden: unknown) => {
+    if (typeof key !== "string" || typeof hidden !== "boolean" || !(latest?.sessions ?? []).some((s) => s.key === key)) return { ok: false, message: "That session is not listed." };
+    if (!teamHidden.hide(key, hidden)) return { ok: false, message: "Could not save the choice." };
+    sources.changed();
+    return { ok: true, message: hidden ? "Hidden from your teams." : "Your teams can see this session’s ticket again." };
   });
   // Details → GitHub → Shared PR; the op is checked by applySharedOp. A join must name a running session.
   reg.handle(CH.sharedPrAct, (_e, op: unknown) => {

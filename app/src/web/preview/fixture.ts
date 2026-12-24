@@ -243,6 +243,13 @@ export function fixtureState(noBoard = false): AppState {
       },
     },
     modOff: { [SESSIONS[0].key]: ['blast-radius', 'masterdeck-alerts'] },
+    // Teams (#143): signed in and in two teams, so Settings → Team and the Board's chips show.
+    account: { kind: 'signedIn', email: 'you@acme.test', provider: 'github', deviceId: 'preview-mac' },
+    teams: [
+      { id: 'team-web', name: 'acme web', role: 'admin', sharePresence: true },
+      { id: 'team-ops', name: 'acme ops', role: 'member', sharePresence: false },
+    ],
+    teamHidden: [],
     sessionGroups: {
       groups: [
         { id: 'g00000001', name: 'Web' },

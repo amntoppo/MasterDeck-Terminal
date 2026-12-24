@@ -8,6 +8,19 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Teams and Board presence (#143): open points (2026-12-24)
+
+- **Not checked on real machines.** Two Macs, two real accounts, a real invite mail, the chips on
+  a real Board, the web app over the bridge, a phone, Windows. Checked: the suites, the web preview,
+  and the app's line, publisher and team client against a local backend.
+- **The backend half must be deployed first.** Until then Settings → Team says teams are not
+  available, nothing is published and the Board asks nothing (no `teams` message arrives).
+- **The session row does not show that a session is hidden from the team**; only its menu's tick does.
+- **Nothing tells you when you were added to or removed from a team** (no Needs-you item).
+- **Presence needs Remote on.** With Remote off the Board's chips are not read either, though the
+  read is plain REST: `AppState.teams` comes over the line. A read of `/v1/teams` at start would lift that.
+- **Parts 2 and 3** are their own issues: share a session read-only (#214), hand over a session (#215).
+
 ## Windows paths in Visualize: open point (2026-12-24)
 
 - **On Windows the Files view and a step's details take every file as outside the session's folder**

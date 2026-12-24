@@ -229,6 +229,10 @@ export interface AppState {
   held?: import("./heldMessages").HeldView[];
   /** The mods switched off per session (Session.key → plugin names), from Tools → Mods (`mod-off.json`). */
   modOff?: Record<string, string[]>;
+  /** The account's teams as the backend last said (#143); absent while the line is down or the server has no teams. */
+  teams?: import("./remote").TeamInfo[];
+  /** Session keys hidden from the teams (`team-hidden.json`). */
+  teamHidden?: string[];
   /** The session list's tabs and which session is in which (`session-groups.json`, #146); set in the state callback. */
   sessionGroups?: import("./sessionGroups").SessionGroups;
   /** Shared PRs: a main session and contributor sessions on one PR (`shared-prs.json`); set in the state callback. */

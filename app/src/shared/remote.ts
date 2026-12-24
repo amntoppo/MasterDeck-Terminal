@@ -201,6 +201,48 @@ export interface RemoteSnapshot {
   prLive: Record<string, { number: number; title: string | null; state: string; ci: string | null; reviewDecision: string | null; isDraft: boolean }>
 }
 
+// ---- Teams and Board presence ----
+
+export const PRESENCE_MAX = 100
+/** owner/name, lower case: presence always names the repository in full. */
+export const PRESENCE_REPO_RE = /^[a-z0-9-]{1,39}\/[a-z0-9][a-z0-9._-]{0,99}$/
+export const PRESENCE_STATES = ['working', 'waiting', 'idle'] as const
+export type PresenceState = (typeof PRESENCE_STATES)[number]
+
+/** One linked session as its team sees it: the ticket, a state and a time. Nothing else. */
+export const PresenceEntry = z.strictObject({
+  repo: z.string().regex(PRESENCE_REPO_RE),
+  number: z.number().int().positive(),
+  state: z.enum(PRESENCE_STATES),
+  /** Last activity (ms), rounded down to the minute by the Mac. */
+  at: z.number().int().nonnegative(),
+  /** The GitHub login the session works as, when known. */
+  login: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/).optional(),
+})
+export type PresenceEntry = z.infer<typeof PresenceEntry>
+
+/** A team as its member's Mac knows it. */
+export interface TeamInfo {
+  id: string
+  name: string
+  role: 'admin' | 'member'
+  /** The member's own switch: off means the server keeps none of their presence for this team. */
+  sharePresence: boolean
+}
+
+/** A teammate on a ticket, as POST /v1/presence/query answers. */
+export interface TeamPresence {
+  teamId: string
+  team: string
+  userId: string
+  name: string
+  login: string | null
+  repo: string
+  number: number
+  state: PresenceState
+  at: number
+}
+
 // ---- Messages ----
 
 export const DesktopMsg = z.discriminatedUnion('t', [
@@ -252,6 +294,12 @@ export const DesktopMsg = z.discriminatedUnion('t', [
   /** The Mac's nonce for a browser request (spec §1 step 4); the browser has already committed to its key. */
   z.object({ t: z.literal('browserNonce'), id: browserId, macPublicKey: z.string().regex(PUBKEY_RE), nonce: z.string().regex(NONCE_RE) }),
   z.object({ t: z.literal('browserClose'), b: browserId }),
+  /**
+   * Board presence for the Mac's teams (2026-12-24): the WHOLE set of this Mac's linked sessions, not a change.
+   * Sent only after a `teams` message on this connection. Strict: a field not listed here is refused, so
+   * nothing else about a session can reach a team.
+   */
+  z.object({ t: z.literal('presence'), entries: z.array(PresenceEntry).max(PRESENCE_MAX) }),
 ])
 export type DesktopMsg = z.infer<typeof DesktopMsg>
 
@@ -281,6 +329,11 @@ export type ServerToDesktop =
   | { t: 'browserRevoked'; id: string }
   /** Protocol 3: the remote clients now connected (newest first, at most 50); sent after welcome and on every change. */
   | { t: 'clients'; clients: LiveClient[] }
+  /**
+   * Protocol 3 (2026-12-24): the account's teams, sent after welcome and on every change (also when empty).
+   * A Mac sends `presence` only after it has had this on the connection: an older server never sends it.
+   */
+  | { t: 'teams'; teams: TeamInfo[] }
 
 export const ClientMsg = z.discriminatedUnion('t', [z.object({ t: z.literal('resync') })])
 export type ClientMsg = z.infer<typeof ClientMsg>

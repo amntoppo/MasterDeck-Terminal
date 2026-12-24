@@ -105,6 +105,9 @@ import type { TicketSettings } from "@shared/ticketSettings";
 import { TicketSettingsBar } from "./TicketSettingsBar";
 import { whileBusy } from "@shared/busy";
 import type { ResumeTarget } from "@shared/resumeOpen";
+import { chipKey, type TeamChip } from "@shared/teamPresence";
+import { useTeamChips } from "../teamChips";
+import { TeamChips } from "./TeamChips";
 
 interface Props {
   state: AppState;
@@ -465,6 +468,13 @@ export function BoardView({
         : { assignees: [], labels: [], milestones: [] },
     [b, me, state.users, acct, primary],
   );
+
+  // Teammates on the tickets on screen (#143): asked only for someone in a team, only while the Board shows.
+  const teamTickets = useMemo(
+    () => (shown?.cards ?? []).map((c) => ({ repo: fullRepo(c.repo).toLowerCase(), number: c.number })).filter((t) => t.repo.includes("/")),
+    [shown],
+  );
+  const teamChips = useTeamChips((state.teams?.length ?? 0) > 0 && can("teamPresence"), teamTickets);
 
   // A refresh that rejects must not leave the tab on "Loading board…".
   const refresh = () => whileBusy(setRefreshing, () => deck().refresh());
@@ -1266,6 +1276,7 @@ export function BoardView({
                         onClick={() => onCard(c)}
                         onResumed={onResumed}
                         note={ticketNote(notes ?? [], c.repo, c.number)}
+                        team={teamChips[chipKey(fullRepo(c.repo), c.number)]}
                         onNote={
                           onNote && can("notesList")
                             ? () => onNote(ticketOf(c))
@@ -1445,8 +1456,11 @@ function Card({
   onClick,
   onResumed,
   note,
+  team,
   onNote,
 }: {
+  /** Teammates with a session on this ticket (#143); absent: none, or not in a team. */
+  team?: TeamChip[];
   card: BoardCard;
   state: AppState;
   me: string | null;
@@ -1548,6 +1562,7 @@ function Card({
         )}
       </div>
       <div className="bcard-title">{card.title}</div>
+      {team && <TeamChips chips={team} now={now} />}
       {(card.labels.length > 0 || card.type || chips.length > 0) && (
         <div className="bcard-labels">
           {chips.map((ch) => (

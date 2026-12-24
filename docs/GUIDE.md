@@ -1989,6 +1989,34 @@ moves), and babysit-ticket's `tt.sh` and babysit-pr's poll loop when you run the
 babysit-pr's poll also got cheaper: one GraphQL and one REST call per poll, down from three
 GraphQL and two REST calls.
 
+## Teams
+
+A team is a group of people with MasterDeck accounts. On the Board, a card shows who in your
+teams has a session on that ticket, so two of you do not start on the same one.
+
+**What your team sees** about a session of yours that is linked to a ticket: the ticket, whether
+the session is working, waiting or idle, when it was last active, and your name and GitHub login.
+Nothing else: not the session's name, its folder, its conversation or its cost. Sessions with no
+ticket are never shown.
+
+- **Create a team**: Settings → **Team** → New team. You become its admin.
+- **Invite someone**: open the team, enter their email, **Send invite**. They get a link that
+  works for 7 days. Only the account with that address can join with it, and the page tells them
+  what the team will see before they join. **Revoke** ends an invite.
+- **Roles**: an admin invites, removes, renames and deletes; a member sees the team and can leave.
+  A team always keeps one admin.
+- **Share less**:
+  - **Share my Board presence**, per team: off means that team sees none of your sessions, and
+    what it had is removed at once.
+  - **Hide from team**, in a session's right-click menu: that one session is left out.
+  - Remote off, or the Mac closed: your sessions disappear from your team's Board after two minutes.
+- **On the Board**: a card with teammates on it shows their initials with a dot (green working,
+  amber waiting, grey idle). Hover for name, state, time and team. It refreshes once a minute
+  while the Board is on screen.
+
+Teams need a signed-in account with Remote on. You can be in up to 10 teams, each with up to 50
+people. You only see teammates on tickets your own Board shows.
+
 ## Several GitHub accounts
 
 For people who work for more than one organization with different GitHub accounts. Each account

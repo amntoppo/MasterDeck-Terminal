@@ -15,12 +15,14 @@ import { isDefaultOrder } from '@shared/railOrder'
 import { THEME_PREFS, THEMES, type ThemePref } from '@shared/themes'
 import type { UpdateState } from '@shared/updates'
 import { UpdatesPanel } from './Updates'
+import { TeamPanel } from './TeamPanel'
 
 export type SettingsSection = Section
-type Section = 'account' | 'general' | 'notifications' | 'alerts' | 'sessions' | 'meetings' | 'hooks' | 'remote' | 'keys' | 'updates' | 'about'
+type Section = 'account' | 'team' | 'general' | 'notifications' | 'alerts' | 'sessions' | 'meetings' | 'hooks' | 'remote' | 'keys' | 'updates' | 'about'
 
 const SECTIONS: [Section, string][] = [
   ['account', 'Account'],
+  ['team', 'Team'],
   ['general', 'General'],
   ['notifications', 'Notifications'],
   ['alerts', 'Needs you & alerts'],
@@ -52,7 +54,7 @@ export function SettingsView({
 }) {
   // Meetings are recorded on a Mac, from its own window (never the web app, never Windows); a browser never updates the Mac.
   const sections = SECTIONS.filter(
-    ([k]) => (k !== 'meetings' || (deck().platform === 'darwin' && can('meetingsSetup'))) && (k !== 'updates' || (!isWeb() && can('updateState'))),
+    ([k]) => (k !== 'team' || can('teamsList')) && (k !== 'meetings' || (deck().platform === 'darwin' && can('meetingsSetup'))) && (k !== 'updates' || (!isWeb() && can('updateState'))),
   )
   const [section, setSection] = useState<Section>(initial?.section ?? 'general')
   useEffect(() => {
@@ -104,6 +106,8 @@ export function SettingsView({
 
   const body: Record<Section, ReactNode> = {
     account: <AccountPanel account={state.account} />,
+    // Read from the server only while the section shows.
+    team: section === 'team' && sections.some(([k]) => k === 'team') ? <TeamPanel state={state} onAccount={() => setSection('account')} /> : null,
     general: (
       <>
         <Field label="Appearance" hint={isWeb() ? 'For this browser. System follows its light or dark mode.' : `System follows ${deck().platform === 'win32' ? 'Windows' : 'macOS'} light or dark mode.`}>

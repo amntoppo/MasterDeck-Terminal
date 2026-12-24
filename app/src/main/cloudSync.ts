@@ -1,6 +1,7 @@
 import WebSocket from 'ws'
 import { compare } from 'fast-json-patch'
-import { PROTOCOL_VERSION, type Command, type LiveClient, type DesktopMsg, type ExternalItem, type RemoteSnapshot, type ServerToDesktop } from '@shared/remote'
+import { PROTOCOL_VERSION, type Command, type LiveClient, type DesktopMsg, type ExternalItem, type PresenceEntry, type RemoteSnapshot, type ServerToDesktop, type TeamInfo } from '@shared/remote'
+import { cleanTeams } from '@shared/teamPresence'
 import { cleanLabel } from '@shared/deviceInfo'
 import { fitSnapshot, SNAPSHOT_LIMIT, volatileKey, type RemoteStatus } from '@shared/remoteSnapshot'
 import type { RemoteOutcome } from './remoteCommands'
@@ -50,6 +51,13 @@ export interface CloudSyncOpts {
   onDisconnect?: () => void
   /** The remote clients now connected (newest first, at most 50); [] when the line drops or stops. */
   onClients?: (c: LiveClient[]) => void
+  /**
+   * The account's teams (after each welcome and when they change); null when the line drops or
+   * stops. A server without teams never sends it: Board presence then stays unpublished.
+   */
+  onTeams?: (t: TeamInfo[] | null) => void
+  /** The server stored none of the presence it was sent: send the set again later. */
+  onPresenceRetry?: () => void
 }
 
 const CLIENTS_MAX = 50
@@ -130,6 +138,7 @@ export class CloudSync {
     this.set({ conn: 'off', message: null })
     this.o.onDisconnect?.()
     this.o.onClients?.([])
+    this.o.onTeams?.(null)
   }
 
   sendBrowser(m: Extract<DesktopMsg, { t: 'frame' | 'browserDecision' | 'browserNonce' | 'browserClose' }>): boolean {
@@ -143,6 +152,11 @@ export class CloudSync {
       this.debounce = null
       this.flush()
     }, this.o.debounceMs ?? 1000)
+  }
+
+  /** This Mac's Board presence, the whole set (#143). False when the line is not up. */
+  sendPresence(entries: PresenceEntry[]): boolean {
+    return this.send({ t: 'presence', entries } satisfies Extract<DesktopMsg, { t: 'presence' }>)
   }
 
   answerItem(itemId: string, answer: string, by: string): boolean {
@@ -316,6 +330,7 @@ export class CloudSync {
       this.ping = null
       this.o.onDisconnect?.()
       this.o.onClients?.([])
+      this.o.onTeams?.(null)
       if (code === 4003) return this.signedOut(String(reason) === 'account deleted' ? DELETED : undefined)
       if (code === 4005) this.set({ conn: 'error', message: 'Another Mac is connected to this account' })
       else if (code === 4001) this.set({ conn: 'error', message: String(reason) || 'protocol mismatch; update MasterDeck' })
@@ -404,6 +419,12 @@ export class CloudSync {
         if (!Array.isArray(m.clients)) this.o.log?.('remote: malformed clients ignored')
         else this.o.onClients?.(cleanClients(m.clients))
         return
+      case 'teams': {
+        const teams = cleanTeams(m.teams)
+        if (!teams) this.o.log?.('remote: malformed teams ignored')
+        else this.o.onTeams?.(teams)
+        return
+      }
       case 'command':
         this.enqueue(m.cmd)
         return
@@ -427,6 +448,7 @@ export class CloudSync {
         // A rejected snapshot is never acked; forget what is in flight so the next ack is not credited to it.
         if (m.code === 'bad_message' || m.code === 'too_large') this.resetAcks()
         if (m.code === 'protocol') this.set({ conn: 'error', message: m.message })
+        if (m.code === 'presence_retry') this.o.onPresenceRetry?.()
         return
       default:
         return

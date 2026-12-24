@@ -169,6 +169,22 @@ replies.
 - Desktop: `cleanClients` drops malformed entries, strips control/format chars (`cleanLabel`),
   caps at 50 → `sources.setRemoteClients` → `AppState.remoteClients`.
 
+### Teams and Board presence (#143)
+
+- A protocol-3 desktop gets `teams {teams: TeamInfo[]}` after `welcome` and whenever the account's
+  teams change (joined, left, a role, the share switch). `TeamInfo = {id, name, role, sharePresence}`.
+  `cleanTeams` checks it → `onTeams` → `AppState.teams` and the publisher. The line dropping gives
+  `onTeams(null)`. A server without teams never sends the message, so the Mac publishes nothing.
+- The Mac sends `presence {entries: PresenceEntry[]}`: the **whole set** of its sessions that are
+  linked to a ticket, `PresenceEntry = {repo, number, state: working|waiting|idle, at, login?}`
+  (≤ 100). The server refuses a message with any other field. When it goes is `sendPlan`
+  (`shared/teamPresence.ts`): never before `teams` arrived on this connection, never while no team
+  has the share switch on, at once for the first set of a connection, then at most every 10 s, and
+  a set that differs only in its times at most every 5 min. `error presence_retry` (the server
+  stored nothing) sends the set again after a minute.
+- Teammates' presence is not on this line: the Board asks with REST (`POST /v1/presence/query`,
+  the Mac's device token, the tickets on screen). Details: ARCHITECTURE "Teams and Board presence".
+
 ### Desktop ↔ backend messages (`/v1/desktop`)
 
 | Direction | `t` | Fields | Notes |
@@ -178,6 +194,7 @@ replies.
 | D→S | `snapshotPatch` | `base, ops[]` (add/remove/replace, ≤ 2000, ≤ 1 MB) | → `snapshotAck` / `snapshotNeeded` |
 | D→S | `result` | `cmdId, ok, status?: 'stale', message, data?` | one per command |
 | D→S | `itemAnswered` / `itemDismissed` | `itemId, answer, by` / `itemId` | external items |
+| D→S | `presence` | `entries: PresenceEntry[]` (≤ 100, the whole set) | only after `teams`; teams, #143 |
 | D→S | `ping` | | every 30 s |
 | D→S | `frame` / `browserClose` | `b, d` / `b` | browser bridge |
 | D→S | `browserDecision` / `browserNonce` | `id, allow` / `id, macPublicKey, nonce` | approval |
@@ -186,6 +203,7 @@ replies.
 | S→D | `items` | `items: ExternalItem[]` | the open list |
 | S→D | `snapshotAck` / `snapshotNeeded` | `v` / `reason` | |
 | S→D | `clients` | `clients: LiveClient[]` | protocol 3 |
+| S→D | `teams` | `teams: TeamInfo[]` | protocol 3; after `welcome` and on a change |
 | S→D | `open` / `close` / `frame` | `b, name, publicKey` / `b` / `b, d` | browser channel |
 | S→D | `browserRequest` / `browserReveal` / `browserRevoked` | `id, name, email, commit, expiresAt` / `id, publicKey, nonce` / `id` | approval |
 | S→D | `pong`, `error` | `code, message` | `protocol` code → error status |
@@ -193,7 +211,8 @@ replies.
 Clients on `/v1/live` get `snapshot {v, data, desktop}`, `patch {from, to, ops}`, `desktop`,
 `command {record}`, `item`, `error`, and may send `resync`. REST for clients: `/v1/snapshot`,
 `/v1/commands` (POST/GET/GET :id/DELETE :id), `/v1/items` (POST, GET :id, POST :id/answer,
-DELETE :id), `/v1/devices`, `/v1/callback-secret`.
+DELETE :id), `/v1/devices`, `/v1/callback-secret`, and for teams `/v1/teams*` and
+`/v1/presence/query` (the desktop calls these with its device token).
 
 ## 3. The browser bridge (Mac side of the web app)
 
