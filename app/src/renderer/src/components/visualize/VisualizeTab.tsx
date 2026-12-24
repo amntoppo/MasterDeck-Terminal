@@ -1,14 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { NO_VIZ_FILTER, replayStops, shortLabel, stepAt, todosAt, tokenSeries, vizRange, vizStats, type VizFilter, type VizStep } from '@shared/visualize'
+import { prMarkers } from '@shared/githubBar'
+import { MAIN, NO_VIZ_FILTER, replayStops, shortLabel, stepAt, todosAt, tokenSeries, vizRange, vizStats, type VizFilter, type VizStep } from '@shared/visualize'
 import { flowList, nowLine, storyRows, timelineSummary, type NowLine } from '@shared/vizView'
 import { TERMINAL_ID } from '@shared/sessionTabs'
-import type { Session } from '@shared/types'
+import type { AppState, Session } from '@shared/types'
 import { load, save } from '../../deck'
 import { sessionTabs } from '../../sessionTabsStore'
+import { useGithubBar } from '../../githubBar'
 import { useViz } from '../../viz'
 import { Figures } from './Figures'
 import { FilesMap } from './FilesMap'
 import { FilterMenu } from './FilterMenu'
+import { GithubBar } from './GithubBar'
 import { Icon } from './icons'
 import { MiniStrip } from './MiniStrip'
 import { NowBar } from './NowBar'
@@ -19,7 +22,7 @@ import { Timeline } from './Timeline'
 
 /**
  * A session's Visualize tab (#189, redesigned in #198): what the agent did, from its transcript. On
- * top what it is doing now or needs from you, then its figures, then one of three views: Timeline
+ * top what it is doing now or needs from you, then its ticket and PR (#197), its figures, then one of three views: Timeline
  * (when), Flow (why: to-do by to-do) and Files (what changed). In a narrow pane (beside the
  * terminal, a phone) the timeline is a thin strip, the figures fold and details open in place.
  * It reads only while it is on screen (useViz); hidden, it does nothing.
@@ -39,10 +42,11 @@ const PLAY_MS = 450
 /** Narrower than this, the compact layout. */
 const COMPACT_PX = 620
 
-export function VisualizeTab({ session, visible, contextPct }: { session: Session; visible: boolean; contextPct: number | null }) {
+export function VisualizeTab({ session, state, visible, contextPct }: { session: Session; state: AppState; visible: boolean; contextPct: number | null }) {
   const live = session.state !== 'done' && session.state !== 'suspended'
   const { model, loaded, error, asOf, retry } = useViz(session.key, visible, session.state)
   const now = live ? asOf : 0
+  const github = useGithubBar(session, state, visible)
   const [view, setView] = useState<View>(() => {
     const v = load<string>(VIEW_KEY, 'timeline')
     return VIEWS.some((x) => x.id === v) ? (v as View) : 'timeline'
@@ -113,6 +117,8 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
 
   const stats = useMemo(() => vizStats(model, now, live, cursor), [model, now, live, cursor])
   const range = useMemo(() => vizRange(model, now, live), [model, now, live])
+  // The PR's moments while the session ran: the Timeline has no place for others.
+  const prMoments = useMemo(() => prMarkers(github.detail, model.markers, MAIN).filter((m) => m.at >= range.start && m.at <= range.end), [github.detail, model.markers, range])
   const series = useMemo(() => tokenSeries(model, range, 48, cursor), [model, range, cursor])
   const todos = useMemo(() => todosAt(model, cursor), [model, cursor])
   const current = useMemo(() => stepAt(model, cursor), [model, cursor])
@@ -133,7 +139,7 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
   }
   useEffect(() => {
     if (!selected) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.backdrop') && close()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [selected])
@@ -176,8 +182,9 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
       ) : (
         <>
           <NowBar line={line} onAnswer={line.tone === 'ask' ? () => sessionTabs.activate(session.key, TERMINAL_ID) : undefined} more={figures} onMore={compact ? toggleFigures : undefined} />
-          {(!compact || figures) && figuresLine}
           {compact && <MiniStrip model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} summary={summary} onSelect={select} />}
+          <GithubBar session={session} state={state} github={github} visible={visible} />
+          {(!compact || figures) && figuresLine}
           <div className="viz-bar">
             <div className="viz-tabs" role="tablist" aria-label="View">
               {VIEWS.map((v) => (
@@ -230,7 +237,7 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
               </button>
             </div>
           )}
-          {view === 'timeline' && !compact && <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={select} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} summary={summary} />}
+          {view === 'timeline' && !compact && <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={select} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} extra={prMoments} summary={summary} />}
           {view === 'files' ? (
             <FilesMap
               key={session.key}

@@ -1143,7 +1143,7 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   `usePull` only while the tab is on screen (3 s, and on a session state change); a hidden tab
   does nothing. `VISUALIZE_ID` is a pseudo-tab: never stored in a session's `tabs`, only `active`
   may name it (`shared/sessionTabs.ts`). From the top: `NowBar` (`nowLine`: what runs, or what needs
-  the user, with **Answer in Terminal**), `Figures`, the bar (views, `FilterMenu`, Replay), then the
+  the user, with **Answer in Terminal**), `GithubBar`, `Figures`, the bar (views, `FilterMenu`, Replay), then the
   view. `Timeline` is one canvas drawn on change (colours read from the theme's tokens, redrawn on a
   theme switch); `TimeScale` folds idle gaps over 3 minutes into narrow columns, where waiting on a
   background command or on a question's answer counts as idle.
@@ -1158,6 +1158,18 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   (`md.viz.figures`), and a step's details in place under its row instead of beside the list.
 - **Replay** (`replayStops`, `stepAt`) recomputes the figures, the to-do list (`todosAt`), the lists
   and the files up to the cursor; its interval runs only while playing.
+- **The GitHub bar** (#197; `visualize/GithubBar.tsx`, `renderer/src/githubBar.ts`,
+  `shared/githubBar.ts`). It reads through `prDetail`, the reader of Session details → GitHub, which
+  gained `pr` (`PrFacts`), `outdated` threads, thread ids and each check's `required` and `at`: all
+  optional, so an older Mac's answer still draws. `behind` compares the base with `refs/pull/N/head`,
+  which also works for forks. `useGithubBar` asks with `fresh` (past the one-minute cache, one
+  GraphQL point) while the tab is on screen: at once, when `prLive` or the PR's watch changed, and
+  every minute. An answer the cache gave because GitHub is paused is a failed read, so "Checked"
+  stays true. `prPending` decides what the PR waits for (required checks only, or every check
+  when none is required), `askMessage` writes what a button offers, and `AskDialog` sends it with
+  `sendText` after the user has read it. `prMarkers` are drawn over the Timeline and are never in
+  the `VizModel`: figures and replay stay the transcript's. `TicketDialog` links with `linkSession`.
+  Dialogs are drawn in `.app`: `.viz` is a size container, which would hold a fixed one inside it.
 - **Colours**: four families (`FAMILIES`), one token each in `KIND_INFO`: blue looks something up,
   green changes files, purple is a subagent, grey is the rest. Orange is kept for what needs the
   user and red for failures. Text on a tint is `--text-3` or stronger; `vizView.test.ts` checks

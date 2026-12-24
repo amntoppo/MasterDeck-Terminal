@@ -2215,7 +2215,8 @@ button.dash-kpi:hover { background: var(--bg-4); }
    failed. Text on a tint is --text-3 or stronger (vizView.test.ts checks the contrast). */
 .stab.visualize .stab-icon { color: var(--accent); font-size: 12px; }
 .stab.visualize { padding-right: 10px; }
-.viz { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); color: var(--text); font-size: 13px; line-height: 18px; }
+.viz { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; background: var(--bg); color: var(--text); font-size: 13px; line-height: 18px; container-type: inline-size; }
+.viz { --t-ok: var(--green); --t-wait: var(--amber); --t-bad: var(--red); --t-info: var(--accent); --t-done: var(--purple); --t-off: var(--muted); }
 .viz .mono { font-family: var(--mono); font-size: 12px; }
 .viz .bad { color: var(--red); }
 .viz .warn { color: var(--orange); }
@@ -2249,6 +2250,30 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz-now-text span { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viz-now.tone-ask .viz-now-text span { color: var(--text-3); }
 .viz-now-time { font-size: 20px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* The GitHub line (issue 197): ticket, PR and what it waits for; its details open under it. */
+.viz-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 16px; border-top: 1px solid var(--line); color: var(--text); flex: none; }
+.viz-gh-ref { border: none; background: none; padding: 0; color: var(--text); font: 12px var(--mono); cursor: pointer; white-space: nowrap; }
+.viz-gh-ref:hover { color: var(--accent); text-decoration: underline; }
+.viz-gh-muted { color: var(--muted); }
+.viz-gh-warn { color: var(--amber); }
+.viz-gh-card { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr) minmax(0, 1fr); gap: 16px 24px; padding: 8px 16px 12px; border-top: 1px solid var(--line); background: var(--bg-2); color: var(--text-2); flex: 0 1 auto; min-height: 90px; max-height: 50%; overflow: auto; user-select: text; }
+.viz-gh-card section { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.viz-gh-card section > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; }
+.viz-gh-card b { color: var(--text); font-weight: 600; }
+.viz-gh-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.viz-gh-line.viz-lines { text-align: left; }
+.viz-gh-line.viz-lines .add { color: var(--green); }
+.viz-gh-line.viz-lines .del { color: var(--red); }
+.viz-gh-branches { font-size: 12px; }
+.viz-gh-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); flex: none; }
+.viz-gh-pending { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.viz-gh-pending:last-child { border-bottom: none; padding-bottom: 0; }
+.viz-gh-pending .btn { flex: none; }
+.viz-gh-what { flex: 1; min-width: 0; }
+.dialog .suggest .viz-gh-pick { width: 100%; border: none; color: inherit; font: inherit; text-align: left; }
+.dialog .suggest .viz-gh-pick:not(.active, :hover) { background: none; }
+.viz-gh .viz-select { max-width: 260px; padding: 3px 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 
 .viz-figs-box { flex: none; border-top: 1px solid var(--line); }
 .viz-figs { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 8px 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -2394,10 +2419,14 @@ button.dash-kpi:hover { background: var(--bg-4); }
 }
 
 /* A narrow pane: beside the terminal, or a phone. */
+@container (max-width: 760px) {
+  .viz-gh-card { grid-template-columns: minmax(0, 1fr); max-height: 36%; }
+}
+.viz.compact .viz-gh { padding: 6px 12px; }
+.viz.compact .viz-gh-card { padding: 8px 12px 12px; }
 .viz.compact .viz-now { flex-wrap: wrap; padding: 12px; }
 .viz.compact .viz-now-text { flex: 1 1 0; }
 .viz.compact .viz-answer { flex: 1 1 100%; justify-content: center; }
-.viz.compact .viz-figs-box { border: none; }
 .viz.compact .viz-figs { gap: 2px 14px; padding: 8px 12px; }
 .viz.compact .viz-more { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 2px 12px; padding: 0 12px 10px; }
 .viz.compact .viz-more .viz-facts { display: contents; }

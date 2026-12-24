@@ -69,6 +69,7 @@ export function parseCards(raw: unknown): BoardCard[] {
       labels: strs(c.labels),
       milestone: str(c.milestone),
       type: str(c.type),
+      ...(str(c.sprint) ? { sprint: str(c.sprint)! } : {}),
       // An issue of an account with no board: facts only (its column comes from deriveBoard).
       ...(c.derived === true ? { derived: true as const, state: c.state === 'CLOSED' ? ('CLOSED' as const) : ('OPEN' as const), closedAt: str(c.closedAt) } : {}),
       // Repository view: the boards that hold the issue (never on a card of `master board`).

@@ -501,13 +501,22 @@ and after it has finished, read from the session's own conversation file on your
 
 - **The top line** says what the session is doing now and for how long. When it needs you it turns
   orange, with **Answer in Terminal**.
+- **The GitHub line** under it: the session's ticket and its column, its pull request (draft, open,
+  merged, closed) and what the PR waits for: changes requested, failing checks, conflicts,
+  unresolved threads, a review not done yet, commits behind its base. **Show details** opens the
+  rest: branches, size, checks with their logs, the ticket's sprint, labels and assignees.
+  **Ask to fix**, **Ask to update** and **Send to session** show the message first; change it and
+  press **Send**. With several PRs, pick one in the list. No ticket yet: **Link a ticket**. It is
+  read again every minute, and when the PR changes, while the tab is on screen. When a PR has
+  required checks, only those count as waiting; the others are in the details.
 - **The figures** below it: to-dos done, steps, failures and refused permissions, tokens, cost and
   how full the context is. **More** adds the working time, turns, subagents, commits, retries,
   compactions, tokens over time and the to-do list.
 - **Timeline**: one row for the main agent, one per subagent and one for background commands. A
   block is one step; the **Events** row marks your messages, MasterDeck's messages, background work
   reporting back, errors and retries, refused permissions, compactions, commits, pushes and pull
-  requests (hover one to read it). Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or scroll
+  requests, and from GitHub reviews, finished checks (of the latest commit) and the merge (hover one
+  to read it). Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or scroll
   sideways to move; ← → + − 0 on the keyboard. Under it, every step as a list, under the message it
   belongs to; files read one after another fold into one row.
 - **Flow**: the same steps under the to-do they were for, with each to-do's state. A closed to-do
@@ -526,7 +535,7 @@ and after it has finished, read from the session's own conversation file on your
 - In a narrow pane or on a phone the timeline is a thin strip, the figures open with the button on
   the top line, and a step's details open under it.
 
-The web app has the same tab, read only. Nothing is read while the tab is not on screen.
+The web app has the same tab. Nothing is read while the tab is not on screen.
 
 ## Keeping many sessions moving
 
