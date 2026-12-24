@@ -41,6 +41,14 @@ describe('StateParts', () => {
     }
   })
 
+  it('a window that read a state whole is sent what differs from that state', () => {
+    const parts = new StateParts()
+    parts.next(st({ sessions: [1], note: 'a' }))
+    // A state the window never got as a part, but then read whole.
+    parts.next(st({ sessions: [1], note: 'b' }))
+    expect(parts.next(st({ sessions: [1], note: 'a' }))).toEqual({ set: { note: 'a' }, gone: [] })
+  })
+
   it('applyPart leaves the earlier state as it was', () => {
     const base = st({ sessions: [1], board: { a: 1 } })
     const out = applyPart(base, { set: st({ sessions: [2] }), gone: ['board'] })

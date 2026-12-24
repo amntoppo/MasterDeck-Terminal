@@ -3061,7 +3061,19 @@ function workspaceFolders(): string[] {
 }
 
 function registerIpc(): void {
-  reg.handle(CH.getState, (e) => (latest && isRemote(e) ? webState(latest) : latest));
+  reg.handle(CH.getState, (e) => {
+    if (latest && isRemote(e)) return webState(latest);
+    // The window now holds this state whole: its next part is what differs from it. (A state whose
+    // callback failed before `emitState` would otherwise leave the two a state apart.)
+    if (latest) {
+      try {
+        winState.next(latest);
+      } catch (err) {
+        console.error(`state parts: ${String(err)}`);
+      }
+    }
+    return latest;
+  });
   reg.handle(CH.approve, (_e, id: number) => cli.approve([id]));
   reg.handle(CH.reject, (_e, id: number) => cli.reject([id]));
   reg.handle(
