@@ -2232,7 +2232,6 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz-link:hover { text-decoration: underline; }
 .viz-link .viz-i { width: 12px; height: 12px; }
 .viz-ib { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 28px; height: 28px; padding: 0 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--text-2); font: inherit; font-size: 12px; cursor: pointer; flex: none; transition: border-color .15s, background .15s; }
-.viz-ib.wide { padding: 0 10px 0 8px; }
 .viz-ib:hover:not(:disabled) { border-color: var(--line-3); color: var(--text); }
 .viz-ib:disabled { opacity: .45; cursor: default; }
 .viz-ib.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
