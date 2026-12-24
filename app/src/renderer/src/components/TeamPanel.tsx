@@ -10,7 +10,7 @@ type Ask = { op: TeamOp; title: string; detail: string; button: string }
  * Settings → Team (#143): your teams, what you share with each, their members and invites.
  * Everything is read from and decided by MasterDeck's server; nothing here is kept on the Mac.
  */
-export function TeamPanel({ state, onAccount }: { state: AppState; onAccount: () => void }) {
+export function TeamPanel({ state, onAccount, onRemote }: { state: AppState; onAccount: () => void; onRemote: () => void }) {
   const me = state.account?.kind === 'signedIn' ? state.account.email.toLowerCase() : null
   const [teams, setTeams] = useState<TeamRow[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -108,6 +108,17 @@ export function TeamPanel({ state, onAccount }: { state: AppState; onAccount: ()
         A team sees, on its Board, that you have a session on a ticket: the ticket, whether the session is working, waiting or idle, when it was last active, and your
         name and GitHub login. Nothing else: not the session's name, its folder, its conversation or its cost. Hide a single session from its right-click menu.
       </p>
+      {/* Presence travels over the remote line: without it a team neither sees your sessions nor shows you theirs. */}
+      {state.remote?.conn !== 'connected' && (teams?.length ?? 0) > 0 && (
+        <p className="team-warn" role="status">
+          {state.remote?.conn === 'off' || !state.remote
+            ? 'Remote is off, so your sessions are not shared and the Board does not show teammates.'
+            : 'MasterDeck is not connected to its server, so your sessions are not shared and the Board does not show teammates.'}{' '}
+          <button className="btn" onClick={onRemote}>
+            Remote settings
+          </button>
+        </p>
+      )}
       {error && (
         <p className="team-error" role="alert">
           {error}{' '}

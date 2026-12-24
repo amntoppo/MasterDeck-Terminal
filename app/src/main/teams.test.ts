@@ -75,6 +75,32 @@ describe('TeamClient', () => {
     expect(await c.presence([])).toEqual({ ok: true, entries: [] })
     expect(calls).toHaveLength(5)
   })
+  it('a read that started before forget() is not shown or kept', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { c, calls } = client(async () => {
+      await gate
+      return answer(200, { entries: [{ teamId: 't1', team: 'a', userId: 'u1', name: 'Dana', login: null, repo: 'acme/web', number: 42, state: 'idle', at: 0 }] })
+    })
+    const early = c.presence([{ repo: 'acme/web', number: 42 }])
+    c.forget() // signed out
+    release()
+    expect(await early).toEqual({ ok: true, entries: [] })
+    await c.presence([{ repo: 'acme/web', number: 42 }])
+    expect(calls).toHaveLength(2)
+  })
+  it('a list or a team the window could not draw is cleaned', async () => {
+    const { c } = client((url) =>
+      url.endsWith('/v1/teams')
+        ? answer(200, { teams: [{ id: 't1' }, { id: '../x', name: 'bad' }, null] })
+        : answer(200, { id: 't1', name: 'acme web', role: 'admin', members: [{ userId: 'u1' }, { name: 'no id' }], invites: [{ id: 'i1', email: 'x@acme.test' }] }),
+    )
+    expect(await c.list()).toEqual({ ok: true, teams: [{ id: 't1', name: 'Team', role: 'member', sharePresence: false, members: 1 }] })
+    expect(await c.get('t1')).toEqual({
+      ok: true,
+      team: { id: 't1', name: 'acme web', role: 'admin', members: [{ userId: 'u1', name: '', email: '', role: 'member', joinedAt: 0 }], invites: [{ id: 'i1', email: 'x@acme.test', role: 'member', createdAt: 0, expiresAt: 0 }] },
+    })
+  })
   it('cleanPresence keeps the known fields only', () => {
     expect(cleanPresence('x')).toEqual([])
     expect(Object.keys(cleanPresence([{ repo: 'acme/web', number: 1, state: 'idle', cwd: '/secret' }])[0]).sort()).toEqual(['at', 'login', 'name', 'number', 'repo', 'state', 'team', 'teamId', 'userId'])

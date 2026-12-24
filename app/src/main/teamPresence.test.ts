@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { PresenceEntry, TeamInfo } from '@shared/remote'
-import { PRESENCE_RETRY_MS, PRESENCE_SEND_MS } from '@shared/teamPresence'
+import { PRESENCE_RETRY_MS, PRESENCE_SEND_MS, PRESENCE_UNKNOWN_MS } from '@shared/teamPresence'
 import { TeamPresencePublisher } from './teamPresence'
 
 const T: TeamInfo[] = [{ id: 't1', name: 'acme web', role: 'member', sharePresence: true }]
@@ -23,6 +23,7 @@ describe('TeamPresencePublisher', () => {
   })
 
   it('says nothing until the server sent teams, then sends the set once', () => {
+    p.onTeams(null)
     p.onEntries([E()])
     vi.advanceTimersByTime(60_000)
     expect(sent).toEqual([])
@@ -48,8 +49,8 @@ describe('TeamPresencePublisher', () => {
     expect(sent).toEqual([[E()], [E({ state: 'waiting' })]])
   })
   it('a dropped line starts over: the next teams message sends the set again', () => {
-    p.onTeams(T)
     p.onEntries([E()])
+    p.onTeams(T)
     p.onTeams(null)
     p.onEntries([E({ state: 'idle' })])
     expect(sent).toHaveLength(1)
@@ -67,9 +68,48 @@ describe('TeamPresencePublisher', () => {
     vi.advanceTimersByTime(600_000)
     expect(sent).toHaveLength(2)
   })
-  it('sends again after the pause when the server stored nothing', () => {
-    p.onTeams(T)
+  it('a team that starts sharing gets the set, though it did not change', () => {
     p.onEntries([E()])
+    p.onTeams(T)
+    vi.advanceTimersByTime(60_000)
+    const B: TeamInfo = { id: 't2', name: 'acme ops', role: 'member', sharePresence: false }
+    p.onTeams([...T, B]) // joined, not sharing: nothing to give it
+    vi.advanceTimersByTime(60_000)
+    expect(sent).toHaveLength(1)
+    p.onTeams([...T, { ...B, sharePresence: true }])
+    expect(sent).toEqual([[E()], [E()]])
+    // Right after a send it waits out the gap.
+    p.onTeams([...T, { ...B, sharePresence: true }, { id: 't3', name: 'x', role: 'member', sharePresence: true }])
+    expect(sent).toHaveLength(2)
+    vi.advanceTimersByTime(PRESENCE_SEND_MS)
+    expect(sent).toHaveLength(3)
+  })
+  it('nothing is sent before a set was built from a session list', () => {
+    p.onTeams(T)
+    p.onUnknown()
+    vi.advanceTimersByTime(600_000)
+    p.onUnknown()
+    expect(sent).toEqual([])
+    p.onEntries([])
+    expect(sent).toEqual([[]])
+  })
+  it('five minutes without a readable session list empties the set', () => {
+    p.onEntries([E()])
+    p.onTeams(T)
+    p.onUnknown()
+    vi.advanceTimersByTime(PRESENCE_UNKNOWN_MS - 1)
+    p.onUnknown()
+    expect(sent).toHaveLength(1)
+    vi.advanceTimersByTime(1)
+    p.onUnknown()
+    expect(sent).toEqual([[E()], []])
+    p.onEntries([E()])
+    vi.advanceTimersByTime(PRESENCE_SEND_MS)
+    expect(sent).toHaveLength(3)
+  })
+  it('sends again after the pause when the server stored nothing', () => {
+    p.onEntries([E()])
+    p.onTeams(T)
     p.retry()
     vi.advanceTimersByTime(PRESENCE_RETRY_MS - 1)
     expect(sent).toHaveLength(1)

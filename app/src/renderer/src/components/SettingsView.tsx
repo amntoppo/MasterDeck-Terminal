@@ -107,7 +107,7 @@ export function SettingsView({
   const body: Record<Section, ReactNode> = {
     account: <AccountPanel account={state.account} />,
     // Read from the server only while the section shows.
-    team: section === 'team' && sections.some(([k]) => k === 'team') ? <TeamPanel state={state} onAccount={() => setSection('account')} /> : null,
+    team: section === 'team' && sections.some(([k]) => k === 'team') ? <TeamPanel state={state} onAccount={() => setSection('account')} onRemote={() => setSection('remote')} /> : null,
     general: (
       <>
         <Field label="Appearance" hint={isWeb() ? 'For this browser. System follows its light or dark mode.' : `System follows ${deck().platform === 'win32' ? 'Windows' : 'macOS'} light or dark mode.`}>

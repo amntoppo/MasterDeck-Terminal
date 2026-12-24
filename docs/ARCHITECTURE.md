@@ -1079,8 +1079,13 @@ or conversation.
 session list and gives it to `TeamPresencePublisher` (`main/teamPresence.ts`), which sends it with
 `CloudSync.sendPresence` when `sendPlan` says so (REMOTE "Teams and Board presence"). Three ways
 to share less: the switch per team (Settings → Team; the server deletes what it had at once), a
-session's **Hide from team** (`TeamHidden` → `team-hidden.json`, pruned with the session list),
+session's **Hide from team** (`TeamHidden` → `team-hidden.json`, pruned with the session list;
+a resume's copy and a clone of a hidden session are hidden too, `carry`),
 and Remote off or the Mac offline (the server drops its entries after two minutes).
+The publisher sends nothing before a set was built from a real session list, sends the set again
+when another team starts sharing (the server stores a set only for the teams sharing when it
+arrives, `newlyShared`), and empties it after five minutes of states without a readable session
+list (`onUnknown`), so a failing `claude agents` does not leave "working" standing.
 
 **Reading.** Teammates' presence is not in `AppState`: it is other people's data and would grow
 the state every view and browser carries. `BoardView` asks through `useTeamChips`
@@ -1088,7 +1093,8 @@ the state every view and browser carries. `BoardView` asks through `useTeamChips
 minute while the Board shows and the window is visible (`usePull` with a period), at once when
 the set of tickets changes, and not at all for someone in no team. `TeamClient.presence`
 (`main/teams.ts`) keeps an answer 30 s and shares a read in flight, so the window and a browser
-tab cost one request. A failed read keeps the last answer for five minutes, then the chips go.
+tab cost one request; `forget()` (sign-out, another account, any change to a team) also drops a
+read still in flight, and what the server sends is cleaned field by field before the window gets it. A failed read keeps the last answer for five minutes, then the chips go.
 The server answers only for tickets the caller names, which leaves GitHub as the check on which
 tickets a person can see. `TeamChips.tsx` draws up to three initials with a state dot; the
 tooltip has name, login, state, time and team.
@@ -1097,7 +1103,9 @@ tooltip has name, login, state, time and team.
 account (its device token). The window never names a path: `teamRequest` (`shared/teams.ts`) turns
 one of eight ops into a fixed call and refuses an id that could bend one. The server decides who
 may do what; its refusal is shown as it is. Deleting, leaving and removing ask first in the panel
-(`teamOpConfirm`), the same on the Mac and in the web app. An invite goes by email from the server
+(`teamOpConfirm`), the same on the Mac and in the web app: there is no native dialog in main for
+these, so `teams:act` itself does not ask. While the remote line is not connected the panel says
+that nothing is shared and the Board shows no teammates. An invite goes by email from the server
 and is accepted in a browser, by the account that owns the address: the app has no accept call.
 
 Channels: `teams:list`, `teams:get`, `teams:act`, `teams:presence`, `teams:hide`, all open to the

@@ -34,12 +34,24 @@ describe('TeamHidden', () => {
     expect(bad.hide('aaaaaaaa', true)).toBe(false)
     expect(bad.set().has('aaaaaaaa')).toBe(false)
   })
+  it('a copy of a hidden session is hidden too; a copy of a shown one is not', () => {
+    const h = new TeamHidden(file())
+    h.hide('aaaaaaaa', true)
+    h.carry('aaaaaaaa', 'cccccccc')
+    h.carry('bbbbbbbb', 'dddddddd')
+    expect(h.all()).toEqual(['aaaaaaaa', 'cccccccc'])
+  })
   it('forgets sessions that are no longer listed', () => {
     const f = file()
     const h = new TeamHidden(f)
     h.hide('aaaaaaaa', true)
     h.hide('bbbbbbbb', true)
+    // Just hidden (a copy no poll has listed yet): kept.
     h.prune(new Set(['bbbbbbbb']))
+    expect(h.all()).toEqual(['aaaaaaaa', 'bbbbbbbb'])
+    // From an earlier run and no longer listed: forgotten.
+    const later = new TeamHidden(f)
+    later.prune(new Set(['bbbbbbbb']))
     expect(new TeamHidden(f).all()).toEqual(['bbbbbbbb'])
   })
 })

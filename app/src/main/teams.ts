@@ -22,6 +22,8 @@ const TIMEOUT_MS = 15_000
 export class TeamClient {
   private cache: { key: string; at: number; entries: TeamPresence[] } | null = null
   private asking: { key: string; p: Promise<TeamAnswer<{ entries: TeamPresence[] }>> } | null = null
+  /** Raised by forget(): a read that started before it is neither kept nor shared. */
+  private gen = 0
 
   constructor(private o: TeamClientOpts) {}
 
@@ -50,15 +52,15 @@ export class TeamClient {
     const r = await this.call('GET', '/v1/teams')
     if (!r.ok) return r
     const teams = (r.data as { teams?: unknown } | null)?.teams
-    return Array.isArray(teams) ? { ok: true, teams: teams as TeamRow[] } : { ok: false, message: 'The server sent an answer MasterDeck does not understand.' }
+    return Array.isArray(teams) ? { ok: true, teams: cleanRows(teams) } : { ok: false, message: 'The server sent an answer MasterDeck does not understand.' }
   }
 
   async get(id: unknown): Promise<TeamAnswer<{ team: TeamDetail }>> {
     if (!isTeamId(id)) return { ok: false, message: 'That team is not known.' }
     const r = await this.call('GET', `/v1/teams/${id}`)
     if (!r.ok) return r
-    const t = r.data as Partial<TeamDetail> | null
-    return t && typeof t.id === 'string' && Array.isArray(t.members) ? { ok: true, team: t as TeamDetail } : { ok: false, message: 'The server sent an answer MasterDeck does not understand.' }
+    const team = cleanDetail(r.data)
+    return team ? { ok: true, team } : { ok: false, message: 'The server sent an answer MasterDeck does not understand.' }
   }
 
   async act(op: unknown): Promise<TeamAnswer<{ id?: string; teamDeleted?: boolean }>> {
@@ -66,7 +68,7 @@ export class TeamClient {
     if (!q) return { ok: false, message: 'That is not something MasterDeck can ask for.' }
     const r = await this.call(q.method, q.path, q.body)
     if (!r.ok) return r
-    this.cache = null
+    this.forget()
     const d = r.data as { id?: unknown; teamDeleted?: unknown } | null
     return { ok: true, ...(typeof d?.id === 'string' ? { id: d.id } : {}), ...(d?.teamDeleted === true ? { teamDeleted: true } : {}) }
   }
@@ -82,9 +84,12 @@ export class TeamClient {
     const now = this.o.now?.() ?? Date.now()
     if (this.cache && this.cache.key === key && now - this.cache.at < PRESENCE_CACHE_MS) return { ok: true, entries: this.cache.entries }
     if (this.asking?.key === key) return this.asking.p
+    const gen = this.gen
     const p = (async (): Promise<TeamAnswer<{ entries: TeamPresence[] }>> => {
       const r = await this.call('POST', '/v1/presence/query', { tickets: list })
       if (!r.ok) return r
+      // Asked as an account that has since signed out, or before a change to a team: not for showing.
+      if (gen !== this.gen) return { ok: true, entries: [] }
       const entries = cleanPresence((r.data as { entries?: unknown } | null)?.entries)
       this.cache = { key, at: this.o.now?.() ?? Date.now(), entries }
       return { ok: true, entries }
@@ -100,6 +105,8 @@ export class TeamClient {
   /** Signed out, or another account: nothing read for the last one may be shown. */
   forget(): void {
     this.cache = null
+    this.asking = null
+    this.gen++
   }
 }
 
@@ -110,6 +117,33 @@ const sentence = (s: string) => {
 
 // eslint-disable-next-line no-control-regex
 const tidy = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f-\x9f]/g, '').slice(0, max) : '')
+
+const roleOf = (v: unknown): 'admin' | 'member' => (v === 'admin' ? 'admin' : 'member')
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+
+/** The teams list, row by row: the window draws these, so a row it could not draw is dropped here. */
+export function cleanRows(v: unknown[]): TeamRow[] {
+  const out: TeamRow[] = []
+  for (const x of v as Partial<TeamRow>[]) {
+    if (!x || !isTeamId(x.id)) continue
+    out.push({ id: x.id, name: tidy(x.name, 60) || 'Team', role: roleOf(x.role), sharePresence: x.sharePresence === true, members: Math.max(1, num(x.members)) })
+  }
+  return out
+}
+
+export function cleanDetail(v: unknown): TeamDetail | null {
+  const t = v as Partial<TeamDetail> | null
+  if (!t || !isTeamId(t.id) || !Array.isArray(t.members)) return null
+  const members = (t.members as Partial<TeamDetail['members'][number]>[])
+    .filter((m) => !!m && isTeamId(m.userId))
+    .map((m) => ({ userId: m.userId!, name: tidy(m.name, 80), email: tidy(m.email, 254), role: roleOf(m.role), joinedAt: num(m.joinedAt) }))
+  const invites = Array.isArray(t.invites)
+    ? (t.invites as Partial<NonNullable<TeamDetail['invites']>[number]>[])
+        .filter((i) => !!i && isTeamId(i.id))
+        .map((i) => ({ id: i.id!, email: tidy(i.email, 254), role: roleOf(i.role), createdAt: num(i.createdAt), expiresAt: num(i.expiresAt) }))
+    : undefined
+  return { id: t.id, name: tidy(t.name, 60) || 'Team', role: roleOf(t.role), members, ...(invites ? { invites } : {}) }
+}
 
 /** What the server sent, field by field: names are drawn in the window. */
 export function cleanPresence(v: unknown): TeamPresence[] {

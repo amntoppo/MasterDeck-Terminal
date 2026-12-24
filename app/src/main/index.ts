@@ -1332,6 +1332,7 @@ const sources = new Sources(
     // The remote line must never break the state callback (notifications, badge, auto-open below).
     try {
       // Board presence: only from a real session list, or a failed read would tell the team everything stopped.
+      if (sessionsLoaded && !sources.isHealthy("agents")) teamPresence.onUnknown();
       if (sessionsLoaded && sources.isHealthy("agents"))
         teamPresence.onEntries(
           presenceEntries({
@@ -2506,6 +2507,8 @@ async function cloneSession(raw: unknown, remote: boolean): Promise<CliResult> {
   const bg = bgIdFromOutput(r.stdout);
   if (bg) clones.add(bg, rec);
   else clones.expect(name, rec);
+  // A clone of a session hidden from the team starts hidden (it may keep the ticket link).
+  if (bg) teamHidden.carry(s.key, bg);
   if (as.account) {
     if (bg) sessionAccounts.set([bg], as.account);
     sessionAccounts.expect(name, as.account);
@@ -2529,6 +2532,7 @@ function resumeDeps(dir: string): Parameters<typeof resumeAs>[0] {
       superseded.add([old.bgId, old.sessionId]);
       sources.noteCopy(old, copy);
       sessionGroups.carry(old.bgId, copy);
+      teamHidden.carry(old.bgId, copy);
       sources.changed();
     },
   };

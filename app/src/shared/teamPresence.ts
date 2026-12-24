@@ -15,6 +15,8 @@ const RANK: Record<PresenceState, number> = { working: 3, waiting: 2, idle: 1 }
 export const PRESENCE_SEND_MS = 10_000
 /** A set that differs only in its times goes at most this often: a busy session does not publish every minute. */
 export const PRESENCE_TIME_MS = 5 * MINUTE
+/** With no readable session list for this long, the Mac says it has nothing rather than leave an old set standing. */
+export const PRESENCE_UNKNOWN_MS = 5 * MINUTE
 /** After the server said it stored nothing (a failed write, too many messages): when the set goes again. */
 export const PRESENCE_RETRY_MS = 60_000
 
@@ -76,6 +78,15 @@ export function sameEntries(a: PresenceEntry[], b: PresenceEntry[], withTime = t
 
 export function sharing(teams: TeamInfo[] | null): boolean {
   return !!teams?.some((t) => t.sharePresence)
+}
+
+/**
+ * A team that shares now and did not before (joined, or its switch went on). The server stores a
+ * set only for the teams sharing when it arrives, so that team has nothing until the set is sent again.
+ */
+export function newlyShared(before: TeamInfo[] | null, after: TeamInfo[] | null): boolean {
+  const had = new Set((before ?? []).filter((t) => t.sharePresence).map((t) => t.id))
+  return (after ?? []).some((t) => t.sharePresence && !had.has(t.id))
 }
 
 export type SendPlan = { do: 'send'; entries: PresenceEntry[] } | { do: 'wait'; ms: number } | { do: 'none' }

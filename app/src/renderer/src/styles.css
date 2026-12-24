@@ -2501,6 +2501,7 @@ button.dash-kpi:hover { background: var(--bg-4); }
 /* Teams (#143): Settings → Team, and teammates on a Board card. */
 .team-lead { max-width: 720px; margin: 4px 0 14px; line-height: 1.5; }
 .team-error { color: var(--red); font-size: 12.5px; margin: 6px 0; display: flex; align-items: center; gap: 8px; }
+.team-warn { color: var(--amber); font-size: 12.5px; margin: 6px 0 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .team-note { color: var(--green); font-size: 12.5px; margin: 0; padding: 0 14px 12px; }
 .team-card { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; background: var(--bg-2); }
 .team-card.open { border-color: var(--line-2); }
