@@ -23,12 +23,16 @@ Three stacked PRs (periodic work; terminals; the state's way to the window). Lef
 - **The main process is still 2-3 % of a core when idle.** Its JavaScript is idle 97 % of the time
   (CPU profile); the rest is outside it: starting `claude agents` every 3 s and git, and Chromium's
   own threads. Next step: `claude agents` less often when the hook events show nothing changed.
-- **Session rows and panes are not memoised** (`SessionRow`, `SessionPane` in `App.tsx` /
-  `Sidebar.tsx`): every changed state still draws the mounted tree. Measured, a draw is short (no
-  frame over 50 ms with 11 sessions and a 2.8 MB state), so it was left; with `share` in place a
-  `memo` on each now only needs stable callbacks.
-- **`build()` still runs for every emit**, and the state callback's work with it (inbox, activity
-  diff, PR watch sync). Gating `emit()` on a real change needs each source to say what it changed.
+- **The pane in front, the Details panel and the Board still draw at every changed state**: rows
+  and the panes behind other tabs are memoised (`steady`), the rest takes the whole state. A store
+  with a selector per slice would end that; a draw measured short, so it was left.
+- **Only the two 3 s polls are gated** (`emitIfNew`: no state when the session list and the open
+  tabs' details read nothing new, else one every 12 s). The other 40-odd `emit()` calls are
+  events and stay. What moves with the clock alone (a loop quiet for 5 minutes, a snooze that
+  ran out) can show up to 12 s later than before while nothing else changes.
+- **A hidden terminal still takes its output** (in 300 ms batches). Holding it back and drawing
+  the pane afresh when shown was left out on purpose: the pane's scrollback would shrink to the
+  200 KB replay, and a hidden terminal must still answer a program's questions.
 - **A pane shown in two places at once** can be taken for hidden by `PtyBatch` when one view goes
   (the `MacPanes` limit): 300 ms batches until it is typed into or resized.
 - **The state itself is large** (2.8 MB on one Mac: finished proposals with their prompts, past

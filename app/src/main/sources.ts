@@ -238,6 +238,8 @@ const GITHUB_MS = 3_600_000;
 const GH_CACHE_STATUS_MS = 5_000;
 /** How often an open tab that is not in front has its folder asked of git. */
 const GIT_BACKGROUND_MS = 30_000;
+/** A poll that read nothing new still gives a state this often (`emitIfNew`). */
+const IDLE_EMIT_MS = 12_000;
 const QUIET_DETAILS_EVERY = 10;
 /** A waiting session's screen: read at every pass this many times, then every `MENU_SETTLED_MS` while it writes nothing. */
 const MENU_EAGER_READS = 3;
@@ -1785,6 +1787,8 @@ export class Sources {
         false,
         `claude agents: ${(r.stderr || r.stdout).trim().slice(0, 200)}`,
       );
+      // The next good read is news, whatever it reads.
+      delete this.pollSeen.agents;
       this.emit();
       return;
     }
@@ -1796,7 +1800,9 @@ export class Sources {
     } catch {
       this.setHealth("agents", false, "claude agents printed invalid JSON");
     }
-    this.reloadLinks();
+    const file = this.linkStore.read();
+    this.links = linkInfoMap(file);
+    this.linkPrs = ticketPrMap(file);
     this.carryLinks();
     let claimed: string[] = [];
     if (this.peerStore) {
@@ -1815,7 +1821,12 @@ export class Sources {
       const m = p ? mtime(p) : null;
       if (m !== null) this.lastWrite[s.sessionId] = m;
     }
-    this.emit();
+    if (claimed.length) this.emit();
+    else
+      this.emitIfNew(
+        "agents",
+        JSON.stringify([r.stdout, file, this.health.agents, this.rawSessions.map((s) => this.lastWrite[s.sessionId] ?? 0), this.idleSig()]),
+      );
     // PeerSync refreshes the new session's peers: their deltas and every context file.
     if (claimed.length) for (const cb of this.claimListeners) cb(claimed);
   }
@@ -2058,7 +2069,15 @@ export class Sources {
           );
         }
       }
-      this.emit();
+      this.emitIfNew(
+        "details",
+        JSON.stringify(
+          [...ids].map((id) => {
+            const key = this.rawSessions.find((x) => x.sessionId === id)?.key ?? id;
+            return [id, this.stats[id] ?? null, this.git[id] ?? null, this.lastWrite[id] ?? 0, this.prUrlsFor(id, key).map((u) => this.prLive[u] ?? null)];
+          }),
+        ),
+      );
     } finally {
       this.detailRunning = false;
     }
@@ -2236,6 +2255,23 @@ export class Sources {
       this.notePrs(key, [pr.url]);
     }
   }
+
+  /**
+   * For the two polls that run every 3 s: a new state only when the poll read something new
+   * (`sig`: what it read), or `IDLE_EMIT_MS` passed since its last one. The state callback does a
+   * good deal per state (Needs you, the PR watch, the activity log, the remote snapshot), and an
+   * idle Mac built two states every 3 s. The slower beat is for what moves with the clock alone.
+   */
+  private emitIfNew(poll: "agents" | "details", sig: string): void {
+    const now = Date.now();
+    const last = this.pollSeen[poll];
+    if (last && last.sig === sig && now - last.at < IDLE_EMIT_MS) return;
+    this.pollSeen[poll] = { sig, at: now };
+    this.emit();
+  }
+  /** What the owner reads itself for each state (mod heartbeats): a change there is news too. */
+  idleSig: () => string = () => "";
+  private pollSeen: Partial<Record<"agents" | "details", { sig: string; at: number }>> = {};
 
   private emit(): void {
     if (this.emitTimer) return;

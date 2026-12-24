@@ -180,3 +180,49 @@ describe('quiet mode', () => {
     src.stop()
   })
 })
+
+describe('a poll that read nothing new', () => {
+  it('gives no new state, until something changed or 12 s passed', async () => {
+    vi.useFakeTimers()
+    let out = '[]'
+    const { src, priv } = make(() => ({ code: 0, stdout: out, stderr: '' }))
+    const emit = vi.spyOn(priv, 'emit').mockImplementation(() => undefined)
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(1)
+    await priv.pollAgents()
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(1)
+    out = JSON.stringify([{ id: 'aaaaaaaa', sessionId: 'aaaaaaaa-1111-4111-8111-111111111111', cwd: dir, kind: 'background', name: 'a', state: 'idle', startedAt: 1 }])
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(2)
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(2)
+    vi.advanceTimersByTime(12_000)
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(3)
+    await priv.pollDetails()
+    await priv.pollDetails()
+    expect(emit).toHaveBeenCalledTimes(4)
+    // What the owner reads for each state counts too.
+    src.idleSig = () => 'a mod started'
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(5)
+    src.stop()
+  })
+
+  it('a read after a failed one is news, also with the same answer', async () => {
+    let fail = false
+    const { src, priv } = make(() => (fail ? { code: 1, stdout: '', stderr: 'timed out' } : { code: 0, stdout: '[]', stderr: '' }))
+    const emit = vi.spyOn(priv, 'emit').mockImplementation(() => undefined)
+    await priv.pollAgents()
+    fail = true
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(2)
+    fail = false
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(3)
+    await priv.pollAgents()
+    expect(emit).toHaveBeenCalledTimes(3)
+    src.stop()
+  })
+})

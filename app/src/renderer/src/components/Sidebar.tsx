@@ -30,6 +30,7 @@ import { formatAgo, formatGhCache, formatRefreshed } from "@shared/format";
 import type { InboxKind } from "@shared/inbox";
 import type { AppState, Issue, Session } from "@shared/types";
 import { deck, load, save, useNow } from "../deck";
+import { sameDataProps, steady } from "../stableProps";
 import { can } from "../web";
 import { webConfirm } from "../webConfirm";
 import type { PaletteAction } from "./CommandPalette";
@@ -831,7 +832,7 @@ const KIND_TAG: Record<InboxKind, string> = {
 
 
 /** `status`: the session's status (see `sessionStatus`); a parked session keeps its plain state. */
-export function SessionRow({
+function SessionRowView({
   s,
   active,
   now,
@@ -947,3 +948,17 @@ export function SessionRow({
     </div>
   );
 }
+
+type RowProps = Parameters<typeof SessionRowView>[0]
+/** The row's one use of the clock: "started 3m ago". */
+const rowAgo = (p: RowProps) => (p.s.startedAt ? formatAgo(p.now - p.s.startedAt) : "")
+/**
+ * A row draws again only when what it shows changed: with many sessions, the list's own redraws
+ * (every state, every 5 s for the clock) were all rows each time. The clock counts as changed
+ * when the row's label does.
+ */
+export const SessionRow = steady(SessionRowView, (a, b) => {
+  const { now: _a, ...x } = a
+  const { now: _b, ...y } = b
+  return rowAgo(a) === rowAgo(b) && sameDataProps(x, y)
+})

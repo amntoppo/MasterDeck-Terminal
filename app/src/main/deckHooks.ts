@@ -685,7 +685,17 @@ export class DeckHooks {
   }
 
   /** Sessions the mod runs in now, by session id (its fresh heartbeats); old files go after a day. */
-  modBeats(now = Date.now()): Record<string, ModBeat> {
+  modBeats(now?: number): Record<string, ModBeat> {
+    // Asked two or three times per state: one read of the folder serves them (a heartbeat comes
+    // every few seconds). A caller that names the time reads now.
+    if (now !== undefined) return this.readBeats(now)
+    const at = Date.now()
+    if (!this.beats || at - this.beats.at >= 2000) this.beats = { at, out: this.readBeats(at) }
+    return this.beats.out
+  }
+  private beats: { at: number; out: Record<string, ModBeat> } | null = null
+
+  private readBeats(now: number): Record<string, ModBeat> {
     const out: Record<string, ModBeat> = {}
     const dir = join(this.dir, 'mods')
     let names: string[]

@@ -93,13 +93,16 @@ export class SessionAccounts {
     this.pending.set(name, { login, at: now })
   }
 
-  claim(sessions: Pick<Session, 'sessionId' | 'key' | 'name' | 'state'>[], now = Date.now()): void {
+  /** True when it recorded something (the caller's state was built before that). */
+  claim(sessions: Pick<Session, 'sessionId' | 'key' | 'name' | 'state'>[], now = Date.now()): boolean {
     this.sync()
+    let recorded = false
     for (const [name, p] of this.pending) {
       const s = sessions.find((x) => x.name === name && x.state !== 'done')
       if (s) {
         this.pending.delete(name)
         this.set([s.sessionId, s.key], p.login)
+        recorded = true
       } else if (now - p.at > PENDING_MS) this.pending.delete(name)
     }
     // A live session known by one id only (claude attach resumed it under a new session id, or
@@ -108,8 +111,12 @@ export class SessionAccounts {
       if (x.state === 'done') continue
       const a = this.ids.get(x.sessionId)
       const b = this.ids.get(x.key)
-      if ((a ?? b) && !(a && b)) this.set([x.sessionId, x.key], (a ?? b)!)
+      if ((a ?? b) && !(a && b)) {
+        this.set([x.sessionId, x.key], (a ?? b)!)
+        recorded = true
+      }
     }
+    return recorded
   }
 }
 
