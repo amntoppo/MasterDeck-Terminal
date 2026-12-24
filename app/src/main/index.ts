@@ -148,6 +148,8 @@ import { CloudSync } from "./cloudSync";
 import { IpcRegistry, isRemote } from "./ipcRegistry";
 import { chosenFolder, claudeFolder, inboxActCall, knownDirsOnly, MacPanes, remoteSettings, sessionFileCall, updateHandlers, worktreeFolder } from "./remoteGuards";
 import { SessionFiles } from "./sessionFiles";
+import { REWIND_MODES, type RewindMode, type RewindResult } from "@shared/rewind";
+import { backupDir, RewindStore, restoreDiff, rewindFiles, tooBigToDiff } from "./rewind";
 import { VizIndex } from "./visualize";
 import { webFit, type ChangeList, type DiffRead, type FileList, type FileRead } from "@shared/sessionFiles";
 import { createWorktree, worktreeInfo } from "./startWorktree";
@@ -2818,7 +2820,40 @@ const vizIndex = new VizIndex(
     const w = transcriptWindow(await readTranscript(path), "", uuid, 24);
     return { messages: w.messages, focus: w.focus };
   },
+  Date.now,
+  () => rewindStore.list(),
 );
+/** Rewind (#200): the rewinds made from MasterDeck, for the timeline. */
+const rewindStore = new RewindStore(join(paths.home, "rewinds.json"));
+
+/** A listed session and the prompt of it to rewind to, with the files that would change; or why not. */
+async function rewindPoint(key: unknown, uuid: unknown) {
+  const s = typeof key === "string" ? latest?.sessions.find((x) => x.key === key) : undefined;
+  if (!s || typeof uuid !== "string") return { ok: false as const, message: "That session is not listed." };
+  const cp = await vizIndex.checkpoint(s.key, s.sessionId, uuid);
+  if (!cp) return { ok: false as const, message: "The session can no longer go back to this prompt." };
+  const files = cp.files ? await rewindFiles(run, cp.files, backupDir(cp.transcript, s.sessionId), s.cwd) : [];
+  return { ok: true as const, s, cp, files };
+}
+
+async function rewindSession(key: unknown, uuid: unknown, mode: RewindMode, interrupt: boolean): Promise<RewindResult> {
+  const p = await rewindPoint(key, uuid);
+  if (!p.ok) return p;
+  const { s, cp } = p;
+  const r = await sender.rewind(s, { text: cp.text, at: cp.turn.start, since: cp.since }, cp.since[0] ?? null, mode, interrupt);
+  if (!r.ok) return r;
+  // An interrupted turn may have changed more files: compared again now that Claude Code put them back.
+  const left = mode === "conversation" ? [] : (await rewindPoint(key, uuid).catch(() => null)) ?? null;
+  const still = left && "ok" in left && left.ok ? left.files.map((f) => f.path) : [];
+  rewindStore.add({
+    id: randomUUID(),
+    at: Date.now(),
+    uuid: cp.turn.uuid,
+    mode,
+    files: mode === "conversation" ? [] : p.files.filter((f) => !still.includes(f.path)).flatMap((f) => (f.also ? [f.path, f.also] : [f.path])),
+  });
+  return still.length ? { ok: true, message: `${r.message} ${still.length === 1 ? "One file is" : `${still.length} files are`} not as before: ${still.slice(0, 3).join(", ")}` } : r;
+}
 
 async function openEditor(dir: string): Promise<CliResult> {
   return openInEditor(run, dir, join(paths.home, "editor-probe"), (p) =>
@@ -4273,6 +4308,35 @@ function registerIpc(): void {
     if (!s || typeof id !== "string") return { ok: false, message: "That session is not listed." };
     return vizIndex.detail(s.key, id, around === true);
   });
+  // Rewind (#200): Claude Code's own /rewind in the session's terminal, open to a browser as typing there is.
+  reg.handle(CH.rewindPreview, async (_e, key: unknown, uuid: unknown) => {
+    const p = await rewindPoint(key, uuid);
+    if (!p.ok) return p;
+    return {
+      ok: true,
+      files: p.files.map(({ saved: _s, also: _a, ...f }) => f),
+      checkpoint: p.cp.files !== null,
+      untracked: p.cp.untracked,
+    };
+  });
+  reg.handle(CH.rewindDiff, async (e, key: unknown, uuid: unknown, path: unknown) => {
+    const p = await rewindPoint(key, uuid);
+    if (!p.ok) return p;
+    const f = p.files.find((x) => x.path === path);
+    if (!f) return { ok: false, message: "This file is already as it was." };
+    // As its file tabs: a browser reads only inside the session's folder.
+    if (isRemote(e) && f.rel === null) return { ok: false, message: "This file is outside the session's folder: its diff shows on the Mac only." };
+    if (f.missing) return { ok: false, message: "Claude Code's saved copy of this file is gone." };
+    if (await tooBigToDiff(f)) return { ok: false, message: "This file is too big to compare here." };
+    const d = await restoreDiff(run, f.change === "recreated" ? null : f.path, f.saved);
+    if (isRemote(e) && d.patch.length > VIZ_REMOTE_CHARS) return { ok: false, message: "This diff is too big to send to the browser." };
+    return { ok: true, patch: d.patch };
+  });
+  reg.handle(CH.rewind, (_e, key: unknown, uuid: unknown, mode: unknown, interrupt: unknown) =>
+    REWIND_MODES.includes(mode as RewindMode)
+      ? rewindSession(key, uuid, mode as RewindMode, interrupt === true)
+      : { ok: false, message: "bad request" },
+  );
   reg.handle(CH.procsList, (_e, key: unknown) => {
     const s = typeof key === "string" ? latest?.sessions.find((x) => x.key === key) : undefined;
     if (!s) return { ok: false, message: "session not found" };

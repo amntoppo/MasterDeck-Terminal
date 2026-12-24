@@ -235,9 +235,9 @@ export class PtyManager {
   }
 
   /** The pane's output so far and its size: its screen as it stands, once rendered. */
-  screen(id: string): { raw: string; cols: number; rows: number } | null {
+  screen(id: string): { raw: string; cols: number; rows: number; seq: number } | null {
     const p = this.panes.get(id);
-    return p ? { raw: p.buffer, cols: p.cols, rows: p.rows } : null;
+    return p ? { raw: p.buffer, cols: p.cols, rows: p.rows, seq: p.seq } : null;
   }
 
   /**

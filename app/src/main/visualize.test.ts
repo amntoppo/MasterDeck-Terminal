@@ -8,7 +8,7 @@ import { VizIndex } from './visualize'
 const T0 = Date.parse('2026-10-01T10:00:00.000Z')
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 const line = (o: object) => `${JSON.stringify(o)}\n`
-const prompt = (s: number, text: string) => line({ parentUuid: null, type: 'user', uuid: `u${s}`, timestamp: at(s), origin: { kind: 'human' }, message: { role: 'user', content: text } })
+const prompt = (s: number, text: string) => line({ parentUuid: 'p', type: 'user', uuid: `u${s}`, timestamp: at(s), origin: { kind: 'human' }, message: { role: 'user', content: text } })
 const use = (s: number, id: string, name: string, input: object) => line({ parentUuid: 'p', type: 'assistant', uuid: `a-${id}`, timestamp: at(s), message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name, input }] } })
 const result = (s: number, id: string, content: string) => line({ parentUuid: 'p', type: 'user', uuid: `r-${id}`, timestamp: at(s), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] } })
 
