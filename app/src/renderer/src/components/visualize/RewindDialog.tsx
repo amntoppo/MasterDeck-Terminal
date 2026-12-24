@@ -114,7 +114,7 @@ export function RewindDialog({ session, model, turn, snapped, onDone, onClose }:
 
         <h4>What changes</h4>
         <p className={pick === 'code' ? 'off' : undefined}>
-          {pick === 'code' ? 'The conversation stays as it is.' : `${n(undoes.turns, 'turn')} and ${n(undoes.steps, 'tool call')} leave the conversation.`}
+          {pick === 'code' ? 'The conversation stays as it is.' : `${n(undoes.turns, 'turn')} and ${n(undoes.steps, 'step')} leave the conversation.`}
         </p>
         {!preview ? (
           <p className="off">Comparing the files…</p>
