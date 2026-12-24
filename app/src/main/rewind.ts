@@ -192,7 +192,7 @@ export interface RestoreFile extends RewindFile {
  */
 function relIn(cwd: string, path: string): string | null {
   const r = relative(cwd, path)
-  return !r || r.startsWith('..') || isAbsolute(r) ? null : r.split(sep).join('/')
+  return !r || r === '..' || r.startsWith(`..${sep}`) || isAbsolute(r) ? null : r.split(sep).join('/')
 }
 
 export async function rewindFiles(run: Runner, files: Map<string, FileBackup>, dir: string, cwd: string): Promise<RestoreFile[]> {
