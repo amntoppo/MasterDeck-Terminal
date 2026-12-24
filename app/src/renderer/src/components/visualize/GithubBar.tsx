@@ -66,7 +66,7 @@ export function GithubBar({ session, state, github, visible }: { session: Sessio
           <>
             <span>No ticket linked</span>
             {can('linkSession') && (
-              <button className="btn" onClick={() => setLinking(true)}>
+              <button className="viz-link" onClick={() => setLinking(true)}>
                 Link a ticket
               </button>
             )}

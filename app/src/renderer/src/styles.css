@@ -2236,13 +2236,17 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz-ib:hover:not(:disabled) { border-color: var(--line-3); color: var(--text); }
 .viz-ib:disabled { opacity: .45; cursor: default; }
 .viz-ib.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.viz-ib.ghost { border-color: transparent; background: none; color: var(--muted); }
+.viz-ib.ghost:hover:not(:disabled) { border-color: transparent; background: var(--bg-3); color: var(--text); }
+.viz-ib.ghost.on { background: var(--accent-soft); color: var(--accent); }
+.viz-ib.ghost b { font-weight: 600; font-size: 11px; }
 .viz-ib.solid { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .viz-said { display: flex; align-items: center; gap: 8px; padding: 4px 16px; color: var(--text-2); background: var(--accent-soft); border-bottom: 1px solid var(--line); flex: none; }
 .viz-said span { flex: 1; min-width: 0; }
 .viz-said .viz-ib { border-color: transparent; background: none; }
 .viz-warn { padding: 6px 16px; color: var(--orange); border-bottom: 1px solid var(--line); flex: none; }
 
-.viz-now { display: flex; align-items: center; gap: 12px; padding: 12px 16px; flex: none; transition: background .2s; }
+.viz-now { display: flex; align-items: center; gap: 12px; padding: 14px 16px 10px; flex: none; transition: background .2s; }
 .viz-now-icon { width: 36px; height: 36px; border-radius: 9px; display: grid; place-items: center; flex: none; background: var(--bg-3); color: var(--text-3); }
 .viz-now-icon .viz-i { width: 18px; height: 18px; }
 .viz-now.tone-work .viz-now-icon { background: var(--accent-soft); color: var(--accent); }
@@ -2252,7 +2256,7 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz-now-text b { display: block; font-size: 16px; line-height: 22px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viz-now-text span { display: block; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viz-now.tone-ask .viz-now-text span { color: var(--text-3); }
-.viz-now-time { font-size: 20px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.viz-now-time { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Rewind to a prompt (issue 200): its dialog. */
 .rewind-dialog { font-size: 13px; }
@@ -2284,7 +2288,7 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .rewind-warn li.hot { color: var(--amber); font-weight: 600; }
 
 /* The GitHub line (issue 197): ticket, PR and what it waits for; its details open under it. */
-.viz-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 16px; border-top: 1px solid var(--line); color: var(--text); flex: none; }
+.viz-gh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 2px 16px 4px; color: var(--text-2); flex: none; }
 .viz-gh-ref { border: none; background: none; padding: 0; color: var(--text); font: 12px var(--mono); cursor: pointer; white-space: nowrap; }
 .viz-gh-ref:hover { color: var(--accent); text-decoration: underline; }
 .viz-gh-muted { color: var(--muted); }
@@ -2307,9 +2311,9 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .dialog .suggest .viz-gh-pick:not(.active, :hover) { background: none; }
 .viz-gh .viz-select { max-width: 260px; padding: 3px 6px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
 
-.viz-figs-box { flex: none; border-top: 1px solid var(--line); }
-.viz-figs { display: flex; flex-wrap: wrap; gap: 4px 20px; padding: 8px 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.viz-figs b { color: var(--text); font-weight: 600; }
+.viz-figs-box { flex: none; }
+.viz-figs { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 4px 16px 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.viz-figs b { color: var(--text-2); font-weight: 600; }
 .viz-figs .bad b { color: var(--red); }
 .viz-figs .warn b { color: var(--orange); }
 .viz-figs .viz-link { margin-left: auto; }
@@ -2329,11 +2333,22 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz-mark.in_progress { border-color: var(--accent); color: var(--accent); }
 .viz-mark.in_progress .viz-i { fill: currentColor; }
 
-.viz-bar { display: flex; align-items: center; gap: 8px; padding: 6px 16px; border-block: 1px solid var(--line); background: var(--bg-2); flex: none; }
-.viz-tabs { display: flex; gap: 2px; margin-left: -8px; }
-.viz-tabs button { border: none; background: none; color: var(--muted); font: inherit; padding: 5px 10px; border-radius: 6px; cursor: pointer; transition: background .15s; }
-.viz-tabs button:hover { color: var(--text); }
-.viz-tabs button[aria-selected=true] { background: var(--bg-4); color: var(--text); font-weight: 600; }
+.viz-bar { display: flex; align-items: center; gap: 2px; padding: 4px 12px 4px 8px; border-bottom: 1px solid var(--line); flex: none; }
+/* The view picker: a quiet button that names the view; its menu lists each view with what it shows. */
+.viz-view { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border: none; border-radius: 6px; background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; transition: background .15s; }
+.viz-view:hover, .viz-view[aria-expanded=true] { background: var(--bg-3); }
+.viz-view > .viz-i { color: var(--muted); }
+.viz-view .viz-view-caret { width: 12px; height: 12px; }
+.viz-menu.viz-views { left: 0; right: auto; width: 260px; padding: 4px; gap: 0; }
+.viz-views button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border: none; border-radius: 6px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.viz-views button:hover, .viz-views button:focus-visible { background: var(--bg-3); outline: none; }
+.viz-views button > .viz-i { color: var(--muted); }
+.viz-views button.on > .viz-i:first-child { color: var(--accent); }
+.viz-views button > span { flex: 1; min-width: 0; }
+.viz-views b, .viz-views small { display: block; }
+.viz-views b { font-weight: 500; }
+.viz-views small { color: var(--muted); font-size: 12px; line-height: 16px; }
+.viz-views .viz-views-on { color: var(--accent); width: 13px; height: 13px; }
 .viz-menu-box { position: relative; display: flex; }
 .viz-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 9; width: 240px; display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--bg); box-shadow: 0 10px 30px var(--shadow); }
 .viz-menu label { display: flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; }
@@ -2464,17 +2479,17 @@ button.dash-kpi:hover { background: var(--bg-4); }
 @container (max-width: 760px) {
   .viz-gh-card { grid-template-columns: minmax(0, 1fr); max-height: 36%; }
 }
-.viz.compact .viz-gh { padding: 6px 12px; }
+.viz.compact .viz-gh { padding: 2px 12px 4px; }
 .viz.compact .viz-gh-card { padding: 8px 12px 12px; }
 .viz.compact .viz-now { flex-wrap: wrap; padding: 12px; }
 .viz.compact .viz-now-text { flex: 1 1 0; }
 .viz.compact .viz-answer { flex: 1 1 100%; justify-content: center; }
-.viz.compact .viz-figs { gap: 2px 14px; padding: 8px 12px; }
+.viz.compact .viz-figs { gap: 2px 14px; padding: 4px 12px 10px; }
 .viz.compact .viz-more { display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 2px 12px; padding: 0 12px 10px; }
 .viz.compact .viz-more .viz-facts { display: contents; }
 .viz.compact .viz-todos { grid-column: 1 / -1; margin-top: 6px; }
 .viz.compact .viz-spark { width: 60px; }
-.viz.compact .viz-bar { padding: 6px 12px; }
+.viz.compact .viz-bar { padding: 4px 8px 4px 4px; }
 .viz.compact .viz-list-in > .viz-row { left: 4px; width: calc(100% - 8px); }
 .viz.compact .viz-list.files { padding-inline: 4px; }
 .viz.compact .viz-row { padding-left: calc(8px + var(--depth) * 14px); }

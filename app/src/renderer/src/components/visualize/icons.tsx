@@ -3,7 +3,7 @@ import type { VizKind } from '@shared/visualize'
 /** The tab's icons on a 16 px grid, as strokes: one per tool kind and a few for controls. The canvas draws the same paths. */
 const circle = (x: number, y: number, r: number) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
 
-export type IconName = VizKind | 'check' | 'cross' | 'message' | 'filter' | 'play' | 'pause' | 'back' | 'forward' | 'down' | 'right' | 'file' | 'dot' | 'close' | 'rewind'
+export type IconName = VizKind | 'check' | 'cross' | 'message' | 'filter' | 'play' | 'pause' | 'back' | 'forward' | 'down' | 'right' | 'file' | 'dot' | 'close' | 'rewind' | 'list' | 'timeline' | 'flow'
 
 export const ICONS: Record<IconName, string> = {
   read: `${circle(7, 7, 4.5)}M10.5 10.5L14 14`,
@@ -29,6 +29,9 @@ export const ICONS: Record<IconName, string> = {
   dot: circle(8, 8, 2.2),
   rewind: 'M3 2.8v4h4M3.4 6.8a5.3 5.3 0 1 1-.5 3.4',
   close: 'M4 4l8 8M12 4l-8 8',
+  list: 'M5.5 4H14M5.5 8H14M5.5 12H14M2.5 4h.1M2.5 8h.1M2.5 12h.1',
+  timeline: 'M2 13.5h12M3 4h5M5 7.5h6M8 11h5',
+  flow: `${circle(4, 4, 1.8)}${circle(4, 12, 1.8)}${circle(12, 8, 1.8)}M5.8 4h1.7a2 2 0 0 1 2 2v.2M5.8 12h1.7a2 2 0 0 0 2-2v-.2M9.5 8h.7`,
 }
 
 export function Icon({ name, className }: { name: IconName; className?: string }) {

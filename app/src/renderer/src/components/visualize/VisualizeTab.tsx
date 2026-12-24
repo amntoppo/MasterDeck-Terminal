@@ -22,21 +22,17 @@ import { RewindDialog } from './RewindDialog'
 import { StepList, type RewindOf } from './StepList'
 import { StepPanel } from './StepPanel'
 import { Timeline } from './Timeline'
+import { ViewMenu, VIEWS, type View } from './ViewMenu'
 
 /**
- * A session's Visualize tab (#189, redesigned in #198): what the agent did, from its transcript. On
- * top what it is doing now or needs from you, then its ticket and PR (#197), its figures, then one of three views: Timeline
- * (when), Flow (why: to-do by to-do) and Files (what changed). In a narrow pane (beside the
- * terminal, a phone) the timeline is a thin strip, the figures fold and details open in place.
- * It reads only while it is on screen (useViz); hidden, it does nothing.
+ * A session's Visualize tab (#189, redesigned in #198, made quieter after): what the agent did, from
+ * its transcript. On top what it is doing now or needs from you, then its ticket and PR (#197), a
+ * short line of figures, then one view picked from a menu: Steps (the plain list, the default),
+ * Timeline (when, as a chart over the list), Flow (why: to-do by to-do) and Files (what changed).
+ * In a narrow pane (beside the terminal, a phone) the Timeline chart is a thin strip, the figures
+ * fold and details open in place. It reads only while it is on screen (useViz); hidden, it does nothing.
  */
 
-type View = 'timeline' | 'flow' | 'files'
-const VIEWS: { id: View; name: string; title: string }[] = [
-  { id: 'timeline', name: 'Timeline', title: 'When each step ran' },
-  { id: 'flow', name: 'Flow', title: 'Which to-do each step was for' },
-  { id: 'files', name: 'Files', title: 'What the session changed and read' },
-]
 const VIEW_KEY = 'md.viz.view'
 const FOLD_KEY = 'md.viz.fold'
 const FIGURES_KEY = 'md.viz.figures'
@@ -53,8 +49,8 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   const now = live ? asOf : 0
   const github = useGithubBar(session, state, visible)
   const [view, setView] = useState<View>(() => {
-    const v = load<string>(VIEW_KEY, 'timeline')
-    return VIEWS.some((x) => x.id === v) ? (v as View) : 'timeline'
+    const v = load<string>(VIEW_KEY, 'steps')
+    return VIEWS.some((x) => x.id === v) ? (v as View) : 'steps'
   })
   const [filter, setFilter] = useState<VizFilter>(NO_VIZ_FILTER)
   const [selected, setSelected] = useState<string | null>(null)
@@ -64,8 +60,6 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   const [menu, setMenu] = useState<{ x: number; y: number; of: RewindOf } | null>(null)
   /** What the last rewind did. */
   const [note, setNote] = useState<string | null>(null)
-  /** The details beside the list were closed: they stay closed until a step is picked. */
-  const [closed, setClosed] = useState(false)
   const [cursor, setCursor] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [follow, setFollow] = useState(true)
@@ -80,7 +74,6 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
     setRewind(null)
     setMenu(null)
     setNote(null)
-    setClosed(false)
     setCursor(null)
     setPlaying(false)
     setFollow(true)
@@ -141,8 +134,8 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   const cur = current?.id ?? null
   const turn = useMemo(() => (prompt ? (model.turns.find((t) => t.id === prompt) ?? null) : null), [model, prompt])
   const used = useMemo(() => new Set(model.steps.map((s) => s.kind)), [model.steps])
-  // Wide, the details show the step the session is on until you pick one.
-  const step: VizStep | null = useMemo(() => (selected ? (model.steps.find((s) => s.id === selected) ?? null) : compact || closed || turn ? null : current), [model, selected, turn, compact, closed, current])
+  // The details open only for a step you pick: the list alone until then.
+  const step: VizStep | null = useMemo(() => (selected ? (model.steps.find((s) => s.id === selected) ?? null) : null), [model, selected])
   const listNow = live && cursor === null ? now : null
   const rows = useMemo(() => {
     if (view === 'files') return []
@@ -153,7 +146,6 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   const close = () => {
     setSelected(null)
     setPrompt(null)
-    setClosed(true)
   }
   useEffect(() => {
     if (!selected && !prompt) return
@@ -165,14 +157,12 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
   const select = (s: VizStep | null) => {
     setPrompt(null)
     if (!s) return setSelected(null)
-    setClosed(false)
     setSelected(compact && s.id === selected ? null : s.id)
     // What was folded by hand opens again if it holds this step.
     setOpen((o) => new Map([...o].filter(([, on]) => on)))
   }
   const pickPrompt = (t: VizTurn) => {
     setSelected(null)
-    setClosed(false)
     setPrompt(compact && t.id === prompt ? null : t.id)
   }
   const canHere = can('rewind')
@@ -223,17 +213,11 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
       ) : (
         <>
           <NowBar line={line} onAnswer={line.tone === 'ask' ? () => sessionTabs.activate(session.key, TERMINAL_ID) : undefined} more={figures} onMore={compact ? toggleFigures : undefined} />
-          {compact && <MiniStrip model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} summary={summary} onSelect={select} />}
+          {compact && view === 'timeline' && <MiniStrip model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} summary={summary} onSelect={select} />}
           <GithubBar session={session} state={state} github={github} visible={visible} />
           {(!compact || figures) && figuresLine}
           <div className="viz-bar">
-            <div className="viz-tabs" role="tablist" aria-label="View">
-              {VIEWS.map((v) => (
-                <button key={v.id} role="tab" aria-selected={view === v.id} title={v.title} onClick={() => pick(v.id)}>
-                  {v.name}
-                </button>
-              ))}
-            </div>
+            <ViewMenu view={view} onView={pick} />
             <span className="viz-gap" />
             {live && cursor === null && !follow && view !== 'files' && (
               <button className="viz-link" title="Keep the newest work in view" onClick={() => setFollow(true)}>
@@ -246,7 +230,6 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               stats={stats}
               used={used}
               lanes={model.lanes}
-              compact={compact}
               fold={view === 'timeline' && !compact ? fold : null}
               onFold={(on) => {
                 setFold(on)
@@ -255,9 +238,9 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
             />
             {cursor === null && (
               <button
-                className={`viz-ib${compact ? '' : ' wide'}`}
+                className="viz-ib ghost"
                 aria-label="Replay"
-                title="Play the session back, step by step"
+                title="Replay: play the session back, step by step"
                 disabled={stops.length < 2}
                 onClick={() => {
                   setSelected(null)
@@ -268,7 +251,6 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
                 }}
               >
                 <Icon name="play" />
-                {!compact && <span>Replay</span>}
               </button>
             )}
           </div>
@@ -300,9 +282,8 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               compact={compact}
               onStep={(s) => {
                 setPrompt(null)
-                setClosed(false)
                 setSelected(s.id)
-                pick('timeline')
+                pick('steps')
               }}
             />
           ) : (
@@ -359,7 +340,6 @@ export function VisualizeTab({ session, state, visible, contextPct }: { session:
               onOpen={() => {
                 // Show it, also when it is the one picked (a second pick closes it in the compact list).
                 const { of } = menu
-                setClosed(false)
                 setSelected('step' in of ? of.step.id : null)
                 setPrompt('step' in of ? null : of.turn.id)
               }}

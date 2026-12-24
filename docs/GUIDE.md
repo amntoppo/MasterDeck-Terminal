@@ -509,30 +509,33 @@ and after it has finished, read from the session's own conversation file on your
   press **Send**. With several PRs, pick one in the list. No ticket yet: **Link a ticket**. It is
   read again every minute, and when the PR changes, while the tab is on screen. When a PR has
   required checks, only those count as waiting; the others are in the details.
-- **The figures** below it: to-dos done, steps, failures and refused permissions, tokens, cost and
-  how full the context is. **More** adds the working time, turns, subagents, commits, retries,
-  compactions, tokens over time and the to-do list.
-- **Timeline**: one row for the main agent, one per subagent and one for background commands. A
+- **The figures** below it, kept short: to-dos done, steps, failures, cost and how full the context
+  is. **More** adds tokens, refused permissions, the working time, turns, subagents, commits,
+  retries, compactions, tokens over time and the to-do list.
+- **The view menu** (the button that names the view, under the figures) picks how the work shows.
+  **Steps**, the default, is the plain list: every step, under the message it belongs to; files
+  read one after another fold into one row. The menu also holds **Timeline**, **Flow** and
+  **Files**; the tab remembers the one you picked. Filter and Replay are the two icons at the right.
+- **Timeline**: the same list under a chart with one row for the main agent, one per subagent and one for background commands. A
   block is one step; the **Events** row marks your messages, MasterDeck's messages, background work
   reporting back, errors and retries, refused permissions, compactions, commits, pushes and pull
   requests, and from GitHub reviews, finished checks (of the latest commit) and the merge (hover one
   to read it). Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or scroll
-  sideways to move; ← → + − 0 on the keyboard. Under it, every step as a list, under the message it
-  belongs to; files read one after another fold into one row.
+  sideways to move; ← → + − 0 on the keyboard.
 - **Flow**: the same steps under the to-do they were for, with each to-do's state. A closed to-do
   shows its steps as coloured marks.
 - **Files**: the files the session changed, most first, with added and removed lines, then the ones
   it only read. Click one for the steps that touched it, **Open file** and **Open diff**.
 - **Colours** are the same everywhere: blue looks something up, green changes files, purple is a
   subagent, grey is commands and the rest, orange waits for you, red failed.
-- Click a step for its full input and output, and **Show in the conversation** for the messages
+- Click a step for its full input and output (the details open beside the list only then), and **Show in the conversation** for the messages
   around it. ↑ ↓ move between steps, Enter opens one, Esc closes it. While a session runs the list
   follows the newest step; scroll away and **Back to now** returns.
 - **Filter**: hide kinds of step, pick one agent, or **Only failed steps**. **Fold idle time**
   (Timeline) squeezes the long waits.
 - **Replay**: step through the session; the figures, the lists and the files show the state at that
   moment. **Back to live** returns (**Close** when the session has ended).
-- In a narrow pane or on a phone the timeline is a thin strip, the figures open with the button on
+- In a narrow pane or on a phone the Timeline chart is a thin strip, the figures open with the button on
   the top line, and a step's details open under it.
 - **Rewind to here**: go back to before one of your prompts. Hover the prompt in the list or its
   mark on the Timeline, click it or right-click it (in a narrow pane or on a phone, tap it); a step
