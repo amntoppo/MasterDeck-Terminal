@@ -112,7 +112,15 @@ compare by reference, and an unchanged state draws nothing. Two rules follow: a 
 at every build without meaning (a "seen now" time) makes its whole top-level part a changed part
 every time, so keep such fields out of the state or coarse (`Inbox.view` gives `lastSeen` to the
 minute); and a view must not count on a state push to redraw a clock (`useNow`). A browser still
-gets the whole state as patches over the bridge (`CH.state`), unchanged. The shared gh cache's
+gets the whole state as patches over the bridge (`CH.state`), unchanged. On the way in, the two
+3 s polls ask for a state only when they read something new (`emitIfNew` in `sources.ts`: the
+session list's text, the links file, transcript mtimes; the open tabs' stats and git), else every
+12 s for what moves with the clock alone; every other `emit()` is an event and stays. In the window,
+`steady` (`renderer/src/stableProps.tsx`) wraps a component so it draws only when its data props
+changed and gets its handlers as functions that never change and call the newest one: session rows
+(`SessionRow`, whose clock counts as changed when its "3m ago" label does) and session panes
+(`SessionPane`: one behind another tab draws only for its own session). `App.tsx`'s deck listeners
+are added once and read the newest state from a ref (`live`). The shared gh cache's
 status is read at most every 5 s (`ghCacheNow`): the read lists the cache's whole folder.
 
 GitHub rate limits pause every caller for `RATE_LIMIT_PAUSE_MS` (10 min). On start it loads the

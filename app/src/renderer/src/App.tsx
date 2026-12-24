@@ -6,6 +6,7 @@ import {
   ticketUrl,
   type Ticket,
 } from "@shared/ticket";
+import { sameDataProps, steady } from "./stableProps";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { sessionForIssue, sessionTicket } from "@shared/derive";
 import { mergePresence } from "@shared/remotePresence";
@@ -787,11 +788,15 @@ export function App() {
     setTabs(next);
   }, [state, tabs, active, arm, wakeTab]);
 
+  // The listeners below are added once and read what is newest here: with `state` as a dependency
+  // all nine were removed and added again at every state.
+  const live = useRef({ state, openSession, arm, flash, activate });
+  live.current = { state, openSession, arm, flash, activate };
   useEffect(() => {
     // A session that just blocked on a prompt: add its tab (attached, so the prompt shows) without
     // taking focus from what the user is doing.
     const offAuto = deck().onAutoOpen((key) => {
-      const s = state?.sessions.find((x) => x.key === key);
+      const s = live.current.state?.sessions.find((x) => x.key === key);
       if (!s || s.kind !== "background") return;
       const id = `tab:${key}`;
       setTabs((cur) =>
@@ -799,7 +804,7 @@ export function App() {
           ? cur
           : [...cur, { id, kind: "session", key }],
       );
-      arm(id);
+      live.current.arm(id);
     });
     const offLogin = deck().onGhLogin((login) => {
       const id = `gh-login:${Date.now()}`;
@@ -808,8 +813,8 @@ export function App() {
         ...cur,
         { id, kind: "shell", cwd: deck().home, title: `gh login ${login}`, login },
       ]);
-      activate(id);
-      arm(id);
+      live.current.activate(id);
+      live.current.arm(id);
     });
     // Open Claude there…: plain claude in a folder it was never allowed to work in. One tab per folder.
     const offClaude = deck().onOpenClaude((cwd) => {
@@ -832,16 +837,16 @@ export function App() {
               },
             ],
       );
-      activate(id);
+      live.current.activate(id);
     });
     const offFocus = deck().onFocusSession((key) => {
-      const s = state?.sessions.find((x) => x.key === key);
-      if (s) openSession(s);
+      const s = live.current.state?.sessions.find((x) => x.key === key);
+      if (s) live.current.openSession(s);
       // Not in this render's list yet (a masterdeck:// link that started the app): opened when it is.
       else pendingFocus.current = { key, at: Date.now() };
     });
     const offLink = !isWeb()
-      ? deck().onLinkMissed((message) => flash(message, true))
+      ? deck().onLinkMissed((message) => live.current.flash(message, true))
       : () => {};
     const offOffer = !isWeb() ? deck().onLinkOffer(setLinkOffer) : () => {};
     const offNeeds = deck().onShowNeedsYou(() =>
@@ -865,7 +870,7 @@ export function App() {
       offItem();
       offSched();
     };
-  }, [state, openSession, arm, flash]);
+  }, []);
 
   // A session asked for before the list had it: opened once it shows up (given up after 30 s).
   useEffect(() => {
@@ -2019,7 +2024,7 @@ function ShellPane(p: {
   );
 }
 
-function SessionPane(p: {
+function SessionPaneView(p: {
   tab: Extract<Tab, { kind: "session" }>;
   state: AppState;
   visible: boolean;
@@ -2181,6 +2186,21 @@ function SessionPane(p: {
 }
 
 /** Phone: keys a soft keyboard lacks, under the terminal on screen. */
+type PaneProps = Parameters<typeof SessionPaneView>[0];
+/**
+ * A pane behind another tab draws again only for its own session (or its own props): every open
+ * tab keeps its pane mounted, and each took every state. The pane in front takes them all.
+ */
+const SessionPane = steady(SessionPaneView, (a: PaneProps, b: PaneProps) => {
+  const { state: sa, ...x } = a;
+  const { state: sb, ...y } = b;
+  if (!sameDataProps(x, y)) return false;
+  if (sa === sb) return true;
+  if (a.visible || b.visible) return false;
+  const of = (st: AppState) => st.sessions.find((s) => s.key === a.tab.key);
+  return of(sa) === of(sb) && sa.config === sb.config;
+});
+
 function QuickKeys({ paneId }: { paneId: string }) {
   return (
     <div className="quick-keys" aria-label="Terminal keys">

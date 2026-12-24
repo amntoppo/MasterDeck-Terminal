@@ -39,3 +39,19 @@ export function share<T>(prev: T, next: T): T {
   if (same) for (const k in p) if (count-- <= 0) break
   return same && count === 0 ? prev : next
 }
+
+/** Two values hold the same data (as JSON would see them: an undefined property is an absent one). */
+export function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a)) {
+    const y = b as unknown[]
+    return a.length === y.length && a.every((v, i) => sameData(v, y[i]))
+  }
+  const x = a as Record<string, unknown>
+  const y = b as Record<string, unknown>
+  for (const k of Object.keys(x)) if (!sameData(x[k], y[k])) return false
+  for (const k of Object.keys(y)) if (!(k in x) && y[k] !== undefined) return false
+  return true
+}
