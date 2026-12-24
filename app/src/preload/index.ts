@@ -28,6 +28,7 @@ const api: DeckApi = {
   browserDecide: (id, allow) => ipcRenderer.invoke(CH.browserDecide, id, allow),
   browserRevoke: (id) => ipcRenderer.invoke(CH.browserRevoke, id),
   onState: (cb) => listen(CH.state, cb),
+  onStatePart: (cb) => listen(CH.statePart, cb),
   onFocusSession: (cb) => listen(CH.focusSession, cb),
   onShowNeedsYou: (cb) => listen(CH.showNeedsYou, cb),
   onShowInboxItem: (cb) => listen(CH.showInboxItem, cb),

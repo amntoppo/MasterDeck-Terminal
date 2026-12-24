@@ -212,7 +212,8 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
   // The folders the Mac found: the workspace and its repositories (a long path to see the phone width).
   const repos = ['/Users/dev/acme', '/Users/dev/acme/web', '/Users/dev/acme/api', '/Users/dev/acme/clients/mobile-app-with-a-long-folder-name'].map((path) => ({ name: path.split('/').pop() ?? path, path }))
   const calls: Record<string, Fn> = {
-    getState: () => state,
+    // A copy: the preview changes its own state in place, and the view must see that as a change.
+    getState: () => ({ ...state }),
     // As the Mac answers a resume: the background id it runs under (here search-index's).
     resumeSession: (_id: never, name: never) => ({ ok: true, message: name, key: 'bg-5' }),
     getSettings: () => state.settings,
@@ -614,6 +615,8 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
       if (typeof name !== 'string' || !Object.hasOwn(DECK_ACCESS, name)) return undefined
       if (name in local) return local[name]
       const a = DECK_ACCESS[name as keyof DeckApi]
+      // The window's own: a browser has no such member (`remoteDeck`), and the state comes by `onState`.
+      if (name === 'onStatePart') return undefined
       if (/^on[A-Z]/.test(name)) return () => () => {}
       if (a.kind === 'blocked') return () => Promise.reject(new Error('Not available on the web yet'))
       return async (...args: never[]) => (calls[name] ? calls[name](...args) : ok)

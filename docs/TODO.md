@@ -8,6 +8,26 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Energy and many sessions: open points (2026-12-24)
+
+Three stacked PRs (periodic work; terminals; the state's way to the window). Left open:
+
+- **Not checked in the installed app** with real sessions over a working day, on Windows, or with
+  the web app over the bridge. Measured only in the isolated app (numbers in the PRs).
+- **The main process is still 2-3 % of a core when idle.** Its JavaScript is idle 97 % of the time
+  (CPU profile); the rest is outside it: starting `claude agents` every 3 s and git, and Chromium's
+  own threads. Next step: `claude agents` less often when the hook events show nothing changed.
+- **Session rows and panes are not memoised** (`SessionRow`, `SessionPane` in `App.tsx` /
+  `Sidebar.tsx`): every changed state still draws the mounted tree. Measured, a draw is short (no
+  frame over 50 ms with 11 sessions and a 2.8 MB state), so it was left; with `share` in place a
+  `memo` on each now only needs stable callbacks.
+- **`build()` still runs for every emit**, and the state callback's work with it (inbox, activity
+  diff, PR watch sync). Gating `emit()` on a real change needs each source to say what it changed.
+- **A pane shown in two places at once** can be taken for hidden by `PtyBatch` when one view goes
+  (the `MacPanes` limit): 300 ms batches until it is typed into or resized.
+- **The state itself is large** (2.8 MB on one Mac: finished proposals with their prompts, past
+  sessions). Trimming what `build()` puts in would help every consumer, the bridge included.
+
 ## Visualize's GitHub bar (#197): open points (2026-12-24)
 
 - **Checks of older commits and conflicts have no Timeline marker**: GitHub gives check times for

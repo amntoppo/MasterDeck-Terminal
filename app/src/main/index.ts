@@ -147,6 +147,7 @@ import { RemoteCommands } from "./remoteCommands";
 import { CloudSync } from "./cloudSync";
 import { IpcRegistry, isRemote } from "./ipcRegistry";
 import { PtyBatch } from "./ptyBatch";
+import { StateParts } from "@shared/statePart";
 import { chosenFolder, claudeFolder, inboxActCall, knownDirsOnly, MacPanes, remoteSettings, sessionFileCall, updateHandlers, worktreeFolder } from "./remoteGuards";
 import { SessionFiles } from "./sessionFiles";
 import { REWIND_MODES, type RewindMode, type RewindResult } from "@shared/rewind";
@@ -343,6 +344,25 @@ const winPty = new PtyBatch(
 );
 const PTY_DATA = `${CH.ptyData}:`;
 const PTY_EXIT = `${CH.ptyExit}:`;
+/** What the window last got of the state: it is sent only the parts that changed since. */
+const winState = new StateParts();
+/** A new state: its changed parts to the window, the state to any connected browser (which gets patches of it). */
+function emitState(state: AppState): void {
+  try {
+    const part = winState.next(state);
+    if (part) win?.webContents.send(CH.statePart, part);
+  } catch (e) {
+    // A state that cannot be compared still reaches the window, whole.
+    console.error(`state parts: ${String(e)}`);
+    win?.webContents.send(CH.statePart, { set: state, gone: [] });
+  }
+  try {
+    // Web tabs get the state without the offered call app (webState).
+    bridge?.event(CH.state, [webState(state)]);
+  } catch (e) {
+    console.error(`browser bridge: ${String(e)}`);
+  }
+}
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
   if (channel.startsWith(PTY_DATA)) winPty.push(channel.slice(PTY_DATA.length), String(args[0]), Number(args[1]));
@@ -1285,7 +1305,7 @@ const sources = new Sources(
     } catch (e) {
       console.error(`queue after a loop: ${String(e)}`);
     }
-    emit(CH.state, state);
+    emitState(state);
     resolveDeepLink();
     // The session list is in: commands that waited while MasterDeck was closed can run now.
     if (!sessionsLoaded && sources.isHealthy("agents")) {
@@ -3041,7 +3061,19 @@ function workspaceFolders(): string[] {
 }
 
 function registerIpc(): void {
-  reg.handle(CH.getState, (e) => (latest && isRemote(e) ? webState(latest) : latest));
+  reg.handle(CH.getState, (e) => {
+    if (latest && isRemote(e)) return webState(latest);
+    // The window now holds this state whole: its next part is what differs from it. (A state whose
+    // callback failed before `emitState` would otherwise leave the two a state apart.)
+    if (latest) {
+      try {
+        winState.next(latest);
+      } catch (err) {
+        console.error(`state parts: ${String(err)}`);
+      }
+    }
+    return latest;
+  });
   reg.handle(CH.approve, (_e, id: number) => cli.approve([id]));
   reg.handle(CH.reject, (_e, id: number) => cli.reject([id]));
   reg.handle(

@@ -101,6 +101,20 @@ that is out, then reads again); `pollMenus(true)` reads every waiting screen now
 the Details panel's polls (workflow status, processes, queue, a shared PR's log) stop while the
 window is hidden or the panel is closed (`useLooking`, `ShownContext` in `renderer/src/deck.ts`).
 
+**The state's way to the window.** A state is megabytes (boards, proposals, past sessions) and
+is built every few seconds while sessions work, but most builds change a few small parts or
+nothing. `emitState` (`index.ts`) therefore sends the Mac's window only the top-level parts whose
+JSON changed since the last one sent (`StateParts` in `shared/statePart.ts`, channel `state:part`,
+`deck.onStatePart`), and nothing when none did; the window reads its first state with `getState`
+and applies each part on top (`applyPart`). In the window, `share` (`shared/shareState.ts`) then
+keeps every object that holds the same data as before, down to a single session, so a view can
+compare by reference, and an unchanged state draws nothing. Two rules follow: a field that moves
+at every build without meaning (a "seen now" time) makes its whole top-level part a changed part
+every time, so keep such fields out of the state or coarse (`Inbox.view` gives `lastSeen` to the
+minute); and a view must not count on a state push to redraw a clock (`useNow`). A browser still
+gets the whole state as patches over the bridge (`CH.state`), unchanged. The shared gh cache's
+status is read at most every 5 s (`ghCacheNow`): the read lists the cache's whole folder.
+
 GitHub rate limits pause every caller for `RATE_LIMIT_PAUSE_MS` (10 min). On start it loads the
 cache (`cache.json`: snapshot, boards, sprints, users, team PRs) so the UI fills before GitHub
 answers.
