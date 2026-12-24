@@ -3666,9 +3666,9 @@ function registerIpc(): void {
     // from (`project`), else a board that holds a card of that repository.
     forCard(prRepo(String(url)), undefined, knownProject(project, getConfig())).github.prSummary(url),
   );
-  reg.handle(CH.prDetail, (_e, url: unknown) =>
+  reg.handle(CH.prDetail, (_e, url: unknown, fresh?: unknown) =>
     typeof url === "string" && parsePrUrl(url)
-      ? forCard(prRepo(url)).github.prDetail(url)
+      ? forCard(prRepo(url)).github.prDetail(url, fresh === true)
       : { ok: false, message: "not a PR URL" },
   );
   // Only the workspace from Setup: + Shell opens there, and nothing else should be switched.

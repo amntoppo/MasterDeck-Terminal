@@ -23,7 +23,7 @@ export const KIND_INFO: Record<VizKind, { name: string; token: string }> = {
   other: { name: 'Other', token: 'line-3' },
 }
 
-export type MarkerType = 'user' | 'deck' | 'notice' | 'error' | 'retry' | 'permission' | 'compact' | 'commit' | 'push' | 'pr'
+export type MarkerType = 'user' | 'deck' | 'notice' | 'error' | 'retry' | 'permission' | 'compact' | 'commit' | 'push' | 'pr' | 'review' | 'checks-ok' | 'checks-bad'
 
 export const MARKER_INFO: Record<MarkerType, { name: string; glyph: string; token: string }> = {
   user: { name: 'Your message', glyph: '●', token: 'accent' },
@@ -36,6 +36,10 @@ export const MARKER_INFO: Record<MarkerType, { name: string; glyph: string; toke
   commit: { name: 'Commit', glyph: '✓', token: 'green' },
   push: { name: 'Push', glyph: '▲', token: 'green' },
   pr: { name: 'Pull request', glyph: '⬥', token: 'green' },
+  // From GitHub, not the transcript (#197: prMarkers in shared/githubBar.ts).
+  review: { name: 'Review', glyph: '◈', token: 'orange' },
+  'checks-ok': { name: 'Checks passed', glyph: '◇', token: 'green' },
+  'checks-bad': { name: 'Checks failed', glyph: '◇', token: 'red' },
 }
 
 export const MAIN = 'main'

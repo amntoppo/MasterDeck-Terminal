@@ -82,3 +82,16 @@ describe('GitHub.teamPrPages', () => {
     expect(f.calls.map((a) => a.find((x) => x.startsWith('q='))?.split(' ')[0])).toEqual(['q=org:acme', 'q=org:acme'])
   })
 })
+
+describe('GitHub.prDetail', () => {
+  const URL = 'https://github.com/acme/web/pull/7'
+  const stdout = JSON.stringify({ data: { repository: { pullRequest: { number: 7, state: 'OPEN' } } } })
+  const gh = (stderr: string) => new GitHub(async () => ({ code: 0, stdout, stderr }))
+  it('does not pass a cached answer off as a fresh read', async () => {
+    const paused = 'ghc: GitHub paused until 14:05 (rate limit); served the cached answer from 13:40\n'
+    expect(await gh(paused).prDetail(URL, true)).toEqual({ ok: false, message: paused.trim() })
+    expect((await gh('ghc: GitHub rate limit hit; served the last cached answer\n').prDetail(URL, true)).ok).toBe(false)
+    expect((await gh(paused).prDetail(URL)).ok).toBe(true)
+    expect((await gh('').prDetail(URL, true)).ok).toBe(true)
+  })
+})

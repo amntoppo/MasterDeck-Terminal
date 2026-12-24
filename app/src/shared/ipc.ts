@@ -445,6 +445,8 @@ export interface DeckApi {
   /** A PR's checks, reviews, unresolved threads and comments (Session details → GitHub). A read. */
   prDetail(
     url: string,
+    /** Past the one-minute cache (Visualize's GitHub bar, which says when it checked). */
+    fresh?: boolean,
   ): Promise<{ ok: true; detail: PrDetail } | { ok: false; message: string }>;
   prSummary(
     url: string,

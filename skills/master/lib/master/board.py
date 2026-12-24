@@ -408,6 +408,7 @@ def build(items: list, pr_details: dict, now_iso: str) -> dict:
                       "labels": [n for n in _names(it.get("labels")) if isinstance(n, str)],
                       "milestone": ms if isinstance(ms, str) else (ms or {}).get("title") if isinstance(ms, dict) else None,
                       "type": it.get("issue type") if isinstance(it.get("issue type"), str) else None,
+                      **({"sprint": it["sprint"]["title"]} if isinstance(it.get("sprint"), dict) and it["sprint"].get("title") else {}),
                       # The account whose read found it (two or more connected); absent with one.
                       **({"account": it["account"]} if isinstance(it.get("account"), str) else {}),
                       # An issue of an account with no board: facts only; MasterDeck works out its column.
