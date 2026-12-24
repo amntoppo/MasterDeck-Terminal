@@ -1,38 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
 import { KIND_INFO, NO_VIZ_FILTER, type VizFilter, type VizKind, type VizLane, type VizStats } from '@shared/visualize'
 import { FAMILIES } from '@shared/vizView'
 import { Icon } from './icons'
+import { usePopover } from './popover'
 
 /** What the views show: kinds of step by colour family, one agent, only failures; and how the timeline is drawn. */
-export function FilterMenu({ filter, onFilter, stats, used, lanes, compact, fold, onFold }: { filter: VizFilter; onFilter: (f: VizFilter) => void; stats: VizStats; /** The kinds on screen: rewound steps are drawn but not counted. */ used: ReadonlySet<VizKind>; lanes: VizLane[]; compact: boolean; /** Idle time folded (null: this view has no time axis). */ fold: boolean | null; onFold: (on: boolean) => void }) {
-  const [open, setOpen] = useState(false)
-  const box = useRef<HTMLDivElement>(null)
-  const button = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const outside = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false)
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      // This menu first; the details panel behind it stays.
-      e.stopImmediatePropagation()
-      setOpen(false)
-      button.current?.focus()
-    }
-    document.addEventListener('pointerdown', outside)
-    window.addEventListener('keydown', esc, true)
-    return () => {
-      document.removeEventListener('pointerdown', outside)
-      window.removeEventListener('keydown', esc, true)
-    }
-  }, [open])
+export function FilterMenu({ filter, onFilter, stats, used, lanes, fold, onFold }: { filter: VizFilter; onFilter: (f: VizFilter) => void; stats: VizStats; /** The kinds on screen: rewound steps are drawn but not counted. */ used: ReadonlySet<VizKind>; lanes: VizLane[]; /** Idle time folded (null: this view has no time axis). */ fold: boolean | null; onFold: (on: boolean) => void }) {
+  const { open, setOpen, box, button } = usePopover()
   const off = (kinds: readonly string[]) => kinds.every((k) => (filter.hidden as string[]).includes(k))
   const families = FAMILIES.map((f) => ({ ...f, count: f.kinds.reduce((n, k) => n + stats.byKind[k], 0), off: off(f.kinds) }))
   const on = families.filter((f) => f.off).length + (filter.lane !== null ? 1 : 0) + (filter.errorsOnly ? 1 : 0)
   return (
     <div className="viz-menu-box" ref={box}>
-      <button ref={button} className={`viz-ib${compact ? '' : ' wide'}${on ? ' on' : ''}`} aria-expanded={open} aria-label={on ? `Filter, ${on} on` : 'Filter'} title="Choose which steps show" onClick={() => setOpen(!open)}>
+      <button ref={button} className={`viz-ib ghost${on ? ' on' : ''}`} aria-expanded={open} aria-label={on ? `Filter, ${on} on` : 'Filter'} title="Filter: choose which steps show" onClick={() => setOpen(!open)}>
         <Icon name="filter" />
-        {!compact && <span>Filter</span>}
         {on > 0 && <b>{on}</b>}
       </button>
       {open && (

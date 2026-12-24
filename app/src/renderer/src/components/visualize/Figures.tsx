@@ -4,7 +4,7 @@ import { Icon } from './icons'
 
 const n = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
 
-/** The session's figures in one line; More opens the rest of them and the to-do list. */
+/** The session's few key figures in one quiet line; More opens the rest (tokens, refused permissions, times) and the to-do list. */
 export function Figures({ stats, contextPct, series, todos, open, onOpen }: { stats: VizStats; contextPct: number | null; series: number[]; todos: VizTodo[]; open: boolean; /** Absent: the line itself was asked for (the top line's button), so everything shows. */ onOpen?: () => void }) {
   const nTodo = stats.todo.done + stats.todo.doing + stats.todo.pending
   const all = open || !onOpen
@@ -28,14 +28,6 @@ export function Figures({ stats, contextPct, series, todos, open, onOpen }: { st
             <b>{stats.errors}</b> failed
           </span>
         )}
-        {stats.denied > 0 && (
-          <span>
-            <b>{stats.denied}</b> refused
-          </span>
-        )}
-        <span title="Every token of every message, this session and its subagents">
-          <b>{shortTokens(stats.tokens)}</b> tokens
-        </span>
         {stats.cost !== null && (
           <span title="As Claude Code counts it">
             <b>{formatCost(stats.cost)}</b>
@@ -75,6 +67,14 @@ export function Figures({ stats, contextPct, series, todos, open, onOpen }: { st
             )}
           </dl>
           <dl className="viz-facts">
+            <dt title="Every token of every message, this session and its subagents">Tokens</dt>
+            <dd>{shortTokens(stats.tokens)}</dd>
+            {stats.denied > 0 && (
+              <>
+                <dt>Refused</dt>
+                <dd>{stats.denied}</dd>
+              </>
+            )}
             <dt>Retries</dt>
             <dd>{stats.retries}</dd>
             <dt>Compactions</dt>

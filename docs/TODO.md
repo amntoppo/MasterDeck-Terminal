@@ -1292,6 +1292,11 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   and such a browser's state budget is 4 MB (REMOTE "Large messages travel compressed"). Branch
   `fix-web-state-too-large`.
 
+- **Visualize, quieter (2026-12-24)**: one view menu (Steps, the default plain list; Timeline,
+  Flow, Files) instead of tabs and a chart always on screen; figures cut to the key few (the rest
+  under More); details open only for a picked step; Filter and Replay as icons; no banded bar or
+  stacked borders. (branch `worktree-visualize-minimal`)
+
 - **Visualize, design polish (#198, 2026-12-24)**: a top line for what the session does now, figures
   in one line, the steps as a list under the timeline, Flow and Files on the same rows, four colour
   families, icons per kind, a compact layout for narrow panes, loading / empty / error states,
