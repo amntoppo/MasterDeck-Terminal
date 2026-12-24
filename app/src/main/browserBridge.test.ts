@@ -705,6 +705,20 @@ describe('BrowserBridge fix round 1', () => {
     expect(notes).toHaveLength(2)
   })
 
+  it('a hidden tab and a closed channel tell main which panes the browser left (#192)', async () => {
+    const w = await world()
+    const left: string[] = []
+    ;(w.bridge as any).d.paneLeft = (id: string) => left.push(id)
+    const c = await connected(w)
+    await c.sub(CH.ptyData, 'tab:a')
+    await c.send({ k: 'visible', on: true })
+    expect(left).toEqual([])
+    await c.send({ k: 'visible', on: false })
+    expect(left).toEqual(['tab:a'])
+    await w.bridge.onServer({ t: 'close', b: 'b1' })
+    expect(left).toEqual(['tab:a', 'tab:a'])
+  })
+
   it('send() = false closes the channel', async () => {
     const w = await world()
     const c = await connected(w)

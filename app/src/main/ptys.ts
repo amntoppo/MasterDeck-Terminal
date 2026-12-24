@@ -22,6 +22,8 @@ interface Mirror {
   serialize: SerializeAddon;
 }
 
+/** A terminal's side: at least 2, and never a size no screen has (it sizes the mirror's memory). */
+const clampSize = (n: number) => Math.min(Math.max(Math.floor(n) || 2, 2), 1000);
 function mirror(cols: number, rows: number): Mirror {
   const term = new Terminal({ cols, rows, scrollback: MIRROR_SCROLLBACK, allowProposedApi: true });
   const serialize = new SerializeAddon();
@@ -56,6 +58,12 @@ interface Pane {
  */
 export class PtyManager {
   private panes = new Map<string, Pane>();
+
+  /**
+   * Whether a new pane keeps a mirror from its first output (a browser may attach: one is approved).
+   * Without one nothing is parsed twice; the mirror is made from the raw output at the first attach.
+   */
+  mirrors: () => boolean = () => true;
 
   constructor(
     private env: () => NodeJS.ProcessEnv,
@@ -172,11 +180,8 @@ export class PtyManager {
       inputAt: 0,
       mirror: null,
     };
-    try {
-      pane.mirror = mirror(pane.cols, pane.rows);
-    } catch {
-      // no mirror: a late view gets the raw output, as before
-    }
+    // Kept from the start only where a browser may come (`mirrors`); else made at the first one's attach.
+    if (this.mirrors()) this.mirrorOf(pane);
     this.panes.set(id, pane);
     try {
       const proc = pty.spawn(cmd.file, cmd.args, {
@@ -197,8 +202,14 @@ export class PtyManager {
         if (!current()) return;
         pane.buffer = (pane.buffer + d).slice(-REPLAY_MAX);
         pane.seq += d.length;
-        pane.mirror?.term.write(d);
         this.send(`pty:data:${id}`, d, pane.seq);
+        try {
+          pane.mirror?.term.write(d);
+        } catch {
+          // A mirror that cannot take more (xterm refuses past 50 MB waiting) is dropped: the pane's own
+          // output must never depend on it. The next browser gets a new one from the raw output.
+          this.dropMirror(pane);
+        }
       });
       proc.onExit(({ exitCode }) => {
         pane.exited = true;
@@ -257,7 +268,7 @@ export class PtyManager {
    */
   snapshot(id: string): Promise<{ replay: string; seq: number } | null> {
     const p = this.panes.get(id);
-    const m = p?.mirror;
+    const m = p && (p.mirror ?? this.mirrorOf(p));
     if (!p || !m) return Promise.resolve(null);
     const seq = p.seq;
     return new Promise((resolve) => {
@@ -275,6 +286,31 @@ export class PtyManager {
         }
       });
     });
+  }
+
+  /**
+   * The pane's mirror, made if there is none: from the raw output kept (the last `REPLAY_MAX`
+   * characters, so a mode set before that is not known to it; the program's next redraw is).
+   */
+  private mirrorOf(pane: Pane): Mirror | null {
+    if (pane.mirror) return pane.mirror;
+    try {
+      pane.mirror = mirror(pane.cols, pane.rows);
+      if (pane.buffer) pane.mirror.term.write(pane.buffer);
+    } catch {
+      pane.mirror = null; // no mirror: a late view gets the raw output, as before
+    }
+    return pane.mirror;
+  }
+
+  private dropMirror(pane: Pane): void {
+    const m = pane.mirror;
+    pane.mirror = null;
+    try {
+      m?.term.dispose();
+    } catch {
+      // already gone
+    }
   }
 
   /** When the user last typed into the pane (0: never). */
@@ -296,8 +332,8 @@ export class PtyManager {
   resize(id: string, cols: number, rows: number): void {
     const p = this.panes.get(id);
     if (p && p.proc) {
-      p.cols = Math.max(cols, 2);
-      p.rows = Math.max(rows, 2);
+      p.cols = clampSize(cols);
+      p.rows = clampSize(rows);
       try {
         p.mirror?.term.resize(p.cols, p.rows);
       } catch {
@@ -305,7 +341,7 @@ export class PtyManager {
       }
     }
     try {
-      p?.proc?.resize(Math.max(cols, 2), Math.max(rows, 2));
+      p?.proc?.resize(clampSize(cols), clampSize(rows));
     } catch {
       // resizing an exiting pty throws; harmless
     }

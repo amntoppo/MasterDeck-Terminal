@@ -153,7 +153,12 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
     if (isWeb())
       void document.fonts
         ?.load(`13px "${BUNDLED_FONT}"`)
-        .then(() => !disposed && (t.options.fontFamily = `${WEB_FONTS}, "${BUNDLED_FONT}", monospace`))
+        .then(() => {
+          if (disposed) return
+          t.options.fontFamily = `${WEB_FONTS}, "${BUNDLED_FONT}", monospace`
+          // Where the bundled font is the one used, the cells changed width: fit again.
+          if (visibleRef.current) fit.current?.fit()
+        })
         .catch(() => {})
     const offTheme = onTheme(() => {
       const th = currentTheme()

@@ -637,6 +637,8 @@ const ptys = new PtyManager(
     ),
   () => setupClaudeDir(paths.home),
 );
+// A pane keeps its screen mirror from the start only on a Mac with an approved browser (#192).
+ptys.mirrors = () => (bridge?.browsers().length ?? 0) > 0;
 
 /** Setup's "Let Claude do it": its helper's requests, answered here or by the Setup window. */
 const setupPump = new SetupPump(() => setupClaudeDir(paths.home), {
@@ -1763,6 +1765,10 @@ const account = new Account({
 sources.setAccount(account.state());
 bridge = new BrowserBridge({
   store: browserStore,
+  paneLeft: (id) => {
+    const back = macPanes.remoteGone(id);
+    if (back) ptys.resize(id, back[0], back[1]);
+  },
   key: () => macKey,
   account: () => {
     const s = account.state();

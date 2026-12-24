@@ -388,6 +388,12 @@ The same `TerminalView` as the Mac's window (xterm 6), with these differences on
   it drawn for that width; the first key typed in the browser gives the pane the browser's size
   (Claude Code redraws), and a key on the Mac, or the window showing or resizing the pane, takes
   it back (`MacPanes`, [ARCHITECTURE](ARCHITECTURE.md)). Looking never resizes.
+- **The mirror's cost**: a pane keeps one from its first output only on a Mac with an approved
+  browser (`PtyManager.mirrors`); on any other Mac nothing is parsed twice, and the mirror is made
+  from the raw output kept (200 KB) at the first attach. A mirror that throws is dropped; the
+  pane's own output never depends on it.
+- **A browser that leaves** (tab hidden, channel closed) gives a size it held back to the window
+  (`paneLeft` → `MacPanes.remoteGone`), as its closed view does.
 - **Not solved here**: every key still crosses the relay twice (TODO).
 
 ## 5. Instant typing (predictive local echo, web only)
