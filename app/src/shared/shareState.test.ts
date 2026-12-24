@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { share } from './shareState'
+import { sameData, share } from './shareState'
 
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
@@ -74,5 +74,18 @@ describe('share', () => {
   it('takes the first state as it is', () => {
     const next = copy(state)
     expect(share(null as never, next)).toBe(next)
+  })
+})
+
+describe('sameData', () => {
+  it('compares by data, not by reference', () => {
+    expect(sameData({ a: [1, { b: 2 }], c: null }, { a: [1, { b: 2 }], c: null })).toBe(true)
+    expect(sameData({ a: [1, { b: 2 }] }, { a: [1, { b: 3 }] })).toBe(false)
+    expect(sameData([1, 2], [1, 2, 3])).toBe(false)
+    expect(sameData({ a: 1 }, { a: 1, b: 2 })).toBe(false)
+    expect(sameData({ a: 1, b: undefined }, { a: 1 })).toBe(true)
+    expect(sameData([], {})).toBe(false)
+    expect(sameData(null, {})).toBe(false)
+    expect(sameData('x', 'x')).toBe(true)
   })
 })

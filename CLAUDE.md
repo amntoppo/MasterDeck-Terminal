@@ -473,6 +473,12 @@ buttons; it does not go through macOS window drag regions.
   core; idle with this Mac's real session list and a 2.8 MB state, 7.0 % → 3.5 % in all. Checked:
   typecheck, vitest (275 files passed, 2 skipped; 3710 tests passed, 5 skipped). Not checked: the
   installed app, Windows, the web app over the bridge. Open points: TODO ("Energy and many sessions").
+  **Merged** (2026-12-24, #209-#211). A fourth PR, `perf/4-remaining` (draft, not merged, not
+  installed): the two 3 s polls give a state only when they read something new (`emitIfNew`),
+  session rows and the panes behind other tabs are memoised with steady handlers (`steady`,
+  `renderer/src/stableProps.tsx`), the deck listeners in `App.tsx` are added once, mod heartbeats
+  are read once per 2 s. Checked: typecheck, vitest, and the isolated app with a stand-in `claude`
+  listing 30 sessions (no row touched in 20 idle seconds, a click on a row opening its tab).
 
 - **"Too much to send" in the web app is fixed** on branch `fix-web-state-too-large` (draft PR, not
   merged): a Mac whose state stayed over one frame after #168's cuts (2.8 MB: a large board, a long
