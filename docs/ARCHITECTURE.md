@@ -1111,10 +1111,10 @@ Highlighting is `highlight.js` (`lib/common` plus dockerfile) in `renderer/src/h
 which splits its HTML per line; over 300 KB a file is shown as plain text. Markdown goes through
 `MarkdownView html={false}`. Token colours are theme tokens (`.hljs-*` in `styles.css`).
 
-### Visualize a session (issue #189)
+### Visualize a session (issues #189, #198)
 
-A pinned **Visualize** tab beside a session's Terminal tab draws what the agent did: a timeline, a
-flow tree, a files map and a stats strip, with replay. Everything comes from the session's
+A pinned **Visualize** tab beside a session's Terminal tab draws what the agent did: what it does
+now, its figures, a timeline with the steps under it, the steps by to-do, the files, with replay. Everything comes from the session's
 transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents' files beside it
 (`<sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`). Nothing is in `AppState`.
 
@@ -1142,14 +1142,27 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
 - **The tab** (`renderer/.../visualize/*`, `renderer/src/viz.ts`). `useViz` pulls through
   `usePull` only while the tab is on screen (3 s, and on a session state change); a hidden tab
   does nothing. `VISUALIZE_ID` is a pseudo-tab: never stored in a session's `tabs`, only `active`
-  may name it (`shared/sessionTabs.ts`). The timeline is one canvas drawn on change (colours read
-  from the theme's tokens, redrawn on a theme switch); `TimeScale` folds idle gaps over 3 minutes
-  into narrow columns, where waiting on a background command or on a question's answer counts as
-  idle. The flow tree draws only the rows on screen. Replay (`replayStops`, `stepAt`) recomputes
-  the stats, the to-do list (`todosAt`) and the files map up to the cursor; its interval runs only
-  while playing.
-- **Colours**: one token per kind (`KIND_INFO`) and per marker (`MARKER_INFO`); the kind chips are
-  both the legend and the filter.
+  may name it (`shared/sessionTabs.ts`). From the top: `NowBar` (`nowLine`: what runs, or what needs
+  the user, with **Answer in Terminal**), `Figures`, the bar (views, `FilterMenu`, Replay), then the
+  view. `Timeline` is one canvas drawn on change (colours read from the theme's tokens, redrawn on a
+  theme switch); `TimeScale` folds idle gaps over 3 minutes into narrow columns, where waiting on a
+  background command or on a question's answer counts as idle.
+- **The lists** (`shared/vizView.ts`, pure). `storyRows` (under the Timeline) groups steps under the
+  user's messages, folds successive lookups into one row and nests a subagent's steps under its
+  call; `flowList` (Flow) puts them under the to-do that was in progress; `fileLists` / `fileSteps`
+  feed Files. `StepList` draws the rows on screen only (fixed row heights, so tops are sums), keeps
+  the current step in view while following, and is one Tab stop with ↑ ↓ Home End between rows
+  (`keys.ts`). `reveal` opens the fold that holds the current or picked step.
+- **Compact** (a pane narrower than 620 px, measured on the tab, so beside the terminal and on a
+  phone): `MiniStrip` instead of the lanes, the figures behind a button on the top line
+  (`md.viz.figures`), and a step's details in place under its row instead of beside the list.
+- **Replay** (`replayStops`, `stepAt`) recomputes the figures, the to-do list (`todosAt`), the lists
+  and the files up to the cursor; its interval runs only while playing.
+- **Colours**: four families (`FAMILIES`), one token each in `KIND_INFO`: blue looks something up,
+  green changes files, purple is a subagent, grey is the rest. Orange is kept for what needs the
+  user and red for failures. Text on a tint is `--text-3` or stronger; `vizView.test.ts` checks
+  WCAG AA for the pairs the tab uses, in both themes. The icons (`icons.tsx`) are paths used by both
+  the page and the canvas. **Reduce motion** turns every animation and transition of the tab off.
 
 ### Queue
 

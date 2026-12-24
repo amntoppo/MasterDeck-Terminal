@@ -499,27 +499,32 @@ Every session has a **Visualize** tab beside **Terminal** (also: right-click a s
 **Visualize**, or Details → Session → **Visualize**). It shows what the agent did, while it runs
 and after it has finished, read from the session's own conversation file on your Mac.
 
-- **The strip on top**: how long the session ran and how much of that was work, tool calls,
-  turns, subagents and commits, tokens and cost with a small chart, how full the context is and
-  how often it was compacted, errors, retries and refused permissions, and the to-do list's
-  progress (click it for the list).
+- **The top line** says what the session is doing now and for how long. When it needs you it turns
+  orange, with **Answer in Terminal**.
+- **The figures** below it: to-dos done, steps, failures and refused permissions, tokens, cost and
+  how full the context is. **More** adds the working time, turns, subagents, commits, retries,
+  compactions, tokens over time and the to-do list.
 - **Timeline**: one row for the main agent, one per subagent and one for background commands. A
-  block is one tool call, coloured by kind; the **Events** row marks your messages, MasterDeck's
-  messages, background work reporting back, errors and retries, refused permissions, compactions,
-  commits, pushes and pull requests. Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or
-  scroll sideways to move; ← → + − 0 on the keyboard. **Fold idle time** squeezes the long waits;
-  **Follow** keeps the **Now** line in view on a running session.
-- **Flow**: the same work as a tree: your prompt, then the tool calls it led to, with a
-  subagent's own calls under its call. Collapse and expand; the marked path leads to the current
-  step.
-- **Files**: every file the session touched, by folder, with reads, edits and added / removed
-  lines. Click a name to open the file in a tab, **± Diff** for its diff.
-- Hover a block for a summary; click it for its full input and output, and **Show in the
-  conversation** for the messages around it.
-- **Filters**: click a kind to hide it (the chips are also the colour key), pick one agent, or
-  **Errors only**.
-- **Replay**: press **▶ Replay** or drag the slider to step through the session; the strip, the
-  to-do list and the files map show the state at that moment. **Back to live** returns.
+  block is one step; the **Events** row marks your messages, MasterDeck's messages, background work
+  reporting back, errors and retries, refused permissions, compactions, commits, pushes and pull
+  requests (hover one to read it). Zoom with − / + / **Fit**, ⌘-scroll or a pinch; drag or scroll
+  sideways to move; ← → + − 0 on the keyboard. Under it, every step as a list, under the message it
+  belongs to; files read one after another fold into one row.
+- **Flow**: the same steps under the to-do they were for, with each to-do's state. A closed to-do
+  shows its steps as coloured marks.
+- **Files**: the files the session changed, most first, with added and removed lines, then the ones
+  it only read. Click one for the steps that touched it, **Open file** and **Open diff**.
+- **Colours** are the same everywhere: blue looks something up, green changes files, purple is a
+  subagent, grey is commands and the rest, orange waits for you, red failed.
+- Click a step for its full input and output, and **Show in the conversation** for the messages
+  around it. ↑ ↓ move between steps, Enter opens one, Esc closes it. While a session runs the list
+  follows the newest step; scroll away and **Back to now** returns.
+- **Filter**: hide kinds of step, pick one agent, or **Only failed steps**. **Fold idle time**
+  (Timeline) squeezes the long waits.
+- **Replay**: step through the session; the figures, the lists and the files show the state at that
+  moment. **Back to live** returns (**Close** when the session has ended).
+- In a narrow pane or on a phone the timeline is a thin strip, the figures open with the button on
+  the top line, and a step's details open under it.
 
 The web app has the same tab, read only. Nothing is read while the tab is not on screen.
 
