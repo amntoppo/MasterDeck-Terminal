@@ -35,6 +35,8 @@ export interface BridgeDeps {
   log?: (line: string) => void
   /** Connected GitHub logins: a remote ticket builder may only run as one of them. */
   logins?: () => string[]
+  /** A browser stopped showing this pane (hidden tab, closed channel); main gives a lent size back. */
+  paneLeft?: (id: string) => void
   /** The account a Board tab's ticket folder already names (its context.json); null if none. */
   ticketAccount?: (tab: string) => string | null
   /** The account a PR tab's review folder already names (its context.json); null if none. */
@@ -113,6 +115,8 @@ interface Conn {
   stateTimer?: NodeJS.Timeout
   ptyBuf: Map<string, { d: string; seq: unknown }>
   ptyTimer?: NodeJS.Timeout
+  /** When PTY data last went out (`flushPty`). */
+  ptyAt: number
 }
 
 /**
@@ -163,8 +167,11 @@ export class BrowserBridge {
         const buf = c.ptyBuf.get(arg!)
         const d = (buf?.d ?? '') + String(args[0])
         c.ptyBuf.set(arg!, { d, seq: args[1] })
-        if (d.length >= PTY_CHUNK) this.flushPty(c) // heavy output: don't wait to build one huge frame
-        else c.ptyTimer ??= setTimeout(() => this.flushPty(c), this.d.batchMs ?? 50)
+        // The first output after a quiet moment goes at once (a typed key's echo); what follows within
+        // batchMs is sent together when it ends. So at most one frame per batchMs, as before (#192).
+        const wait = (this.d.batchMs ?? 50) - (this.now() - c.ptyAt)
+        if (d.length >= PTY_CHUNK || (!c.ptyTimer && wait <= 0)) this.flushPty(c) // heavy output: don't wait to build one huge frame
+        else c.ptyTimer ??= setTimeout(() => this.flushPty(c), Math.max(wait, 0))
       } else {
         if (ev === CH.ptyExit) this.flushPty(c)
         void this.out(c, { k: 'ev', ev, ...(arg !== undefined ? { arg } : {}), v: args })
@@ -331,7 +338,7 @@ export class BrowserBridge {
       else close()
       return
     }
-    this.conns.set(m.b, { b: m.b, name: known.name, pub: known.publicKey, state: 'hs1', subs: new Set(), visible: true, device: null, replaced: !!old, calls: [], patches: false, n: 0, resyncAt: -Infinity, stateAt: 0, ptyBuf: new Map() })
+    this.conns.set(m.b, { b: m.b, name: known.name, pub: known.publicKey, state: 'hs1', subs: new Set(), visible: true, device: null, replaced: !!old, calls: [], patches: false, n: 0, resyncAt: -Infinity, stateAt: 0, ptyBuf: new Map(), ptyAt: -Infinity })
   }
 
   private async onFrame(b: string, d: string): Promise<void> {
@@ -361,7 +368,10 @@ export class BrowserBridge {
       case 'unsub': return this.onSub(c, msg)
       case 'visible':
         c.visible = msg.on === true
-        if (!c.visible) c.ptyBuf.clear()
+        if (!c.visible) {
+          c.ptyBuf.clear()
+          this.panesLeft(c)
+        }
         return
       case 'device':
         // Once per connection: a browser cannot make the Mac re-emit state by repeating it.
@@ -515,6 +525,7 @@ export class BrowserBridge {
   private flushPty(c: Conn): void {
     clearTimeout(c.ptyTimer)
     c.ptyTimer = undefined
+    if (c.ptyBuf.size) c.ptyAt = this.now()
     for (const [id, { d, seq }] of c.ptyBuf)
       for (let at = 0; at < d.length; ) {
         let end = Math.min(d.length, at + PTY_CHUNK)
@@ -573,6 +584,19 @@ export class BrowserBridge {
   }
 
   /** Tell the server and forget the connection. */
+  /** The browser no longer looks at its terminals (tab hidden, connection over): a size one of them held goes back. */
+  private panesLeft(c: Conn): void {
+    const pre = `${CH.ptyData}:`
+    for (const key of c.subs)
+      if (key.startsWith(pre)) {
+        try {
+          this.d.paneLeft?.(key.slice(pre.length))
+        } catch (e) {
+          this.d.log?.(`browser ${c.b}: paneLeft failed: ${String(e)}`)
+        }
+      }
+  }
+
   private close(c: Conn): void {
     this.drop(c)
     this.d.send({ t: 'browserClose', b: c.b })
@@ -585,6 +609,7 @@ export class BrowserBridge {
     clearTimeout(c.resyncTimer)
     clearTimeout(c.ptyTimer)
     if (this.conns.get(c.b) === c) this.conns.delete(c.b)
+    if (wasOpen) this.panesLeft(c)
     if (wasOpen) this.d.onChange()
   }
 }

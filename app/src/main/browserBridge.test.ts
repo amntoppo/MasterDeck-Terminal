@@ -454,7 +454,7 @@ describe('BrowserBridge channel', () => {
     expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([{ k: 'ev', ev: CH.focusSession, v: ['k2'] }])
   })
 
-  it('pty data: batched per batchMs, only to browsers subscribed to that id (RF2)', async () => {
+  it('pty data: the first goes at once, the rest batched per batchMs, only to browsers subscribed to that id (RF2, #192)', async () => {
     const w = await world()
     const c = await connected(w)
     await c.sub(CH.ptyData, 'p1')
@@ -466,14 +466,34 @@ describe('BrowserBridge channel', () => {
     w.bridge.event('pty:exit:p1', [0])
     await tick(5)
     expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([
-      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a'.repeat(100), 100] },
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a', 1] }, // after a quiet moment: not held back
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a'.repeat(99), 100] },
       { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['b', 101] }, // flushed before the exit
       { k: 'ev', ev: CH.ptyExit, arg: 'p1', v: [0] },
     ])
     await c.send({ k: 'unsub', ev: CH.ptyData, arg: 'p1' })
     w.bridge.event('pty:data:p1', ['c', 102])
     await tick(40)
-    expect((await c.recv()).filter((x) => x.k === 'ev')).toHaveLength(3)
+    expect((await c.recv()).filter((x) => x.k === 'ev')).toHaveLength(4)
+  })
+
+  it('pty data: output after a quiet batchMs goes at once again (#192)', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.sub(CH.ptyData, 'p1')
+    w.bridge.event('pty:data:p1', ['a', 1])
+    w.bridge.event('pty:data:p1', ['b', 2])
+    await tick(0)
+    expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([{ k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a', 1] }])
+    await tick(40)
+    w.t += 40
+    w.bridge.event('pty:data:p1', ['c', 3])
+    await tick(0)
+    expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a', 1] },
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['b', 2] },
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['c', 3] },
+    ])
   })
 
   it('pty data: nothing while the browser said visible:false (RF2)', async () => {
@@ -683,6 +703,20 @@ describe('BrowserBridge fix round 1', () => {
     await tick(1600)
     notes = (await c.recv()).filter((x) => x.k === 'notice')
     expect(notes).toHaveLength(2)
+  })
+
+  it('a hidden tab and a closed channel tell main which panes the browser left (#192)', async () => {
+    const w = await world()
+    const left: string[] = []
+    ;(w.bridge as any).d.paneLeft = (id: string) => left.push(id)
+    const c = await connected(w)
+    await c.sub(CH.ptyData, 'tab:a')
+    await c.send({ k: 'visible', on: true })
+    expect(left).toEqual([])
+    await c.send({ k: 'visible', on: false })
+    expect(left).toEqual(['tab:a'])
+    await w.bridge.onServer({ t: 'close', b: 'b1' })
+    expect(left).toEqual(['tab:a', 'tab:a'])
   })
 
   it('send() = false closes the channel', async () => {

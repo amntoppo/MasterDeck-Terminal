@@ -1,6 +1,8 @@
 import { inputBoxRows } from '@shared/autoReview'
 import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal, type ILink } from '@xterm/xterm'
 import { useEffect, useRef, useState } from 'react'
 import type { PaneSpec } from '@shared/types'
@@ -14,6 +16,11 @@ import { quickKeyBytes, type QuickKey } from '../quickKeys'
 import { isPhone, isWeb, keyPlatform, usePhone } from '../web'
 import { currentTheme, onTheme } from '../theme'
 import { xtermTheme } from '@shared/themes'
+import { afterSeq, termLatency } from '@shared/latency'
+
+/** The web terminal's fonts: the system's when it has one of them, else the bundled one (Android, Linux), never the browser's default monospace (#192). */
+const WEB_FONTS = 'SF Mono, Menlo, Cascadia Mono, Consolas'
+const BUNDLED_FONT = 'Geist Mono Variable'
 
 
 /** Terminal views by pane id (one pane can show in Terminals and in Tasks at once), for ⌘F. */
@@ -62,6 +69,12 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
   // Web only: predictive local echo (Settings → Instant typing); null when off.
   const pred = useRef<Predictor | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Web only: the GPU renderer, on while the view is on screen (a page has few WebGL contexts, and every session keeps a view).
+  const webgl = useRef<WebglAddon | null>(null)
+  const setWebgl = useRef<(on: boolean) => void>(() => {})
+  // Web only: the tab was hidden, so this terminal missed output; `resync` draws the pane's screen afresh.
+  const stale = useRef(false)
+  const resync = useRef<() => void>(() => {})
   const specKey = JSON.stringify(spec)
   const onExitRef = useRef(onExit)
   onExitRef.current = onExit
@@ -73,7 +86,7 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
   useEffect(() => {
     if (!host.current) return
     const t = new Terminal({
-      fontFamily: deck().platform === 'win32' ? 'Cascadia Mono, Consolas, monospace' : isWeb() ? 'SF Mono, Menlo, Cascadia Mono, Consolas, monospace' : 'SF Mono, Menlo, monospace',
+      fontFamily: deck().platform === 'win32' ? 'Cascadia Mono, Consolas, monospace' : isWeb() ? `${WEB_FONTS}, monospace` : 'SF Mono, Menlo, monospace',
       // A phone gets ~45 columns at 12px; everything else keeps 13.
       fontSize: isPhone() ? 12 : 13,
       lineHeight: 1.15,
@@ -97,6 +110,13 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
     // Scans the scrollback only when searched (⌘F); highlights at most 1000 matches.
     const search = new SearchAddon({ highlightLimit: 1000 })
     t.loadAddon(search)
+    // Widths as programs count them today (emoji are two cells): else Claude Code's boxes and columns drift.
+    try {
+      t.loadAddon(new Unicode11Addon())
+      t.unicode.activeVersion = '11'
+    } catch {
+      // the default widths
+    }
     t.open(host.current)
     const entry = { search, host: host.current, term: t }
     searchers.set(paneId, [...(searchers.get(paneId) ?? []), entry])
@@ -108,6 +128,38 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
       // hidden on mount; fitted when shown
     }
     let disposed = false
+    setWebgl.current = (on) => {
+      if (!isWeb() || disposed || !!webgl.current === on) return
+      if (!on) {
+        webgl.current?.dispose()
+        webgl.current = null
+        return
+      }
+      try {
+        const gl = new WebglAddon()
+        // The browser took the context back (too many, or the GPU reset): the DOM renderer takes over.
+        gl.onContextLoss(() => {
+          gl.dispose()
+          if (webgl.current === gl) webgl.current = null
+        })
+        t.loadAddon(gl)
+        webgl.current = gl
+      } catch {
+        // no WebGL here: the DOM renderer stays
+      }
+    }
+    if (visibleRef.current) setWebgl.current(true)
+    // The bundled font comes after the system's, once it is loaded: xterm measures its cells again on the change.
+    if (isWeb())
+      void document.fonts
+        ?.load(`13px "${BUNDLED_FONT}"`)
+        .then(() => {
+          if (disposed) return
+          t.options.fontFamily = `${WEB_FONTS}, "${BUNDLED_FONT}", monospace`
+          // Where the bundled font is the one used, the cells changed width: fit again.
+          if (visibleRef.current) fit.current?.fit()
+        })
+        .catch(() => {})
     const offTheme = onTheme(() => {
       const th = currentTheme()
       t.options.theme = xtermTheme(th)
@@ -125,27 +177,58 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
     let ready = false
     let replaySeq = 0
     const queued: [string, number][] = []
+    // A chunk can straddle the replay's end (the Mac batches output for a browser): only its new part is written.
+    const fresh = (d: string, seq: number) => {
+      const rest = afterSeq(d, seq, replaySeq)
+      if (rest) write(rest)
+    }
     const offData = deck().onPtyData(paneId, (d, seq) => {
+      if (isWeb()) termLatency.output(performance.now())
       if (!ready) queued.push([d, seq])
-      else if (seq > replaySeq) write(d)
+      else fresh(d, seq)
     })
     const offExit = deck().onPtyExit(paneId, (code) => onExitRef.current?.(code))
-    void deck()
-      .ptyOpen(paneId, spec, visibleRef.current ? t.cols : 0, visibleRef.current ? t.rows : 0)
-      .then((r) => {
-        if (disposed) return
-        if (!r.ok) setError(r.message ?? 'could not start the terminal')
-        else if (r.replay) write(r.replay)
-        replaySeq = r.seq
-        ready = true
-        for (const [d, seq] of queued) if (seq > replaySeq) write(d)
-        queued.length = 0
-        if (r.ok && r.exited) onExitRef.current?.(0)
-      })
-      .catch((e) => {
-        if (!disposed) setError(String(e))
-      })
+    /** Open the pane and draw what it holds; `again`: this terminal missed output, so its screen is wiped first. */
+    let attaching = 0
+    const attach = (again: boolean) => {
+      const mine = ++attaching
+      ready = false
+      void deck()
+        .ptyOpen(paneId, spec, visibleRef.current ? t.cols : 0, visibleRef.current ? t.rows : 0)
+        .then((r) => {
+          if (disposed || mine !== attaching) return
+          if (!r.ok) setError(r.message ?? 'could not start the terminal')
+          else if (again) {
+            // RIS, then the pane's screen: as one write, after the predictions are off.
+            const redraw = () => write('\x1bc' + r.replay)
+            if (pred.current) pred.current.clear(redraw)
+            else redraw()
+          } else if (r.replay) write(r.replay)
+          replaySeq = r.seq
+          ready = true
+          for (const [d, seq] of queued) fresh(d, seq)
+          queued.length = 0
+          if (r.ok && r.exited && !again) onExitRef.current?.(0)
+        })
+        .catch((e) => {
+          if (!disposed && mine === attaching) setError(String(e))
+        })
+    }
+    attach(false)
+    // Web: the Mac sends a hidden tab no output (and keeps none for it), so a tab that shows again
+    // has a hole in every terminal. The one on screen is drawn afresh now, the others when shown.
+    resync.current = () => {
+      stale.current = false
+      attach(true)
+    }
+    const onTabShown = () => {
+      if (document.hidden) return
+      if (visibleRef.current) resync.current()
+      else stale.current = true
+    }
+    if (isWeb()) document.addEventListener('visibilitychange', onTabShown)
     const input = t.onData((d) => {
+      if (isWeb()) termLatency.key(performance.now())
       pred.current?.onInput(d)
       deck().ptyWrite(paneId, d)
     })
@@ -257,6 +340,9 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
     })
     return () => {
       disposed = true
+      document.removeEventListener('visibilitychange', onTabShown)
+      webgl.current = null // disposed with the terminal
+      stale.current = false
       rendered.dispose()
       if (boxTimer) clearTimeout(boxTimer)
       ro.disconnect()
@@ -309,12 +395,15 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
       }
       // Take the PTY's size back: another view may have shown it at its own size meanwhile.
       if (term.current) deck().ptyResize(paneId, term.current.cols, term.current.rows)
+      if (stale.current) resync.current()
       if (focusOnShow) term.current?.focus()
     }
+    setWebgl.current(true)
     const id = requestAnimationFrame(() => (pred.current ? pred.current.clear(shown) : shown()))
     return () => {
       live = false
       cancelAnimationFrame(id)
+      setWebgl.current(false)
       // Hidden or gone: this view no longer holds the PTY's size (cols 0 resizes nothing; spec §4 size rule).
       deck().ptyResize(paneId, 0, 0)
     }

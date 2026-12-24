@@ -461,11 +461,22 @@ fixes it, and move the item here to "Recently done".
   → Remote has none since accounts); `remoteUrl()` in `app/src/shared/account.ts` silently falls
   back to `https://dev.masterdeck.dev` when `MASTERDECK_REMOTE_URL` is malformed. Approach: log a
   warning at startup (and show it in Settings → Remote) when the env var is set but rejected.
-- **P3 · Typing latency options (undecided).** (a) cut the bridge's PTY batch `batchMs` 50 ms → ~10
-  ms (`app/src/main/browserBridge.ts`, more frames); (b) Durable Object `locationHint` near Asia
-  (backend `idFromName` in `worker.ts`; an existing hub would start fresh, losing stored
-  snapshot/commands); (c) Cloudflare Argo routing (paid). User in India is routed to Marseille
-  (~195 ms ping).
+- **P1 · Web terminal: a direct line between the browser and the Mac (#192, second part).** The
+  batch no longer holds an echo (#192), so what is left of the delay is the path: a key and its
+  echo each cross the relay (measured 2026-12-24 from India: Cloudflare Singapore, ~85 ms round
+  trip, so ~170 ms an echo before anything else). Approach: a WebRTC data channel between the
+  browser and the Mac, signalled over the existing encrypted channel, the same sealed frames on
+  it, STUN only (no TURN: nothing to pay), the relay as the fallback and for everything until it
+  is up. The Mac needs a WebRTC stack (a hidden window, or a library). No backend change. The
+  other options looked at: a hub `locationHint` (free, but an existing hub does not move and the
+  edge is abroad anyway), Argo (paid), binary frames through the hub (saves bytes, not time).
+  Read `mdLatency()` before and after (OPERATIONS "Measuring the web terminal").
+- **P3 · Web terminal follow-ups (#192).** A pane the Mac's window shows is drawn for the
+  window's width in a browser until a key is typed there (looking never resizes); a browser
+  that disconnects holding a pane's size keeps it until the Mac's next key, show or resize. `mdLatency()` is a console function: no figure in the
+  app. The Mac's own views still replay the raw 200 KB when they mount (the snapshot would fix
+  the same faults there). WebGL is on for the web only. The bundled font's other subsets load
+  when first used, so a glyph outside Latin can be drawn from the fallback font once.
 - **Instant typing follow-ups** (`app/src/renderer/src/predictiveEcho.ts`):
   - P2 · Verify in a real browser by an agent (only the user's "That works" so far).
   - P3 · The first 3 chars after observe mode starts are never predicted (by design of
@@ -473,8 +484,6 @@ fixes it, and move the item here to "Recently done".
   - P3 · Backspace/arrows never predicted on the alternate screen (`allowed()`); could learn them
     like chars.
   - P3 · zsh right prompts (text right of the cursor) block Backspace/Right predictions.
-  - P3 · Test parity: tests use `@xterm/headless` 5.5, the browser runs `@xterm/xterm` 6. Bump
-    headless when a 6.x exists, or run the fuzz against xterm 6 in jsdom.
   - P3 · Optional hardening in `write()`: hold output when `overlayInflight > 0 || held.length`
     (today only `overlayInflight > 0`).
 - **Remote indicator follow-ups**: P3 · no React/jsdom render tests for `RemoteIndicator`
@@ -1468,3 +1477,4 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 | Web bridge state patches (`evp`, resync) | 11f1e4a, 365621c, 75aafa1 | — |
 | Remote-connection indicator on the rail | 988116e, def5c23, 0d7e495, 9e9a12e, ce27e5d | PR #5 fccbfee |
 | Instant typing for the web terminal | 190a65f … b298895, merge bacb8d6 | — |
+| Web terminal, first part (#192): the first output after a quiet moment is no longer held 50 ms; a browser attaches to the pane's screen (a mirror terminal's snapshot), not the raw output; a tab shown again is drawn afresh; WebGL, Unicode 11 widths, the bundled font as a fallback; a pane takes the size of the browser typed in (`MacPanes.typed`); `mdLatency()`; `@xterm/headless` 6 (the predictive echo tests now use the browser's version) | worktree-MasterDeck-Terminal-192-web-terminal-lag | — |

@@ -285,7 +285,9 @@ The backend only relays opaque frames; the Mac's store is authoritative.
   no `__proto__`/`constructor/prototype` path, and `applyPatch` succeeds on a private
   `structuredClone`; otherwise drops the base and sends `resync` (asks again if no full within
   3 s). Listeners always get their own copy.
-- PTY data: batched per connection for `batchMs` (50 ms), flushed early at 128 KiB, split into
+- PTY data: per connection, the first output after a quiet `batchMs` (50 ms) goes at once (a typed
+  key's echo is not held back, #192), what follows within `batchMs` is sent together when it
+  ends: at most one frame per `batchMs`, as before. Flushed early at 128 KiB, split into
   ≤ 128 KiB pieces (surrogate pairs kept whole) with `seq` adjusted per piece; `pty:exit` flushes
   first. Measured before patches: the bridge sent the full AppState to each tab up to every
   500 ms, 134 MB / 3 min.
@@ -352,6 +354,48 @@ The backend only relays opaque frames; the Mac's store is authoritative.
   (wrangler 4, `app/web/wrangler.jsonc`: Worker `masterdeck-web`, static assets SPA, custom domain
   `app.masterdeck.dev`). Deploy only when the user asks.
 
+### The web terminal (#192)
+
+The same `TerminalView` as the Mac's window (xterm 6), with these differences on the web:
+
+- **Attach gets the screen, not the raw output.** `PtyManager` keeps every pane's screen in a
+  terminal with no display (`@xterm/headless` + the serialize addon, 1000 lines of scrollback,
+  resized with the PTY). A browser's `ptyOpen` goes through `PtyManager.attach`: `replay` is
+  `snapshot(id)`, the output that draws that screen (scrollback, screen, cursor, modes, the
+  alternate screen), and `seq` is where it stands. At most 400 K characters (less scrollback
+  until it fits). The Mac's own views still replay the raw 200 KB. Before this a browser got the
+  raw tail: it could start inside an escape sequence, had lost an alternate screen entered
+  earlier, and was drawn for whatever size the pane had then.
+- **A chunk that straddles the replay's end** (the bridge batches) is cut to its new part
+  (`afterSeq` in `shared/latency.ts`), on the Mac's window too.
+- **A tab that was hidden is drawn afresh.** The bridge sends a hidden tab no PTY data and keeps
+  none, so every terminal of the tab has a hole when it shows again. On `visibilitychange` the
+  terminal on screen calls `ptyOpen` again and writes RIS + the snapshot; the others are marked
+  and do it when shown. A reconnect remounts the app, which attaches the same way.
+- **Renderer**: the WebGL addon while the view is on screen (a page has few WebGL contexts and
+  every session keeps a view; a lost context falls back to the DOM renderer). The Mac's window
+  stays on the DOM renderer.
+- **Widths**: Unicode 11 (`@xterm/addon-unicode11`) in the window, the web and the mirror, so an
+  emoji is two cells as Claude Code counts it.
+- **Font**: the system's (`SF Mono, Menlo, Cascadia Mono, Consolas`), then the bundled
+  `Geist Mono Variable` once it is loaded, then `monospace` (Android and Linux have none of the
+  first four).
+- **Measuring**: `mdLatency()` in the browser's console answers `{n, p50, p95, max}` in ms: the
+  time from a typed key to the next output of its terminal, over the tab's last 500 keys
+  (`createLatency` in `shared/latency.ts`; `mdLatency('reset')`). It measures the real echo,
+  whatever instant typing draws. See [OPERATIONS § Measuring the web terminal](OPERATIONS.md#measuring-the-web-terminal).
+- **Size**: a pane the Mac's window also shows has the window's size, so the browser first sees
+  it drawn for that width; the first key typed in the browser gives the pane the browser's size
+  (Claude Code redraws), and a key on the Mac, or the window showing or resizing the pane, takes
+  it back (`MacPanes`, [ARCHITECTURE](ARCHITECTURE.md)). Looking never resizes.
+- **The mirror's cost**: a pane keeps one from its first output only on a Mac with an approved
+  browser (`PtyManager.mirrors`); on any other Mac nothing is parsed twice, and the mirror is made
+  from the raw output kept (200 KB) at the first attach. A mirror that throws is dropped; the
+  pane's own output never depends on it.
+- **A browser that leaves** (tab hidden, channel closed) gives a size it held back to the window
+  (`paneLeft` → `MacPanes.remoteGone`), as its closed view does.
+- **Not solved here**: every key still crosses the relay twice (TODO).
+
 ## 5. Instant typing (predictive local echo, web only)
 
 Code: `renderer/src/predictiveEcho.ts` (`createPredictor(term, {now?, timeoutMs?, enabled?})`),
@@ -387,7 +431,7 @@ output. When in doubt, predict nothing.
 - The predictor owns `term.resize`: a resize with an overlay on screen first undoes it (as its own
   write); real output is held while overlay writes are in flight so the resize orders exactly as in
   a plain terminal. `TerminalView` calls `pred.clear(refit)` around fits and shows.
-- Tests (`predictiveEcho.test.ts`, 72 tests, ~30 s, `@xterm/headless` 5.5 as the reference): unit
+- Tests (`predictiveEcho.test.ts`, 72 tests, ~30 s, `@xterm/headless` 6 as the reference): unit
   cases per guard, the real Claude Code capture `app/test/fixtures/claude-echo.json` (learn then
   predict, and every-byte split replays with a key typed in between), review rounds 2-4 (C1,
   charsets, resize ordering, pending wrap, SO/SI), and a seeded fuzz of 300 runs against a plain

@@ -117,6 +117,34 @@ describe('MacPanes (spec §4 size rule)', () => {
   it('a size of 0 never resizes', () => {
     expect(new MacPanes().remoteSize('p', 0, 0)).toBeNull()
   })
+  it('a pane the window shows takes the size of the browser typed in, and the window gets it back (#192)', () => {
+    const m = new MacPanes()
+    m.local('p', 180, 50)
+    expect(m.typed('p', true)).toBeNull() // no browser size known yet
+    expect(m.remoteSize('p', 45, 30)).toBeNull() // looking is not typing
+    expect(m.typed('p', true)).toEqual([45, 30])
+    expect(m.typed('p', true)).toBeNull() // it has it already
+    expect(m.remoteSize('p', 60, 20)).toEqual([60, 20]) // the phone turned: it holds the size
+    expect(m.typed('p', false)).toEqual([180, 50]) // a key on the Mac
+    expect(m.typed('p', false)).toBeNull()
+    expect(m.remoteSize('p', 60, 20)).toBeNull()
+    // The browser types again, then the window resizes or shows the pane: the window's again.
+    expect(m.typed('p', true)).toEqual([60, 20])
+    m.local('p', 170, 48)
+    expect(m.remoteSize('p', 60, 20)).toBeNull()
+    // The browser types, then its view goes.
+    expect(m.typed('p', true)).toEqual([60, 20])
+    expect(m.remoteGone('p')).toEqual([170, 48])
+    expect(m.typed('p', true)).toBeNull() // no view, no size to take
+    expect(m.remoteGone('p')).toBeNull()
+  })
+  it('typing changes nothing for a pane the window does not show', () => {
+    const m = new MacPanes()
+    expect(m.remoteSize('p', 45, 30)).toEqual([45, 30])
+    expect(m.typed('p', true)).toBeNull()
+    expect(m.typed('p', false)).toBeNull()
+    expect(m.remoteGone('p')).toBeNull()
+  })
 })
 
 it("a worktree is made only from the Mac's own window, in a folder that is there", () => {

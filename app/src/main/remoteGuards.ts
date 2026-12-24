@@ -159,22 +159,54 @@ export function updateHandlers(updater: () => UpdaterCalls | null, restart: () =
 }
 
 /**
- * Spec §4 size rule: one size per PTY; while the Mac's window shows a pane its size wins, otherwise the latest
- * browser size applies. The window reports a shown pane with cols > 0 (ptyOpen/ptyResize) and a hidden one with 0.
+ * The PTY size rule (spec §4, changed by #192): one size per PTY. A pane the Mac's window does not
+ * show takes the latest browser size. A pane it shows has the window's size, until someone types
+ * into it from a browser: then it takes that browser's size (`typed`), and keeps it until the Mac
+ * types into it, shows or resizes it again, or the browser's view goes (`remoteGone`). The window
+ * reports a shown pane with cols > 0 (ptyOpen/ptyResize) and a hidden one with 0.
  * ponytail: one flag per pane id; two Mac views of one pane (split) hiding one clears it until the other resizes.
+ * ponytail: a browser that disconnects holding a size keeps it until the Mac's next key, show or resize.
  */
 export class MacPanes {
-  private shown = new Set<string>()
-  /** A ptyOpen/ptyResize from the Mac's window. */
-  local(id: string, cols: number): void {
-    if (cols > 0) this.shown.add(id)
+  /** The panes the window shows, at the size it last gave. */
+  private shown = new Map<string, Size>()
+  /** The size a browser's view last asked for. */
+  private wanted = new Map<string, Size>()
+  /** Shown panes whose size a browser holds. */
+  private lent = new Set<string>()
+  /** A ptyOpen/ptyResize from the Mac's window: it has the pane's size (again). */
+  local(id: string, cols: number, rows = 0): void {
+    if (cols > 0) this.shown.set(id, [cols, rows])
     else this.shown.delete(id)
+    this.lent.delete(id)
   }
   closed(id: string): void {
     this.shown.delete(id)
+    this.wanted.delete(id)
+    this.lent.delete(id)
   }
-  /** The size a browser may apply, or null (the Mac shows the pane, or no size given). */
-  remoteSize(id: string, cols: number, rows: number): [number, number] | null {
-    return this.shown.has(id) || !(cols > 0 && rows > 0) ? null : [cols, rows]
+  /** The size a browser may apply now, or null (the Mac shows the pane and has its size, or no size given). */
+  remoteSize(id: string, cols: number, rows: number): Size | null {
+    if (!(cols > 0 && rows > 0)) return null
+    this.wanted.set(id, [cols, rows])
+    return this.shown.has(id) && !this.lent.has(id) ? null : [cols, rows]
+  }
+  /** A browser's view of the pane went (hidden, closed): the size the pane goes back to, or null. */
+  remoteGone(id: string): Size | null {
+    this.wanted.delete(id)
+    return this.lent.delete(id) ? this.back(id) : null
+  }
+  /** Someone typed into the pane (`remote`: from a browser): the size it takes now, or null (no change). */
+  typed(id: string, remote: boolean): Size | null {
+    if (!remote) return this.lent.delete(id) ? this.back(id) : null
+    const want = this.wanted.get(id)
+    if (!want || !this.shown.has(id) || this.lent.has(id)) return null
+    this.lent.add(id)
+    return want
+  }
+  private back(id: string): Size | null {
+    const s = this.shown.get(id)
+    return s && s[0] > 0 && s[1] > 0 ? s : null
   }
 }
+type Size = [number, number]
