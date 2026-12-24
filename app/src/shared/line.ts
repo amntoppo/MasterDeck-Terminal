@@ -25,6 +25,11 @@ export interface LineOpts {
   deliver(d: string): void
   /** The direct connection was given up (it ended or stayed silent); not called for `detach`. */
   onLost?(): void
+  /**
+   * The line cannot go on: a frame never came, or too much waits for one. Nothing more is delivered;
+   * the owner ends the channel (as a frame that failed to open did before frames were numbered).
+   */
+  onBroken?(why: string): void
   /** Frames of this channel already taken before the line was made (the web reads the Mac's hello first). */
   taken?: number
   now?(): number
@@ -58,8 +63,11 @@ export const ACK_TIMEOUT_MS = 4000
 /** Confirm after this many direct frames, or this long after the first unconfirmed one. */
 const ACK_EVERY = 32
 const ACK_DELAY_MS = 200
-/** Frames waiting for an earlier one; more than this and the newest are dropped (the channel then fails closed). */
+/** Frames waiting for an earlier one: more than this many, or this many characters, and the line is broken. */
 const HELD_MAX = 4096
+export const HELD_CHARS_MAX = 8_000_000
+/** Frames waiting this long for one that never came: the line is broken (a lost frame must end the channel, not stall it). */
+export const GAP_TIMEOUT_MS = 10_000
 /** What numbering adds to a frame at most: senders keep a frame this much under the relay's limit. */
 export const LINE_OVERHEAD = 16
 
@@ -121,16 +129,38 @@ export function createLine(o: LineOpts): Line {
     d.close()
     o.onLost?.()
   }
+  let heldChars = 0
+  let gapTimer: unknown
+  const broken = (why: string) => {
+    if (closed) return
+    line.close()
+    o.onBroken?.(why)
+  }
+  /** While frames wait for an earlier one: if none was delivered by the time this fires, it is not coming. */
+  const watchGap = () => {
+    if (gapTimer !== undefined || !held.size) return
+    const at = next
+    gapTimer = timer(() => {
+      gapTimer = undefined
+      if (closed || !held.size) return
+      if (next === at) return broken('a frame never came')
+      watchGap()
+    }, GAP_TIMEOUT_MS)
+  }
   const take = (n: number, d: string) => {
     if (n < next) return // a second copy
     if (n > next) {
-      if (held.size < HELD_MAX) held.set(n, d)
-      return
+      if (held.has(n)) return
+      if (held.size >= HELD_MAX || heldChars + d.length > HELD_CHARS_MAX) return broken('too much waiting for a frame')
+      held.set(n, d)
+      heldChars += d.length
+      return watchGap()
     }
     o.deliver(d)
     next++
-    for (let h = held.get(next); h !== undefined; h = held.get(next)) {
+    for (let h = held.get(next); h !== undefined && !closed; h = held.get(next)) {
       held.delete(next)
+      heldChars -= h.length
       o.deliver(h)
       next++
     }
@@ -158,7 +188,7 @@ export function createLine(o: LineOpts): Line {
     take(n, s.slice(dot + 1))
   }
 
-  return {
+  const line: Line = {
     number: () => void (numbered = true),
     send(d) {
       if (closed) return
@@ -191,6 +221,10 @@ export function createLine(o: LineOpts): Line {
       detach()
       d?.close()
       held.clear()
+      heldChars = 0
+      if (gapTimer !== undefined) clearTimer(gapTimer)
+      gapTimer = undefined
     },
   }
+  return line
 }

@@ -40,6 +40,8 @@ export interface BridgeDeps {
   direct?: DirectPort
   /** Connected GitHub logins: a remote ticket builder may only run as one of them. */
   logins?: () => string[]
+  /** A browser stopped showing this pane (hidden tab, closed channel); main gives a lent size back. */
+  paneLeft?: (id: string) => void
   /** The account a Board tab's ticket folder already names (its context.json); null if none. */
   ticketAccount?: (tab: string) => string | null
   /** The account a PR tab's review folder already names (its context.json); null if none. */
@@ -392,7 +394,10 @@ export class BrowserBridge {
       case 'unsub': return this.onSub(c, msg)
       case 'visible':
         c.visible = msg.on === true
-        if (!c.visible) c.ptyBuf.clear()
+        if (!c.visible) {
+          c.ptyBuf.clear()
+          this.panesLeft(c)
+        }
         return
       case 'device':
         // Once per connection: a browser cannot make the Mac re-emit state by repeating it.
@@ -487,8 +492,12 @@ export class BrowserBridge {
             }
           },
           deliver: (d) => {
-            const job = this.onSealed(c, d)
+            // Never a loose rejection: a direct frame's handling is awaited by nobody.
+            const job = this.onSealed(c, d).catch((e) => this.d.log?.(`browser ${c.b}: frame failed: ${String(e)}`))
             c.jobs?.push(job)
+          },
+          onBroken: (why) => {
+            if (c.state === 'open') this.fail(c, `line broken: ${why}`)
           },
           // The line gave the direct connection up (it stayed silent): our end goes too; the browser offers again.
           onLost: () => {
@@ -675,6 +684,19 @@ export class BrowserBridge {
   }
 
   /** Tell the server and forget the connection. */
+  /** The browser no longer looks at its terminals (tab hidden, connection over): a size one of them held goes back. */
+  private panesLeft(c: Conn): void {
+    const pre = `${CH.ptyData}:`
+    for (const key of c.subs)
+      if (key.startsWith(pre)) {
+        try {
+          this.d.paneLeft?.(key.slice(pre.length))
+        } catch (e) {
+          this.d.log?.(`browser ${c.b}: paneLeft failed: ${String(e)}`)
+        }
+      }
+  }
+
   private close(c: Conn): void {
     this.drop(c)
     this.d.send({ t: 'browserClose', b: c.b })
@@ -689,6 +711,7 @@ export class BrowserBridge {
     this.endRtc(c)
     c.line?.close()
     if (this.conns.get(c.b) === c) this.conns.delete(c.b)
+    if (wasOpen) this.panesLeft(c)
     if (wasOpen) this.d.onChange()
   }
 }

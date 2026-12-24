@@ -8,7 +8,8 @@ import { App } from '@renderer/App'
 import { afterClose, approve, browserName, type Api, type Outcome, type Res } from './approval'
 import { deleteKeys, deleteOtherAccounts, ensureKeys, saveKeys, StorageUnavailable, type KeyRec } from './keys'
 import { createRemoteDeck } from './remoteDeck'
-import { createLine, type Line } from '@shared/line'
+import { createLine, LINE_OVERHEAD, type Line } from '@shared/line'
+import { MAX_FRAME } from '@shared/remote'
 import { createPeer, type Peer } from '@shared/rtcPeer'
 import { lineState } from '@shared/latency'
 
@@ -315,7 +316,8 @@ function connect(rec: KeyRec, h: Hooks): () => void {
     const sendRaw = (m: unknown) => sock.readyState === WebSocket.OPEN && sock.send(JSON.stringify(m))
     const sendFrame = (d: string) => sendRaw({ t: 'frame', d })
     /** A sealed frame of the open channel: through the line once there is one. */
-    const sendSealed = (d: string) => (line ? line.send(d) : void sendFrame(d))
+    // A frame over the relay's limit would never arrive, and the frames after it would wait for it: start over instead.
+    const sendSealed = (d: string) => (d.length > MAX_FRAME - LINE_OVERHEAD ? sock.close() : line ? line.send(d) : void sendFrame(d))
     const visible = () => ch && hello && ch.seal({ k: 'visible', on: !document.hidden }).then(sendSealed, () => {})
     /** Offer the Mac a direct connection; when it ends, the relay carries on and it is offered again later. */
     const offerDirect = () => {
@@ -415,7 +417,7 @@ function connect(rec: KeyRec, h: Hooks): () => void {
           hello = true
           reached = true
           // The hello was the Mac's first frame; the line takes it from there.
-          const l = (line = createLine({ relay: (d) => void sendFrame(d), deliver: (d) => onFrame?.(d), taken: 1 }))
+          const l = (line = createLine({ relay: (d) => void sendFrame(d), deliver: (d) => onFrame?.(d), onBroken: () => sock.close(), taken: 1 }))
           const io = { send: sendSealed, onFrame: (cb: (d: string) => void) => void (onFrame = cb), onClose: (cb: () => void) => void (onClose = cb) }
           window.deck = createRemoteDeck(
             io,

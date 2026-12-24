@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ACK_TIMEOUT_MS, createLine, DIRECT_MAX, type Direct, type Line } from './line'
+import { ACK_TIMEOUT_MS, createLine, DIRECT_MAX, GAP_TIMEOUT_MS, HELD_CHARS_MAX, type Direct, type Line } from './line'
 
 /** One side of a line, with a clock and timers the test moves. */
 function side() {
@@ -199,5 +199,38 @@ describe('createLine', () => {
     a.line.detach()
     carry(a.relay, b.line.onRelay)
     expect(b.got).toEqual(want)
+  })
+
+  it('a frame that never comes breaks the line instead of holding the rest for ever', () => {
+    const timers: { f: () => void; ms: number }[] = []
+    const got: string[] = [], why: string[] = []
+    const l = createLine({ relay: () => {}, deliver: (d) => got.push(d), onBroken: (w) => why.push(w), timer: (f, ms) => timers.push({ f, ms }), clearTimer: () => {} })
+    l.onRelay('0.a')
+    l.onRelay('2.c') // 1 is lost
+    l.onRelay('3.d')
+    expect(got).toEqual(['a'])
+    timers.filter((t) => t.ms === GAP_TIMEOUT_MS).at(-1)!.f()
+    expect(why).toEqual(['a frame never came'])
+    l.onRelay('1.b') // too late: nothing more is delivered
+    expect(got).toEqual(['a'])
+  })
+
+  it('a gap that fills in time is no failure', () => {
+    const timers: { f: () => void; ms: number }[] = []
+    const got: string[] = [], why: string[] = []
+    const l = createLine({ relay: () => {}, deliver: (d) => got.push(d), onBroken: (w) => why.push(w), timer: (f, ms) => timers.push({ f, ms }), clearTimer: () => {} })
+    l.onRelay('1.b')
+    l.onRelay('0.a')
+    for (const t of timers.filter((t) => t.ms === GAP_TIMEOUT_MS)) t.f()
+    expect(got).toEqual(['a', 'b'])
+    expect(why).toEqual([])
+  })
+
+  it('too many characters waiting for a frame break the line', () => {
+    const why: string[] = []
+    const l = createLine({ relay: () => {}, deliver: () => {}, onBroken: (w) => why.push(w), timer: () => 0, clearTimer: () => {} })
+    const big = 'x'.repeat(HELD_CHARS_MAX / 4)
+    for (let n = 1; n <= 5 && !why.length; n++) l.onRelay(`${n}.${big}`)
+    expect(why).toEqual(['too much waiting for a frame'])
   })
 })

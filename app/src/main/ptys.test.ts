@@ -45,6 +45,33 @@ describe('startDir', () => {
 
 describe('PtyManager', () => {
   beforeEach(() => void ((spawned.length = 0), (outputs.length = 0)))
+  it('with no browser approved a pane keeps no mirror; the first attach makes one from the raw output', async () => {
+    const { m, tmp } = manager()
+    m.mirrors = () => false
+    m.open('p1', { kind: 'shell', cwd: tmp }, 40, 6)
+    outputs[0]('\x1b[31mred\x1b[0m line\r\nsecond')
+    expect((m as any).panes.get('p1').mirror).toBeNull()
+    const r = await m.attach('p1', { kind: 'shell', cwd: tmp }, 0, 0, true)
+    expect(r).toMatchObject({ ok: true, seq: '\x1b[31mred\x1b[0m line\r\nsecond'.length })
+    expect(r.replay).toContain('red')
+    expect(r.replay).toContain('second')
+    // From here it follows the output like any mirror.
+    outputs[0]('\r\nthird')
+    expect((await m.snapshot('p1'))!.replay).toContain('third')
+  })
+
+  it('a mirror that throws is dropped and the output still reaches the window', async () => {
+    const { m, tmp, sent } = manager()
+    m.open('p1', { kind: 'shell', cwd: tmp }, 40, 6)
+    const pane = (m as any).panes.get('p1')
+    pane.mirror.term.write = () => {
+      throw new Error('write data discarded')
+    }
+    outputs[0]('still here')
+    expect(pane.mirror).toBeNull()
+    expect(sent.filter((ch) => ch === 'pty:data:p1')).toHaveLength(1)
+  })
+
   it('a browser that attaches late gets the screen as it stands, not the raw output (#192)', async () => {
     const { m, tmp } = manager()
     // A new pane has nothing to show yet.
@@ -54,7 +81,9 @@ describe('PtyManager', () => {
     outputs[0](start)
     const noise = '\x1b[5;1Hspin \x1b[K'
     let total = start.length
-    for (let i = 0; i < 30_000; i++, total += noise.length) outputs[0](noise)
+    // 480 KB in pieces of 16 KB, as a pty delivers a burst.
+    const piece = noise.repeat(1000)
+    for (let i = 0; i < 30; i++, total += piece.length) outputs[0](piece)
     outputs[0]('\x1b[5;1Hdone\x1b[K')
     total += '\x1b[5;1Hdone\x1b[K'.length
     const r = await m.attach('p1', { kind: 'shell', cwd: tmp }, 0, 0, true)

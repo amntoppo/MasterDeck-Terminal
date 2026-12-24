@@ -390,6 +390,12 @@ The same `TerminalView` as the Mac's window (xterm 6), with these differences on
   it drawn for that width; the first key typed in the browser gives the pane the browser's size
   (Claude Code redraws), and a key on the Mac, or the window showing or resizing the pane, takes
   it back (`MacPanes`, [ARCHITECTURE](ARCHITECTURE.md)). Looking never resizes.
+- **The mirror's cost**: a pane keeps one from its first output only on a Mac with an approved
+  browser (`PtyManager.mirrors`); on any other Mac nothing is parsed twice, and the mirror is made
+  from the raw output kept (200 KB) at the first attach. A mirror that throws is dropped; the
+  pane's own output never depends on it.
+- **A browser that leaves** (tab hidden, channel closed) gives a size it held back to the window
+  (`paneLeft` → `MacPanes.remoteGone`), as its closed view does.
 - **The path**: straight to the Mac when the two find one, else through the relay: the next section.
 
 ### The direct line (#192)
@@ -409,6 +415,11 @@ carries opaque strings as before.
   direct connection comes and goes and the channel, the app and its terminals never notice.
   Frames over 200 K characters (a full state) and anything beyond 8 M unconfirmed take the relay.
   The Mac starts numbering at the browser's first `rtc`; the browser at a `hello` with `direct`.
+  A frame that never comes must not hold the rest for ever (before numbering, the next frame
+  failed to open and the channel closed): frames waiting on a gap for 10 s (`GAP_TIMEOUT_MS`), or
+  more of them than `HELD_MAX` frames / `HELD_CHARS_MAX` characters, break the line (`onBroken`):
+  the Mac fails the channel, the web closes its socket, and the browser connects again. The web
+  also closes instead of sending a frame over the relay's limit.
   Numbers and the direct path are not trusted: a frame out of place fails to open and the
   channel closes, as with the relay alone. Frames keep `LINE_OVERHEAD` under `MAX_FRAME`.
 - **Setting it up** (`shared/rtcPeer.ts`, `createPeer`): the browser offers (`rtc` messages inside

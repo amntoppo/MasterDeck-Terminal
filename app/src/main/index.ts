@@ -316,7 +316,11 @@ const macPanes = new MacPanes();
 // `.local` names Chromium hides them behind. A browser on the same network can then reach the Mac
 // without either side having to look such a name up (which needs the system's permission for the
 // local network, and fails without it). They go only to an approved browser, inside its encrypted channel.
-if (process.env.MASTERDECK_NO_DIRECT !== "1") app.commandLine.appendSwitch("disable-features", "WebRtcHideLocalIpsWithMdns");
+if (process.env.MASTERDECK_NO_DIRECT !== "1") {
+  // Added to what the command line already disables: a repeated switch keeps only its last value.
+  const off = app.commandLine.getSwitchValue("disable-features");
+  app.commandLine.appendSwitch("disable-features", [off, "WebRtcHideLocalIpsWithMdns"].filter(Boolean).join(","));
+}
 const reg = new IpcRegistry(ipcMain);
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
@@ -644,6 +648,8 @@ const ptys = new PtyManager(
     ),
   () => setupClaudeDir(paths.home),
 );
+// A pane keeps its screen mirror from the start only on a Mac with an approved browser (#192).
+ptys.mirrors = () => (bridge?.browsers().length ?? 0) > 0;
 
 /** Setup's "Let Claude do it": its helper's requests, answered here or by the Setup window. */
 const setupPump = new SetupPump(() => setupClaudeDir(paths.home), {
@@ -1801,7 +1807,11 @@ const directWindow = new DirectWindow({
       void (process.env.ELECTRON_RENDERER_URL
         ? w.loadURL(`${process.env.ELECTRON_RENDERER_URL}/direct.html`)
         : w.loadFile(join(__dirname, "../renderer/direct.html"))
-      ).catch(gone);
+      ).catch(() => {
+        // A page that cannot load leaves no window behind (a hidden one would keep the app from quitting).
+        gone();
+        if (!w.isDestroyed()) w.destroy();
+      });
       return {
         send: (channel, cmd) => {
           if (!w.isDestroyed()) w.webContents.send(channel, cmd);
@@ -1825,6 +1835,10 @@ ipcMain.on(DIRECT_CH.ev, (e, m: DirectMsg) => {
 bridge = new BrowserBridge({
   direct: process.env.MASTERDECK_NO_DIRECT === "1" ? undefined : directWindow,
   store: browserStore,
+  paneLeft: (id) => {
+    const back = macPanes.remoteGone(id);
+    if (back) ptys.resize(id, back[0], back[1]);
+  },
   key: () => macKey,
   account: () => {
     const s = account.state();
