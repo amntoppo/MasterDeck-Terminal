@@ -273,7 +273,9 @@ The backend only relays opaque frames; the Mac's store is authoritative.
   379 KB (673 K characters sealed, under half a frame), and a full state crosses the relay faster.
   The web handles messages one at a time in arrival order (`turn` in `remoteDeck.ts`), so the
   patch after a compressed state never overtakes it; a `z` that does not open asks for the state
-  again. Over a frame even compressed → the cuts, then `notice`, as before. An older web app
+  again. A state that only fits compressed is a patch base like any other (`sendState` judges the
+  message as it will travel). A large state that deflates badly (checked above 1.5 MB, `Z_SURE`)
+  is fitted to the old budget, cuts and all; over a frame after that → `notice`, as before. An older web app
   never sends `caps` and gets what it always got; an older Mac ignores `caps`.
 - **The web's loading screen** (`Loading` in `src/web/Gate.tsx`, stages from `loadView` in
   `shared/webLoading.ts`): the app is shown only once the first state arrived on the channel.

@@ -710,6 +710,39 @@ describe('BrowserBridge fix round 1', () => {
     expect((await c.recv()).at(-1)).toMatchObject({ k: 'ev', ev: CH.state })
   })
 
+  it('a state that only fits compressed is still a base: the next change goes as a patch', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'caps', z: 1 })
+    await c.send({ k: 'sub', ev: CH.state, patches: 1 })
+    const board = Array.from({ length: 20000 }, (_, i) => ({ number: i, title: `Ticket number ${i} of the board`, url: `https://github.com/acme/app/issues/${i}`, status: 'To-Do' }))
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'a' }], board }])
+    await tick(1600)
+    expect((await c.recv()).filter((x) => x.k === 'z')).not.toEqual([])
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'b' }], board }])
+    await tick(1600)
+    const last = (await c.recv()).at(-1)
+    expect(last.k).toBe('evp')
+    expect(JSON.stringify(last).length).toBeLessThan(500)
+  })
+
+  it('a large state that does not compress gets the cuts instead of no state', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'caps', z: 1 })
+    await c.sub(CH.state)
+    // 1.6 MB of closed PRs that deflate badly (random text), beside a small rest.
+    const rnd = () => Array.from({ length: 40 }, () => Math.random().toString(36).slice(2)).join('')
+    const teamPrs = Array.from({ length: 4000 }, (_, i) => ({ number: i, state: 'closed', title: rnd() }))
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'a' }], teamPrs }])
+    await tick(1600)
+    const got = await c.recv()
+    expect(got.filter((x) => x.k === 'notice')).toEqual([])
+    const s = got.at(-1).v[0]
+    expect(s.webCut).toContain('teamPrsClosed')
+    expect(s.sessions).toEqual([{ key: 'a' }])
+  })
+
   it('without caps nothing is compressed (an older web app)', async () => {
     const w = await world()
     const c = await connected(w)

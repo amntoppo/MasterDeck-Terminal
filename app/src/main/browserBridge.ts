@@ -60,13 +60,17 @@ const tooBig = (m: unknown) => sealedLen(Buffer.byteLength(JSON.stringify(m) ?? 
 /** The state as the web gets it, and its JSON: fitted into one frame (`fitWebState`); null (still loading) as is. */
 const webState = (s: unknown, z?: boolean): { state: unknown; json: string } => {
   if (!s || typeof s !== 'object') return { state: s, json: JSON.stringify(s) }
-  const f = fitWebState(s as AppState, z ? WEB_STATE_BUDGET_Z : WEB_STATE_BUDGET)
+  let f = fitWebState(s as AppState, z ? WEB_STATE_BUDGET_Z : WEB_STATE_BUDGET)
+  // A large state that deflates badly would pass the frame even compressed: then the cuts apply after all.
+  if (z && f.bytes > Z_SURE && tooBig(pack({ k: 'ev', ev: CH.state, v: [f.state], n: 1 }))) f = fitWebState(s as AppState, WEB_STATE_BUDGET)
   return { state: f.state, json: f.json }
 }
 /**
  * A large message compressed for a browser that reads it (`shared/zmsg.ts`); a small one as it is.
  * ponytail: synchronous, about 40 ms for a 3 MB state; fulls are rare (patches after the first).
  */
+/** JSON up to this size fits a frame compressed whatever is in it (2:1 is enough); above it `webState` checks. */
+const Z_SURE = 1_500_000
 const pack = (m: MacToWeb): MacToWeb => {
   const json = JSON.stringify(m) ?? ''
   if (json.length < Z_MIN) return m
@@ -520,12 +524,14 @@ export class BrowserBridge {
       if (JSON.stringify(ops).length <= json.length * 0.6) m = { k: 'evp', ev: CH.state, n: c.n + 1, ops }
     }
     // Too big for the relay (out() drops it): no base, n unchanged, so the next state goes as a full again.
-    if (tooBig(m)) c.sent = undefined
+    // Judged as it will travel: a state that only fits compressed is a base for patches like any other.
+    const packed = c.z ? pack(m) : m
+    if (tooBig(packed)) c.sent = undefined
     else {
       c.sent = next
       c.n++
     }
-    return this.out(c, m)
+    return this.out(c, m, packed)
   }
 
   private flushPty(c: Conn): void {
@@ -548,11 +554,10 @@ export class BrowserBridge {
     return this.out(c, ok ? { k: 'ret', id, ok: true, v } : { k: 'ret', id, ok: false, e: String(v) })
   }
 
-  private out(c: Conn, m: MacToWeb): Promise<void> {
+  private out(c: Conn, m: MacToWeb, packed: MacToWeb = c.z ? pack(m) : m): Promise<void> {
     // Too big for the relay: never seal it (the counter must not move for a frame the hub would drop).
     // ponytail: stringified twice (here and in seal); fine at AppState sizes.
     const isState = (m.k === 'ev' || m.k === 'evp') && m.ev === CH.state
-    const packed = c.z ? pack(m) : m
     if (tooBig(packed)) {
       this.d.log?.(`browser ${c.b}: ${isState ? 'state too large for the web' : `${m.k} too large for the web`}; not sent`)
       if (m.k === 'ret') return this.out(c, { k: 'ret', id: m.id, ok: false, e: 'result too large for the web' })

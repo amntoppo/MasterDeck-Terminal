@@ -428,7 +428,8 @@ fixes it, and move the item here to "Recently done".
   Recently done), which moves the limit to about 4 MB of state; past that the cuts and "Too much
   to send" are back. Still worth doing: move history-like parts (`costBook`, `teamPrs`, finished
   proposals) behind their own calls, so the state stays small for the browser too (it clones
-  each state it gets). The Mac's Settings →
+  each state it gets). A `z` that fails to inflate is taken for a state (resync): one that held a
+  `ret` leaves that call waiting until the channel closes, and the inflate has no time limit. The Mac's Settings →
   Remote does not yet say a browser got a cut or no state; and the hub does not send the Mac's
   protocol, only `appVersion` (a mismatch is still found at hello). Not checked live: the
   installed app with the real web app, `wrangler tail` (the backend was not touched).
