@@ -225,6 +225,7 @@ web tabs keep working.
 | Dashboard (#183: Needs attention, Now, Timeline, Delivery, Usage and cost, Health; Customise; Open MasterDeck on) | `shared/dashboard.ts` (`attentionItems`, `nowView`, `deliveryView`, `usageView`, `healthView`, `pruneDismissed`, `relTime`: every card's figures, pure), `shared/dashboardLayout.ts` (Customise's order, `md.dashboard.layout`), `renderer/.../DashboardView.tsx` (slices, pulls, module caches for `procs:all` and the janitor; no timers), `renderer/.../dashboard/*` (`Card`, `AttentionCard`, `NowCard`, `TimelineCard`, `DeliveryCard`, `UsageCard`, `HealthCard`, `Sparkline`, `nav.ts` `DashNav`, `customise.ts` `useCustomise`), `renderer/.../InboxCard.tsx` (the Needs-you card, also under Reply…), `renderer/src/useStable.ts` (keep a derived value's reference while its JSON is the same), `Settings.startView` (`shared/settings.ts`; the web's `md.startView` in `renderer/src/web.ts`; `remoteSettings` keeps the Mac's), `CostEntry.account` (`shared/costs.ts`), `procs:all`: `SessionProcs.listAll` / `strayFolders` (`main/sessionProcs.ts`), `ProcsAll` / `findStrays` / `commandName` (`shared/sessionProcs.ts`); preview `src/web/preview/dashboardFixture.ts` |
 | The activity log (the Dashboard's Timeline) | `shared/activityLog.ts` (`diffActivity` from two states, the stores' mappers `runEvent` / `meetingEvent` / `noteEvent` / `releaseEvents` / `inboxEvent`, `coalesce`, `filterActivity`, `mergeActivity`, `cleanEvent`, `forRemote`), `main/activityLog.ts` (`ActivityLog` → `activity.jsonl`: 14 days, 5000 events, coalesced per 15 minutes, atomic rewrites), `logActivity` / `processStart` and the `CH.activityList` handler in `main/index.ts`, the stores' hooks (`Scheduler` `onRun`, `MeetingStore` `onEnded`, `NotesStore` `created`); never in `AppState` |
 | Visualize a session (#189: the pinned Visualize tab: timeline, flow, files map, stats, replay) | `shared/visualize.ts` (pure: `feedLine`, `kindOf`, `vizDelta` / `mergeViz`, `TimeScale`, `workStretches`, `vizStats`, `vizFiles`, `flowTree`, `replayStops`, `KIND_INFO`, `MARKER_INFO`), `main/visualize.ts` (`VizIndex`: reads the transcript and its subagents' files only when asked, incrementally; `detail` by byte offsets), `CH.vizRead` / `vizDetail` in `main/index.ts` (smaller pages for the web), `renderer/src/viz.ts` (`useViz`), `renderer/.../visualize/*` (`VisualizeTab`, `Timeline` (canvas), `FlowTree`, `FilesMap`, `StepPanel`), `VISUALIZE_ID` in `shared/sessionTabs.ts`, `sessionTabs.visualize`; preview `src/web/preview/vizFixture.ts`. Never in `AppState` |
+| Visualize's GitHub bar (#197: ticket, PR, what is pending, messages to the session) | `shared/githubBar.ts` (pure: `choosePr`, `prPending`, `barBadges`, `askMessage`, `prMarkers`, `findTickets`, `sessionPrUrls`), `shared/prDetail.ts` (`PrFacts`, the one PR reader, shared with Details → GitHub), `renderer/src/githubBar.ts` (`useGithubBar`), `renderer/.../visualize/{GithubBar,AskDialog,TicketDialog}.tsx`, `Timeline`'s `extra` markers |
 
 ## Adding a feature
 
@@ -458,6 +459,13 @@ buttons; it does not go through macOS window drag regions.
 - Releases: see [OPERATIONS § Release](docs/OPERATIONS.md#release). A merge to `main` that changes the app is released to users automatically (`ota-main.yml`); a release by hand only when the user asks.
 
 ## Current state and next steps (2026-10-18)
+
+- **Visualize's GitHub bar (#197)** is built on branch
+  `worktree-MasterDeck-Terminal-197-visualize-github-card` (draft PR, not merged, **not installed**:
+  the rebuild of the real app waits for the user's word). Checked: typecheck, vitest (265 files
+  passed, 2 skipped; 3595 tests passed, 5 skipped), `npm run build`, the web preview (wide, narrow
+  and 390 px; every state, the picker, both dialogs), and the reader against three real PRs, read
+  only. Not checked: see TODO ("Visualize's GitHub bar (#197): open points").
 
 - **Visualize a session (#189)** is built on branch
   `worktree-MasterDeck-Terminal-189-visualize-session` (draft PR, not merged, **not installed**:
