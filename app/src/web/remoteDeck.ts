@@ -64,6 +64,7 @@ export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (
       } catch {
         return // the channel is dead; the Gate closes the socket
       }
+      if (!m || typeof m !== 'object') return
       if (m.k === 'z') {
         try {
           m = (await inflateJson(m.d)) as MacToWeb
