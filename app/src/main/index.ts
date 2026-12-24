@@ -1699,7 +1699,7 @@ async function answerMenuFor(
       !menu?.permission ||
       `permission:${permissionKey(menu.permission)}` !== question
     ) {
-      void sources.pollMenus();
+      void sources.pollMenus(true);
       return {
         ok: false,
         message: `${s.name}: the permission on its screen changed; look again`,
@@ -1718,14 +1718,14 @@ async function answerMenuFor(
     )
       return { ok: false, message: "no such option" };
     const r = await sender.answerMenu(s, [{ keys: String(n + 1), wait: 700 }]);
-    void sources.pollMenus();
+    void sources.pollMenus(true);
     return r.ok
       ? { ok: true, message: `${s.name}: ${menu.permission.options[n]}` }
       : r;
   }
   const now = menu?.question?.question ?? null;
   if (!menu || now !== (typeof question === "string" ? question : null)) {
-    void sources.pollMenus();
+    void sources.pollMenus(true);
     return {
       ok: false,
       message: `${s.name}: the question on its screen changed; look again`,
@@ -1744,7 +1744,7 @@ async function answerMenuFor(
   const steps = answerKeys(menu, a);
   if (typeof steps === "string") return { ok: false, message: steps };
   const r = await sender.answerMenu(s, steps);
-  void sources.pollMenus();
+  void sources.pollMenus(true);
   return r;
 }
 
@@ -4660,7 +4660,8 @@ function registerIpc(): void {
     },
   );
   reg.on(CH.ptyWrite, (e, id: string, data: string) => {
-    if (!isRemote(e)) paneTypedAt.set(id, Date.now());
+    // Typing only: xterm's own answers to a program's questions come from hidden panes too.
+    if (!isRemote(e) && isTyping(data)) paneTypedAt.set(id, Date.now());
     // The pane takes the size of whoever types into it: a browser's, then the window's again (#192).
     const size = isTyping(data) ? macPanes.typed(id, isRemote(e)) : null;
     if (size) ptys.resize(id, size[0], size[1]);
