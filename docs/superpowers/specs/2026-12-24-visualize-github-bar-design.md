@@ -17,7 +17,7 @@ newest open PR, with a picker for the others.
    branch in the board link (#27) does not hide the PR. The bar shows the newest open one, else the
    newest. With two or more, the PR number is a picker; the choice is kept per session while the
    window lives.
-3. **Pending is one pure function**, `prPending(detail)` in `shared/prPending.ts`. The bar, the card
+3. **Pending is one pure function**, `prPending(detail)` in `shared/githubBar.ts`. The bar, the card
    and the tests use it. A merged or closed PR has nothing pending.
 
 ## The bar
@@ -41,11 +41,11 @@ card and the card is one column.
 | Item | From GitHub | Action |
 |---|---|---|
 | Changes requested, by whom | latest review of each reviewer | Open |
-| Required check failing | checks, `isRequired` | Logs, Ask to fix |
+| Required check failing | checks, `isRequired` (any check, when the PR has no required one) | Logs, Ask to fix |
 | Conflicts with the base | `mergeable: CONFLICTING` | Ask to fix |
 | Unresolved threads, by whom | `reviewThreads`, outdated ones included | Send to session |
 | Review requested, not done | `reviewRequests` (people and teams) | Open |
-| Behind the base, N commits | base compared with head; without a count for a fork | Ask to update |
+| Behind the base, N commits | the base compared with `refs/pull/N/head`, so forks too | Ask to update |
 
 A failing check that is not required shows in the PR section, not as pending. `mergeable: UNKNOWN`
 (GitHub is still working it out) shows nothing, and the next read settles it.
@@ -55,8 +55,8 @@ A failing check that is not required shows in the PR section, not as pending. `m
 - **Pull request:** state, title, head → base, author, last update, files, +/− lines, commits, and
   each failing or running check with its link; passing ones as a count.
 - **Ticket:** title, column, assignees, labels from the board card already in the state; sprint only
-  if the board read has it (it does not today, so the read gains it). The title opens the Board
-  popup, **Open** opens GitHub.
+  when it is in one (the board read has it, the cards did not pass it on). **Open** opens GitHub: the
+  Board has no popup for a ticket whose session is running.
 - **Link a ticket:** `LinkDialog` goes from a ticket to a session. This needs the other direction: a
   small ticket search over the board's cards, or a pasted issue URL, then the same `linkSession`.
 
@@ -75,8 +75,8 @@ to the session at 11:32"; sending again is allowed.
 ## Refresh
 
 `useGithubBar` reads while the Visualize tab is on screen and the window is visible: at once, when
-the PR's live state or its PR watch changes, and each minute. Hidden: no timer (#160). The reader's
-one-minute cache means two views of one PR cost one read; Try again skips it.
+the PR's live state or its PR watch changes, and each minute. Hidden: no reads (#160). These reads
+skip the reader's one-minute cache, so "Checked" is true; one costs one GraphQL point.
 
 ## Timeline markers
 
@@ -94,7 +94,7 @@ works there with no backend or protocol change. At phone width it is the 360 px 
 
 ## Tests
 
-- `prPending`: each item alone, all together, their order, draft, merged, `UNKNOWN`, fork.
+- `prPending`: each item alone, all together, their order, draft, merged, `UNKNOWN`.
 - `parsePrDetail`: the new fields, and an answer without them.
 - PR choice: newest open, all closed, picked one gone.
 - Messages: links, clipping, quoting. Markers: times, no duplicate "opened".
@@ -106,7 +106,6 @@ Replying to or resolving threads, the diff, approving (#142); merging from the b
 (#196). #196 also changes `VisualizeTab.tsx`, so whichever merges second takes the conflict; the bar
 is its own component to keep that small.
 
-## To check while building
+## Checked on GitHub
 
-- `isRequired` and the behind count in one query against a real PR, and its rate-limit cost.
-- Whether the board read can add the sprint without a second request.
+One query gives `isRequired` and the behind count, forks included, for one rate-limit point.

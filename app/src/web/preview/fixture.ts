@@ -214,6 +214,7 @@ export function fixtureState(noBoard = false): AppState {
     git: {},
     // Session details → GitHub: the first session's PR, live, with changes asked for.
     prLive: {
+      'https://github.com/acme/web/pull/119': { number: 119, title: 'Retry flaky uploads', url: 'https://github.com/acme/web/pull/119', state: 'MERGED', reviewDecision: 'APPROVED', ci: 'success', reviewCheck: null, buildCi: 'success', isDraft: false, headRef: 'fix/119', createdAt: now - 30 * 3600_000, mergedAt: now - 5 * 3600_000, lastCommentAt: null },
       'https://github.com/acme/web/pull/131': { number: 131, title: 'Fix login redirect loop', url: 'https://github.com/acme/web/pull/131', state: 'OPEN', reviewDecision: 'CHANGES_REQUESTED', ci: 'failure', reviewCheck: 'success', buildCi: 'failure', isDraft: false, headRef: 'fix/112', createdAt: now - 3 * 3600_000, mergedAt: null, lastCommentAt: now - 20 * min },
     },
     hookInfo: {},
@@ -256,7 +257,12 @@ export function fixtureState(noBoard = false): AppState {
       { name: 'replay-theater', provenance: 'replay-theater@claude-code-playground-mods', version: '0.1.0', tier: 'user' },
       { name: 'token-weather', provenance: 'token-weather@claude-code-playground-mods', version: '0.1.0', tier: 'user' },
     ],
-    sessionPrs: { [SESSIONS[0].sessionId]: ['https://github.com/acme/web/pull/131'] },
+    sessionPrs: {
+      [SESSIONS[0].sessionId]: ['https://github.com/acme/web/pull/131'],
+      // Visualize's GitHub bar: a merged and a draft one (its picker), and one GitHub does not answer for.
+      [SESSIONS[2].sessionId]: ['https://github.com/acme/web/pull/119', 'https://github.com/acme/web/pull/125'],
+      [SESSIONS[7].sessionId]: ['https://github.com/acme/web/pull/404'],
+    },
     // Shared PRs: the first session leads web#131, the second builds on it (and has not been told yet).
     sharedPrs: [
       {

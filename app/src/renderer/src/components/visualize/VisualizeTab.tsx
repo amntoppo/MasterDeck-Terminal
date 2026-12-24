@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { formatCost } from '@shared/format'
+import { prMarkers } from '@shared/githubBar'
 import {
   formatSpan,
   KIND_INFO,
+  MAIN,
   MARKER_INFO,
   NO_VIZ_FILTER,
   replayStops,
@@ -20,12 +22,14 @@ import {
   type VizStats,
   type VizStep,
 } from '@shared/visualize'
-import type { Session } from '@shared/types'
+import type { AppState, Session } from '@shared/types'
 import { load, save } from '../../deck'
+import { useGithubBar } from '../../githubBar'
 import { useViz } from '../../viz'
 import { kindVar, markerVar } from './colors'
 import { FilesMap } from './FilesMap'
 import { FlowTree } from './FlowTree'
+import { GithubBar } from './GithubBar'
 import { StepPanel } from './StepPanel'
 import { Timeline } from './Timeline'
 
@@ -45,14 +49,15 @@ const VIEW_KEY = 'md.viz.view'
 const FOLD_KEY = 'md.viz.fold'
 /** Replay's pace: one stop this often. */
 const PLAY_MS = 450
-const EVENT_KEY: MarkerType[] = ['user', 'deck', 'notice', 'error', 'retry', 'permission', 'compact', 'commit', 'push', 'pr']
+const EVENT_KEY: MarkerType[] = ['user', 'deck', 'notice', 'error', 'retry', 'permission', 'compact', 'commit', 'push', 'pr', 'review', 'checks-ok', 'checks-bad']
 
 const clock = (t: number) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
-export function VisualizeTab({ session, visible, contextPct }: { session: Session; visible: boolean; contextPct: number | null }) {
+export function VisualizeTab({ session, state, visible, contextPct }: { session: Session; state: AppState; visible: boolean; contextPct: number | null }) {
   const live = session.state !== 'done' && session.state !== 'suspended'
   const { model, loaded, error, asOf } = useViz(session.key, visible, session.state)
   const now = live ? asOf : 0
+  const github = useGithubBar(session, state, visible)
   const [view, setView] = useState<View>(() => {
     const v = load<string>(VIEW_KEY, 'timeline')
     return VIEWS.some((x) => x.id === v) ? (v as View) : 'timeline'
@@ -111,6 +116,8 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
 
   const stats = useMemo(() => vizStats(model, now, live, cursor), [model, now, live, cursor])
   const range = useMemo(() => vizRange(model, now, live), [model, now, live])
+  // The PR's moments while the session ran: the Timeline has no place for others.
+  const prMoments = useMemo(() => prMarkers(github.detail, model.markers, MAIN).filter((m) => m.at >= range.start && m.at <= range.end), [github.detail, model.markers, range])
   const series = useMemo(() => tokenSeries(model, range, 48, cursor), [model, range, cursor])
   const todos = useMemo(() => todosAt(model, cursor), [model, cursor])
   const current = useMemo(() => stepAt(model, cursor), [model, cursor])
@@ -128,6 +135,7 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
   return (
     <div className="viz">
       <StatsStrip stats={stats} series={series} live={live && cursor === null} contextPct={cursor === null ? contextPct : null} todos={todos} todosOpen={todosOpen} onTodos={() => setTodosOpen(!todosOpen)} />
+      <GithubBar session={session} state={state} github={github} visible={visible} />
       <div className="viz-bar">
         <div className="seg" role="tablist" aria-label="View">
           {VIEWS.map((v) => (
@@ -185,9 +193,9 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
         <div className="viz-view">
           {view === 'timeline' && (
             <>
-              <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={(s) => setSelected(s?.id ?? null)} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} />
+              <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={(s) => setSelected(s?.id ?? null)} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} extra={prMoments} />
               <div className="viz-events-key" aria-label="Events key">
-                {EVENT_KEY.filter((t) => model.markers.some((m) => m.type === t)).map((t) => (
+                {EVENT_KEY.filter((t) => model.markers.some((m) => m.type === t) || prMoments.some((m) => m.type === t)).map((t) => (
                   <span key={t}>
                     <b style={{ color: markerVar(t) }}>{MARKER_INFO[t].glyph}</b> {MARKER_INFO[t].name}
                   </span>

@@ -2091,6 +2091,7 @@ function SessionPane(p: {
         <div className="stab-body">
           <VisualizeTab
             session={s}
+            state={p.state}
             visible={p.visible}
             contextPct={p.state.stats[s.sessionId]?.contextPct ?? null}
           />

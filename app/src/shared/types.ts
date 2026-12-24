@@ -393,6 +393,8 @@ export interface BoardCard {
   labels: string[];
   milestone: string | null;
   type: string | null;
+  /** Its sprint's title on the board (absent: in none, or read by an older `master`). */
+  sprint?: string;
   /** An issue of an account with no GitHub board: MasterDeck works out its column (shared/derivedBoard.ts). */
   derived?: true;
   /** Derived cards only: the issue's state on GitHub, and when it was closed. */

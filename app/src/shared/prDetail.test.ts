@@ -47,7 +47,40 @@ const PR = {
   },
 }
 
+describe('the PR itself (#197)', () => {
+  const facts = {
+    number: 7, title: 'Fix\nit', state: 'OPEN', isDraft: true, author: { login: 'ann' }, baseRefName: 'main', headRefName: 'fix', mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY', reviewDecision: '',
+    createdAt: '2026-10-01T09:00:00Z', updatedAt: '2026-10-01T10:00:00Z', mergedAt: null, mergedBy: null, closedAt: null, additions: 3, deletions: 1, changedFiles: 2, allCommits: { totalCount: 4 },
+    baseRef: { compare: { behindBy: 5 } },
+    reviewRequests: { nodes: [{ requestedReviewer: { __typename: 'User', login: 'bob' } }, { requestedReviewer: { __typename: 'Team', name: 'Web' } }, { requestedReviewer: null }] },
+  }
+  it('reads the facts, and who is still asked for a review', () => {
+    expect(parsePrDetail(answer({ ...PR, ...facts }))!.pr).toMatchObject({ number: 7, title: 'Fix it', state: 'OPEN', draft: true, mergeable: 'CONFLICTING', decision: null, files: 2, commits: 4, behind: 5, requested: ['bob', 'Web'], mergedAt: null })
+  })
+  it('does not know how far behind it is when its base is gone', () => {
+    expect(parsePrDetail(answer({ ...facts, baseRef: null }))!.pr!.behind).toBeNull()
+  })
+  it('has no facts in an answer without them', () => {
+    expect(parsePrDetail(answer(PR))!.pr).toBeUndefined()
+  })
+  it('keeps outdated threads apart, with ids and lines', () => {
+    const t = (id: string, isOutdated: boolean) => ({ id, line: isOutdated ? null : 12, isResolved: false, isOutdated, path: 'a.ts', comments: { nodes: [{ body: 'x', author: { login: 'ann' } }] } })
+    const d = parsePrDetail(answer({ ...facts, reviewThreads: { nodes: [t('PRRT_1', false), t('PRRT_2', true)] } }))!
+    expect(d.threads.map((x) => [x.id, x.line])).toEqual([['PRRT_1', 12]])
+    expect(d.outdated!.map((x) => [x.id, x.line])).toEqual([['PRRT_2', null]])
+  })
+  it('says which checks are required and when they finished', () => {
+    const run = (o: object) => ({ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'FAILURE', completedAt: '2026-10-01T10:00:00Z', ...o })
+    const contexts = { nodes: [run({ name: 'a', isRequired: true }), run({ name: 'b', isRequired: false, status: 'IN_PROGRESS', completedAt: null })] }
+    const d = parsePrDetail(answer({ ...facts, commits: { nodes: [{ commit: { statusCheckRollup: { contexts } } }] } }))!
+    expect(d.checks).toEqual([{ name: 'a', state: 'failure', url: null, required: true, at: Date.parse('2026-10-01T10:00:00Z') }, { name: 'b', state: 'pending', url: null }])
+  })
+})
+
 describe('prDetailQuery', () => {
+  it('compares the PR ref with its base, so forks count too', () => {
+    expect(prDetailQuery({ owner: 'acme', repo: 'web', number: 7 })).toContain('compare(headRef:"refs/pull/7/head")')
+  })
   it('names the PR and never reads as a write to ghcache', () => {
     const q = prDetailQuery({ owner: 'acme', repo: 'web', number: 7 })
     expect(q).toContain('repository(owner:"acme",name:"web"){pullRequest(number:7)')
@@ -95,7 +128,7 @@ describe('parsePrDetail', () => {
   it('is null without a PR, and empty lists with no fields', () => {
     expect(parsePrDetail('not json')).toBeNull()
     expect(parsePrDetail(answer(null))).toBeNull()
-    expect(parsePrDetail(answer({ title: 'x' }))).toEqual({ checks: [], reviews: [], threads: [], comments: [] })
+    expect(parsePrDetail(answer({ title: 'x' }))).toEqual({ outdated: [], checks: [], reviews: [], threads: [], comments: [] })
   })
 })
 
