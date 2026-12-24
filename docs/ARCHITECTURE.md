@@ -93,9 +93,11 @@ the sender's hidden attaches, watches, PTYs and sources.
 | `watchFile` 2 s | `~/.claude/master/config.json` → `loadConfig` |
 
 **While nobody looks** (`Sources.setQuiet`, decided by `applyQuiet` in `index.ts`: the window is
-hidden or minimised, or unfocused while on battery, and no browser tab shows the deck) the session
-list is read every 12 s and the details every 30 s; hook events, menus, PR watches and everything
-that notifies keep their pace, and looking again reads both at once. In the window, `useNow` and
+hidden or minimised, or unfocused while on battery, and no browser tab shows the deck) the open
+tabs' details are read every 30 s; the session list keeps its 3 s, since notifications, PR watches
+and the remote snapshot follow a session's state from it, and looking again reads the details at
+once. `refreshAgents` always answers with a read that started after the call (it waits for one
+that is out, then reads again); `pollMenus(true)` reads every waiting screen now (after an answer). In the window, `useNow` and
 the Details panel's polls (workflow status, processes, queue, a shared PR's log) stop while the
 window is hidden or the panel is closed (`useLooking`, `ShownContext` in `renderer/src/deck.ts`).
 
