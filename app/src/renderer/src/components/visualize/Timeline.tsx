@@ -9,6 +9,7 @@ import {
   MARKER_INFO,
   stepShown,
   TimeScale,
+  VIZ_KINDS,
   vizRange,
   workStretches,
   type Stretch,
@@ -20,7 +21,9 @@ import {
   type VizTurn,
 } from '@shared/visualize'
 import { onTheme } from '../../theme'
-import { readTokens } from './colors'
+import { kindVar, readTokens } from './colors'
+import { Icon, ICONS } from './icons'
+import { clock, day } from './time'
 
 /**
  * The timeline (#189): one row per lane (main agent, each subagent, background work), a block per
@@ -29,27 +32,24 @@ import { readTokens } from './colors'
  * Idle gaps are folded to a fixed width unless switched off.
  */
 
-const AXIS_H = 26
+const AXIS_H = 28
 const EVENTS_H = 22
-const ROW_H = 28
+const ROW_H = 34
+/** A block is this tint of its kind's colour, with a stronger edge: calm next to a terminal all day. */
+const FILL = 0.2
+const EDGE = 0.5
 /** A folded gap's width; narrower when many gaps would crowd the work out of a small pane. */
 const GAP_MAX = 38
 const GAP_MIN = 14
 const MIN_W = 3
 const TOKENS = ['bg', 'bg-2', 'bg-3', 'line', 'line-2', 'text', 'text-3', 'muted', 'faint', 'accent', 'red', 'on-accent', ...new Set([...Object.values(KIND_INFO).map((k) => k.token), ...Object.values(MARKER_INFO).map((m) => m.token)])]
+const paths = {} as Record<VizStep['kind'] | 'cross', Path2D>
 const TICKS = [1, 5, 15, 30, 60, 300, 900, 1800, 3600, 3 * 3600, 6 * 3600, 12 * 3600, 86_400].map((s) => s * 1000)
 
 type Hit =
   | { x1: number; x2: number; y1: number; y2: number; step: VizStep }
   | { x1: number; x2: number; y1: number; y2: number; marker: VizMarker }
   | { x1: number; x2: number; y1: number; y2: number; gap: { from: number; to: number } }
-
-const two = (n: number) => String(n).padStart(2, '0')
-const clock = (t: number, seconds: boolean) => {
-  const d = new Date(t)
-  return `${two(d.getHours())}:${two(d.getMinutes())}${seconds ? `:${two(d.getSeconds())}` : ''}`
-}
-const day = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
 export interface TimelineProps {
   model: VizModel
@@ -74,9 +74,11 @@ export interface TimelineProps {
   cwd: string
   /** Moments from GitHub (#197), drawn with the transcript's markers. */
   extra: VizMarker[]
+  /** The timeline in words, for a screen reader. */
+  summary: string
 }
 
-export function Timeline({ model, filter, now, live, cursor, selected, onSelect, onPrompt, onRewind, onMenu, follow, onFollow, fold, cwd, extra }: TimelineProps) {
+export function Timeline({ model, filter, now, live, cursor, selected, onSelect, onPrompt, onRewind, onMenu, follow, onFollow, fold, cwd, extra, summary }: TimelineProps) {
   const wrap = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const [width, setWidth] = useState(0)
@@ -134,6 +136,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
     }
     const g = c.getContext('2d')
     if (!g) return
+    if (!paths.read) for (const k of [...VIZ_KINDS, 'cross'] as const) paths[k] = new Path2D(ICONS[k])
     const tk = readTokens(TOKENS)
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, width, height)
@@ -144,69 +147,56 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
     const font = getComputedStyle(c).fontFamily
     g.textBaseline = 'middle'
 
-    // Row backgrounds and separators.
     const rowY = (i: number) => AXIS_H + EVENTS_H + i * ROW_H
-    g.fillStyle = tk['bg-2']
-    g.fillRect(0, 0, width, AXIS_H)
-    g.strokeStyle = tk.line
     g.lineWidth = 1
-    g.beginPath()
-    for (let i = 0; i <= lanes.length; i++) {
-      const y = Math.round(rowY(i)) + 0.5
-      g.moveTo(0, y)
-      g.lineTo(width, y)
-    }
-    g.moveTo(0, AXIS_H + 0.5)
-    g.lineTo(width, AXIS_H + 0.5)
-    g.stroke()
-
     // The main agent's turns, as a band behind its blocks: where it worked, as against where it waited.
     const mainRow = lanes.findIndex((l) => l.kind === 'main')
     if (mainRow >= 0) {
+      g.fillStyle = tk['bg-2']
       model.turns.forEach((t, i) => {
         const next = model.turns[i + 1]
         const end = t.end ?? (next ? next.start : live ? now : t.last)
         const x1 = X(t.start)
         const x2 = X(end)
         if (x2 < 0 || x1 > width) return
-        g.fillStyle = isRewound(t, cursor) ? tk['bg-2'] : tk['bg-3']
-        g.fillRect(x1, rowY(mainRow) + 1, Math.max(1, x2 - x1), ROW_H - 1)
+        g.beginPath()
+        g.roundRect(x1, rowY(mainRow) + 1, Math.max(1, x2 - x1), ROW_H - 2, 6)
+        g.fill()
       })
     }
 
-    // Folded gaps: a hatched column, and how long the gap was.
+    // Folded gaps, between dashed lines.
     for (const gap of scale.gaps()) {
       const x = gap.x - left + 8
       if (x + gapPx < 0 || x > width) continue
-      g.fillStyle = tk['bg-2']
-      g.fillRect(x, AXIS_H, gapPx, height - AXIS_H)
       g.strokeStyle = tk['line-2']
       g.setLineDash([3, 3])
       g.beginPath()
-      g.moveTo(Math.round(x) + 0.5, 0)
+      g.moveTo(Math.round(x) + 0.5, AXIS_H)
       g.lineTo(Math.round(x) + 0.5, height)
-      g.moveTo(Math.round(x + gapPx) + 0.5, 0)
+      g.moveTo(Math.round(x + gapPx) + 0.5, AXIS_H)
       g.lineTo(Math.round(x + gapPx) + 0.5, height)
       g.stroke()
       g.setLineDash([])
-      g.fillStyle = tk.faint
-      g.font = `10px ${font}`
-      g.textAlign = 'center'
-      if (gapPx >= 28) g.fillText('idle', x + gapPx / 2, AXIS_H / 2)
       out.push({ x1: x, x2: x + gapPx, y1: 0, y2: height, gap })
     }
 
     // The axis: clock ticks inside each stretch of work, a date where the day changes.
     const perPx = scale.pxPerMs > 0 ? 1 / scale.pxPerMs : Infinity
     const step = TICKS.find((s) => s >= perPx * 84) ?? TICKS[TICKS.length - 1]
-    g.font = `10.5px ${font}`
+    g.font = `12px ${font}`
     g.textAlign = 'left'
     let lastLabel = -Infinity
     let lastDay = ''
+    // Where labels are: first the mark for now, or for replay's moment (kept inside the canvas, as vline does).
+    const at = cursor !== null ? Math.min(width - 30, Math.max(30, X(cursor))) : live ? Math.min(width - 16, X(now)) : null
+    const half = cursor !== null ? 32 : 18
+    const labels: [number, number][] = at === null ? [] : [[at - half, at + half]]
+    const free = (a: number, b: number) => !labels.some(([x1, x2]) => b > x1 && a < x2)
     scale.stretches.forEach(([a, b], si) => {
       if (X(b) < 0 || X(a) > width) return
-      // A label stays inside its stretch: the folded gap beside it says "idle".
-      const room = si === scale.stretches.length - 1 ? width : X(b)
+      // A label may run over the folded gap beside it, never into the next stretch.
+      const room = si === scale.stretches.length - 1 ? width : X(b) + gapPx
       const tz = new Date(a).getTimezoneOffset() * 60_000
       const first = Math.ceil((a - tz) / step) * step + tz
       const ticks: number[] = first > b || X(first) - X(a) > 90 ? [a] : []
@@ -223,18 +213,28 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
         const d = day(t)
         const label = `${d !== lastDay ? `${d} ` : ''}${clock(t, step < 60_000)}`
         const w = g.measureText(label).width
-        if (x + 4 + w > room) continue
+        if (x + 4 + w > room || !free(x, x + 4 + w)) continue
         lastDay = d
         g.fillStyle = tk.muted
         g.fillText(label, x + 4, AXIS_H / 2)
         lastLabel = x + 4 + w
+        labels.push([x, lastLabel])
       }
     })
+    g.font = `11px ${font}`
+    g.fillStyle = tk.muted
+    g.textAlign = 'center'
+    if (gapPx >= 28)
+      for (const gap of scale.gaps()) {
+        const x = gap.x - left + 8 + gapPx / 2
+        if (x > 0 && x < width && free(x - 14, x + 14)) g.fillText('idle', x, AXIS_H / 2)
+      }
+    g.textAlign = 'left'
 
     // Blocks.
     const rows = new Map(lanes.map((l, i) => [l.id, i]))
     const lastPx = new Map<string, number>()
-    g.font = `10.5px ${font}`
+    g.font = `12px ${font}`
     for (const s of model.steps) {
       const row = rows.get(s.lane)
       if (row === undefined || !stepShown(s, filter)) continue
@@ -252,48 +252,55 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
       if (plain && x2 - x1 <= MIN_W && lastPx.get(px) === Math.floor(x1)) continue
       lastPx.set(px, Math.floor(x1))
       const y = rowY(row) + 5
-      const h = ROW_H - 9
-      const w = x2 - x1
-      g.globalAlpha = later ? 0.16 : gone ? 0.3 : running ? 0.55 : 0.9
-      g.fillStyle = gone ? tk.faint : tk[KIND_INFO[s.kind].token]
-      g.fillRect(x1, y, w, h)
-      if (s.kind === 'ask' && w > 6) {
-        // Waiting for you: hatched, so it reads as a pause and not as work.
+      const h = ROW_H - 10
+      const w = Math.max(MIN_W, x2 - x1 - 1)
+      const color = tk[gone ? 'faint' : s.error ? 'red' : KIND_INFO[s.kind].token]
+      const dim = later ? 0.25 : gone ? 0.6 : 1
+      const box = new Path2D()
+      box.roundRect(x1 + 0.5, y + 0.5, Math.max(1, w - 1), h - 1, Math.min(4, w / 2))
+      g.fillStyle = color
+      // Too narrow for an edge and a tint: solid enough to be seen.
+      g.globalAlpha = (w <= 5 ? 0.75 : FILL) * dim
+      g.fill(box)
+      if (w > 5) {
+        g.globalAlpha = EDGE * dim
+        g.strokeStyle = color
+        if (running) g.setLineDash([3, 3])
+        g.stroke(box)
+        g.setLineDash([])
+      }
+      g.globalAlpha = dim
+      const inX = Math.max(x1, 0) + 5
+      const room = x1 + w - inX
+      if (room > 18) {
         g.save()
-        g.beginPath()
-        g.rect(x1, y, w, h)
-        g.clip()
-        g.strokeStyle = tk.bg
-        g.lineWidth = 2
-        g.beginPath()
-        for (let k = x1 - h; k < x2; k += 7) {
-          g.moveTo(k, y + h)
-          g.lineTo(k + h, y)
-        }
-        g.stroke()
+        g.clip(box)
+        g.translate(inX, y + h / 2 - 6)
+        g.scale(0.75, 0.75)
+        g.lineWidth = 1.8
+        g.lineCap = 'round'
+        g.lineJoin = 'round'
+        g.strokeStyle = color
+        g.stroke(paths[s.error ? 'cross' : s.kind])
         g.restore()
-        g.lineWidth = 1
       }
-      if (s.error) {
-        g.globalAlpha = later || gone ? 0.3 : 1
-        g.fillStyle = tk.red
-        g.fillRect(x1, y + h - 3, w, 3)
-        g.fillRect(x1, y, Math.min(2, w), h)
-      }
-      g.globalAlpha = later ? 0.3 : gone ? 0.6 : 1
-      if (w > 54 && s.kind !== 'ask') {
+      if (room > 60) {
         g.save()
         g.beginPath()
-        g.rect(x1, y, w - 4, h)
+        g.rect(x1, y, w - 5, h)
         g.clip()
-        g.fillStyle = tk['on-accent']
-        g.fillText(`${s.tool}  ${shortLabel(s.label, cwd)}`, Math.max(x1, 0) + 5, y + h / 2 + 0.5)
+        g.fillStyle = gone ? tk.muted : tk.text
+        const label = shortLabel(s.label, cwd)
+        g.fillText(s.kind === 'agent' || s.kind === 'mcp' || !label ? `${s.tool} ${label}` : label, inX + 17, y + h / 2 + 0.5)
         g.restore()
       }
       if (s.id === selected || s.id === hover.current) {
+        const ring = new Path2D()
+        ring.roundRect(x1 - 1, y - 1, w + 2, h + 2, 5)
         g.strokeStyle = tk.text
+        g.globalAlpha = s.id === selected ? 1 : 0.6
         g.lineWidth = s.id === selected ? 2 : 1
-        g.strokeRect(x1 - 0.5, y - 0.5, w + 1, h + 1)
+        g.stroke(ring)
         g.lineWidth = 1
       }
       g.globalAlpha = 1
@@ -309,7 +316,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
       if (filter.errorsOnly && k.type !== 'error' && k.type !== 'retry' && k.type !== 'permission' && k.type !== 'checks-bad') continue
       const x = X(k.at)
       if (x < -8 || x > width + 8) continue
-      g.globalAlpha = cursor !== null && k.at > cursor ? 0.25 : isRewound(k, cursor) ? 0.35 : 1
+      g.globalAlpha = cursor !== null && k.at > cursor ? 0.25 : isRewound(k, cursor) ? 0.4 : 1
       g.fillStyle = tk[MARKER_INFO[k.type].token]
       g.fillText(MARKER_INFO[k.type].glyph, x, my)
       out.push({ x1: x - 7, x2: x + 7, y1: AXIS_H, y2: AXIS_H + EVENTS_H, marker: k })
@@ -326,7 +333,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
       g.moveTo(x, 4)
       g.lineTo(x, height)
       g.stroke()
-      g.font = `600 10px ${font}`
+      g.font = `600 11px ${font}`
       const w = g.measureText(label).width + 8
       const lx = Math.min(width - w, Math.max(0, x - w / 2))
       g.fillStyle = color
@@ -409,15 +416,15 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
       <div className="viz-tl-scroll">
         <div className="viz-tl-gutter" style={{ height }}>
           <div className="viz-tl-tools" style={{ height: AXIS_H }}>
-        <button className="btn" onClick={() => zoomAt(1 / 1.6, width / 2)} title="Zoom out (−)" aria-label="Zoom out">
-          −
-        </button>
-        <button className="btn" onClick={() => zoomAt(1.6, width / 2)} title="Zoom in (+). Pinch or ⌘ + scroll zooms at the pointer" aria-label="Zoom in">
-          +
-        </button>
-        <button className="btn" onClick={() => (setZoom(null), setScrollX(0))} disabled={zoom === null} title="Show the whole session (0)">
-          Fit
-        </button>
+            <button className="btn" onClick={() => zoomAt(1 / 1.6, width / 2)} title="Zoom out (−)" aria-label="Zoom out">
+              −
+            </button>
+            <button className="btn" onClick={() => zoomAt(1.6, width / 2)} title="Zoom in (+). Pinch or ⌘ + scroll zooms at the pointer" aria-label="Zoom in">
+              +
+            </button>
+            <button className="btn" onClick={() => (setZoom(null), setScrollX(0))} disabled={zoom === null} title="Show the whole session (0)">
+              Fit
+            </button>
           </div>
           <div className="viz-tl-lane events" style={{ height: EVENTS_H }}>
             Events
@@ -435,7 +442,7 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
             style={{ width, height }}
             tabIndex={0}
             role="img"
-            aria-label={`Timeline: ${model.steps.length} steps in ${lanes.length} lanes. The Flow view lists the same steps as text.`}
+            aria-label={`Timeline. ${summary}`}
             onPointerDown={(e) => {
               if (e.button !== 0) return
               drag.current = { x: e.clientX, left, moved: false }
@@ -498,14 +505,14 @@ export function Timeline({ model, filter, now, live, cursor, selected, onSelect,
               e.preventDefault()
             }}
           />
-          {tip && <Tip tip={tip} width={width} now={now} live={live} lanes={model.lanes} cwd={cwd} turn={turnOf(tip.hit)} gone={cursor} onRewind={onRewind} onLeave={() => setTip(null)} />}
+          {tip && <Tip tip={tip} width={width} now={now} live={live} lanes={model.lanes} cwd={cwd} turn={turnOf(tip.hit)} upTo={cursor} onRewind={onRewind} onLeave={() => setTip(null)} />}
         </div>
       </div>
     </div>
   )
 }
 
-function Tip({ tip, width, now, live, lanes, cwd, turn, gone, onRewind, onLeave }: { tip: { hit: Hit; x: number; y: number }; width: number; now: number; live: boolean; lanes: VizLane[]; cwd: string; turn: VizTurn | null; /** Replay's moment. */ gone: number | null; onRewind?: (t: VizTurn) => void; onLeave: () => void }) {
+function Tip({ tip, width, now, live, lanes, cwd, turn, upTo, onRewind, onLeave }: { tip: { hit: Hit; x: number; y: number }; width: number; now: number; live: boolean; lanes: VizLane[]; cwd: string; turn: VizTurn | null; /** Replay's moment. */ upTo: number | null; onRewind?: (t: VizTurn) => void; onLeave: () => void }) {
   const h = tip.hit
   const style = { left: Math.max(4, Math.min(tip.x + 10, width - 330)), top: tip.y + 6 }
   if ('gap' in h)
@@ -513,7 +520,7 @@ function Tip({ tip, width, now, live, lanes, cwd, turn, gone, onRewind, onLeave 
       <div className="viz-tip" style={style}>
         <b>Nothing happened for {formatSpan(h.gap.to - h.gap.from)}</b>
         <div className="viz-tip-sub">
-          {day(h.gap.from)} {clock(h.gap.from, false)} → {day(h.gap.to)} {clock(h.gap.to, false)}. Folded: switch “Fold idle time” off to see it to scale.
+          {day(h.gap.from)} {clock(h.gap.from, false)} → {day(h.gap.to)} {clock(h.gap.to, false)}. Folded: “Fold idle time” in the filter shows it to scale.
         </div>
       </div>
     )
@@ -527,7 +534,7 @@ function Tip({ tip, width, now, live, lanes, cwd, turn, gone, onRewind, onLeave 
         </b>
         <span className="viz-tip-at">{clock(h.marker.at, true)}</span>
         <div className="viz-tip-text">{h.marker.text}</div>
-        {isRewound(h.marker, gone) && <div className="viz-tip-sub">Rewound: no longer in the conversation</div>}
+        {isRewound(h.marker, upTo) && <div className="viz-tip-sub">Rewound: no longer in the conversation</div>}
         {can && (
           <button
             className="btn"
@@ -536,19 +543,22 @@ function Tip({ tip, width, now, live, lanes, cwd, turn, gone, onRewind, onLeave 
               onRewind(turn)
             }}
           >
-            ↺ Rewind to here…
+            Rewind to here…
           </button>
         )}
       </div>
     )
   }
   const s = h.step
+  const gone = isRewound(s, upTo)
   const lane = lanes.find((l) => l.id === s.lane)
-  const took = s.end !== null ? formatSpan(s.end - s.start) : live ? `running for ${formatSpan(Math.max(0, now - s.start))}` : 'no result'
+  const took = s.end !== null ? formatSpan(s.end - s.start) : live && !gone ? `running for ${formatSpan(Math.max(0, now - s.start))}` : 'no result'
   return (
     <div className="viz-tip" style={style}>
       <b>
-        <i className="viz-dot" style={{ background: `var(--${KIND_INFO[s.kind].token})` }} />
+        <span className="viz-kind-icon" style={{ color: s.error ? 'var(--red)' : kindVar(s.kind) }}>
+          <Icon name={s.kind} />
+        </span>
         {s.tool}
       </b>
       <span className="viz-tip-at">
@@ -558,7 +568,7 @@ function Tip({ tip, width, now, live, lanes, cwd, turn, gone, onRewind, onLeave 
       {s.label && <div className="viz-tip-text mono">{shortLabel(s.label, cwd)}</div>}
       {s.error && <div className="viz-tip-err">{s.denied ? 'Refused: ' : 'Error: '}{s.error}</div>}
       <div className="viz-tip-sub">
-        {isRewound(s, gone) && 'Rewound · '}
+        {gone && 'Rewound · '}
         {KIND_INFO[s.kind].name}
         {lane && lane.kind !== 'main' && ` · ${lane.name}`} · click for the full input and output
       </div>

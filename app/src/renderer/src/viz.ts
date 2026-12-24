@@ -29,10 +29,12 @@ export interface VizData {
   error: string | null
   /** When the model was last brought up to date: "now" for a running session, without a timer of its own. */
   asOf: number
+  /** Ask again now (after an error). */
+  retry: () => Promise<void>
 }
 
 export function useViz(key: string, on: boolean, trigger: unknown): VizData {
-  const [data, setData] = useState<VizData>(() => ({ model: cache.get(key) ?? emptyModel(), loaded: cache.has(key), error: null, asOf: Date.now() }))
+  const [data, setData] = useState<Omit<VizData, 'retry'>>(() => ({ model: cache.get(key) ?? emptyModel(), loaded: cache.has(key), error: null, asOf: Date.now() }))
   useEffect(() => {
     setData({ model: cache.get(key) ?? emptyModel(), loaded: cache.has(key), error: null, asOf: Date.now() })
   }, [key])
@@ -55,5 +57,5 @@ export function useViz(key: string, on: boolean, trigger: unknown): VizData {
     setData((prev) => ({ model: error ? prev.model : m, loaded: prev.loaded || !error, error, asOf: Date.now() }))
   }, [key])
   usePull(on, trigger, pull)
-  return data
+  return { ...data, retry: pull }
 }

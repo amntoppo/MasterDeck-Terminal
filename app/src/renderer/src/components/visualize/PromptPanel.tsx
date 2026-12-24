@@ -1,30 +1,38 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { canRewind, formatSpan, MARKER_INFO, rewindUndoes, type VizModel, type VizTurn } from '@shared/visualize'
+import { Icon } from './icons'
+import { clock, day } from './time'
 
-/** A prompt in the side panel (#200): its text, what followed it, and Rewind to here. */
-export function PromptPanel({ model, turn, onRewind, onClose }: { model: VizModel; turn: VizTurn; onRewind?: () => void; onClose: () => void }) {
+/** A prompt's details (#200): its text, what followed it, and Rewind to here. Beside the list, or in place under its row. */
+export function PromptPanel({ model, turn, inline, onRewind, onClose }: { model: VizModel; turn: VizTurn; inline: boolean; onRewind?: () => void; onClose: () => void }) {
   const own = model.steps.filter((s) => s.lane === 'main' && s.turn === turn.n).length
   const after = rewindUndoes(model, turn)
-  const info = MARKER_INFO[turn.from]
+  const Box = inline ? 'div' : 'aside'
   return (
-    <aside className="viz-panel" aria-label="Prompt details">
-      <header>
-        <span style={{ color: `var(--${info.token})` }}>{info.glyph}</span>
-        <b>{info.name}</b>
-        <button className="viz-panel-x" onClick={onClose} aria-label="Close details" title="Close (Esc)">
-          ×
-        </button>
-      </header>
-      <div className="viz-panel-body">
+    <Box className={inline ? 'viz-panel in-list' : 'viz-panel'} role={inline ? 'region' : undefined} aria-label="Prompt details">
+      <div className="viz-panel-body viz-in" key={turn.id}>
+        {!inline && (
+          <header className="viz-panel-head">
+            <span className="viz-kind-icon" style={{ color: turn.from === 'user' ? 'var(--accent)' : 'var(--muted)' }}>
+              <Icon name={turn.from === 'user' ? 'message' : 'other'} />
+            </span>
+            <b>{MARKER_INFO[turn.from].name}</b>
+            <button className="viz-ib" onClick={onClose} aria-label="Close details" title="Close (Esc)">
+              <Icon name="close" />
+            </button>
+          </header>
+        )}
         <dl className="viz-facts">
           <dt>Sent</dt>
-          <dd>{new Date(turn.start).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })}</dd>
+          <dd>
+            {day(turn.start)}, {clock(turn.start, true)}
+          </dd>
           {turn.end !== null && (
             <>
               <dt>Turn</dt>
               <dd>
-                {formatSpan(turn.end - turn.start)}, {own} {own === 1 ? 'tool call' : 'tool calls'}
+                {formatSpan(turn.end - turn.start)}, {own} {own === 1 ? 'step' : 'steps'}
               </dd>
             </>
           )}
@@ -38,17 +46,19 @@ export function PromptPanel({ model, turn, onRewind, onClose }: { model: VizMode
           onRewind &&
           canRewind(turn) && (
             <>
-              <button className="btn viz-around-btn" onClick={onRewind}>
-                ↺ Rewind to here…
-              </button>
+              <div className="viz-acts">
+                <button className="btn" onClick={onRewind}>
+                  Rewind to here…
+                </button>
+              </div>
               <div className="viz-hint">
-                Back to before this prompt: {after.turns} {after.turns === 1 ? 'turn' : 'turns'} and {after.steps} {after.steps === 1 ? 'tool call' : 'tool calls'} from here on.
+                Back to before this prompt: {after.turns} {after.turns === 1 ? 'turn' : 'turns'} and {after.steps} {after.steps === 1 ? 'step' : 'steps'} from here on.
               </div>
             </>
           )
         )}
       </div>
-    </aside>
+    </Box>
   )
 }
 
@@ -85,7 +95,7 @@ export function RewindMenu({ x, y, step, onRewind, onOpen, onClose }: { x: numbe
     <div className="menu session-menu" ref={ref} style={pos} role="menu" aria-label={step ? 'Step actions' : 'Prompt actions'}>
       {onRewind ? (
         <button role="menuitem" onClick={run(onRewind)} title={step ? 'Claude Code goes back to prompts only' : undefined}>
-          {step ? '↺ Rewind to the prompt before this…' : '↺ Rewind to here…'}
+          {step ? 'Rewind to the prompt before this…' : 'Rewind to here…'}
         </button>
       ) : (
         <button role="menuitem" disabled>
