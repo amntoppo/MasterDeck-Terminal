@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { flowPath, flowRows, flowTree, formatSpan, shortLabel, type FlowNode, type VizFilter, type VizModel, type VizStep } from '@shared/visualize'
+import { canRewind, flowPath, flowRows, flowTree, formatSpan, isRewound, shortLabel, type FlowNode, type VizFilter, type VizModel, type VizStep, type VizTurn } from '@shared/visualize'
 import { kindVar } from './colors'
 
 /**
@@ -19,6 +19,9 @@ export function FlowTree({
   onSelect,
   live,
   cwd,
+  upTo,
+  onRewind,
+  onMenu,
 }: {
   model: VizModel
   filter: VizFilter
@@ -29,6 +32,11 @@ export function FlowTree({
   live: boolean
   /** The session's folder: taken off the paths in labels. */
   cwd: string
+  /** Replay's moment, or null: what was rewound by then is greyed. */
+  upTo: number | null
+  /** Rewind to a prompt (absent: not possible here). */
+  onRewind?: (t: VizTurn) => void
+  onMenu?: (at: { x: number; y: number }, of: { step: VizStep } | { turn: VizTurn }) => void
 }) {
   const tree = useMemo(() => flowTree(model, filter), [model, filter])
   const path = useMemo(() => (current ? flowPath(tree, current) : []), [tree, current])
@@ -98,7 +106,8 @@ export function FlowTree({
             const n = r.node
             const i = first + k
             const has = n.children.length > 0
-            const took = n.end !== null ? formatSpan(n.end - n.start) : n.type === 'step' ? (live ? 'running' : 'no result') : ''
+            const gone = isRewound(n.step ?? n.turn ?? {}, upTo)
+            const took = n.end !== null ? formatSpan(n.end - n.start) : n.type === 'step' ? (live && !gone ? 'running' : 'no result') : ''
             return (
               <div
                 key={n.id}
@@ -106,7 +115,7 @@ export function FlowTree({
                 aria-level={r.depth + 1}
                 aria-expanded={has ? r.open : undefined}
                 aria-selected={n.id === selected}
-                className={`viz-row ${n.type}${onPath.has(n.id) ? ' path' : ''}${n.id === selected ? ' sel' : ''}${n.id === current ? ' cur' : ''}${n.errors ? ' bad' : ''}`}
+                className={`viz-row ${n.type}${onPath.has(n.id) ? ' path' : ''}${n.id === selected ? ' sel' : ''}${n.id === current ? ' cur' : ''}${n.errors ? ' bad' : ''}${gone ? ' rewound' : ''}`}
                 style={{ top: i * ROW, height: ROW, paddingLeft: 8 + r.depth * 18 }}
                 tabIndex={0}
                 onClick={() => (n.step ? onSelect(n.step) : toggle(n))}
@@ -119,6 +128,14 @@ export function FlowTree({
                   else if (e.key === 'ArrowLeft' && has && r.open) toggle(n)
                   else if (e.key === 'ArrowDown') ((e.currentTarget.nextElementSibling as HTMLElement | null)?.focus(), e.preventDefault())
                   else if (e.key === 'ArrowUp') ((e.currentTarget.previousElementSibling as HTMLElement | null)?.focus(), e.preventDefault())
+                }}
+                onContextMenu={(e) => {
+                  const of = n.step ? { step: n.step } : n.turn ? { turn: n.turn } : null
+                  if (!onMenu || !of) return
+                  e.preventDefault()
+                  // The keyboard's menu key has no pointer: at the row.
+                  const r = e.currentTarget.getBoundingClientRect()
+                  onMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : { x: r.left + 40, y: r.bottom }, of)
                 }}
                 title={n.step?.error ?? n.label}
               >
@@ -137,6 +154,20 @@ export function FlowTree({
                 {n.type === 'step' ? <i className="viz-dot" style={{ background: kindVar(n.kind!) }} /> : <span className="viz-row-icon">{n.type === 'turn' ? '❯' : '☐'}</span>}
                 <span className="viz-row-tag">{n.tag}</span>
                 <span className={`viz-row-label${n.type === 'step' ? ' mono' : ''}`}>{n.type === 'step' ? shortLabel(n.label, cwd) : n.label}</span>
+                {gone && n.type === 'turn' && <span className="viz-row-meta">rewound</span>}
+                {n.turn && onRewind && canRewind(n.turn) && (
+                  <button
+                    className="btn viz-row-rewind"
+                    title="Go back to before this prompt"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onRewind(n.turn!)
+                    }}
+                    onKeyDown={(e) => e.stopPropagation()}
+                  >
+                    ↺ Rewind to here
+                  </button>
+                )}
                 {n.step?.agent && <span className="viz-row-meta">subagent</span>}
                 {n.type !== 'step' && n.count > 0 && <span className="viz-row-meta">{n.count} {n.count === 1 ? 'step' : 'steps'}</span>}
                 {n.errors > 0 && <span className="viz-row-err">{n.type === 'step' && !has ? (n.step?.denied ? 'refused' : 'failed') : `${n.errors} failed`}</span>}

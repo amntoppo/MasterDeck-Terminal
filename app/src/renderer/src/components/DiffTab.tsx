@@ -114,7 +114,7 @@ function HunkHead({ header, cols }: { header: string; cols: number }) {
   )
 }
 
-function UnifiedHunk({ hunk }: { hunk: Hunk }) {
+export function UnifiedHunk({ hunk }: { hunk: Hunk }) {
   return (
     <>
       <HunkHead header={hunk.header} cols={4} />

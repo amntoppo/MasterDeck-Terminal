@@ -1162,6 +1162,20 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   Dialogs are drawn in `.app`: `.viz` is a size container, which would hold a fixed one inside it.
 - **Colours**: one token per kind (`KIND_INFO`) and per marker (`MARKER_INFO`); the kind chips are
   both the legend and the filter.
+- **Rewind** (#200; design: `docs/plans/2026-12-24-visualize-rewind-design.md`). `canRewind` /
+  `checkpointAt` / `checkpointOf` map a moment or a step to the prompt Claude Code can go back to.
+  `viz:rewindPreview`, `viz:rewindDiff` and `viz:rewind` are `remote` (a browser can type `/rewind`
+  in that terminal anyway; a diff outside the session's folder stays on the Mac).
+  - `rewindFiles` (`main/rewind.ts`) compares Claude Code's saved copies (`filesAt`) with the files now.
+  - `Sender.rewind` → `driveRewind` types `/rewind` in the open tab or a hidden attach and works the
+    menu (`parseRewindList`, `parseRewindConfirm`, `rewindOption` in `shared/rewind.ts`: options by
+    label, never by number; tolerant of a narrow terminal's wrapping). Any doubt closes the menu with
+    nothing restored: another prompt on the page, the user typing, text in the prompt box, a session
+    at work without `interrupt`. No message is sent to the session meanwhile (`inFlight`).
+  - `RewindStore` (`<home>/rewinds.json`, the newest 500) keeps what was done here; `setRewinds` /
+    `applyRewinds` mark steps, turns and markers `rewoundAt` and a restored file's edits `undoneAt`.
+    A rewind typed in the terminal is seen from the next prompt's `parentUuid` (`noticeRewind`).
+    `isRewound(x, upTo)` keeps replay honest: nothing is greyed before the rewind happened.
 
 ### Queue
 

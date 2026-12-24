@@ -225,6 +225,7 @@ web tabs keep working.
 | Dashboard (#183: Needs attention, Now, Timeline, Delivery, Usage and cost, Health; Customise; Open MasterDeck on) | `shared/dashboard.ts` (`attentionItems`, `nowView`, `deliveryView`, `usageView`, `healthView`, `pruneDismissed`, `relTime`: every card's figures, pure), `shared/dashboardLayout.ts` (Customise's order, `md.dashboard.layout`), `renderer/.../DashboardView.tsx` (slices, pulls, module caches for `procs:all` and the janitor; no timers), `renderer/.../dashboard/*` (`Card`, `AttentionCard`, `NowCard`, `TimelineCard`, `DeliveryCard`, `UsageCard`, `HealthCard`, `Sparkline`, `nav.ts` `DashNav`, `customise.ts` `useCustomise`), `renderer/.../InboxCard.tsx` (the Needs-you card, also under Reply…), `renderer/src/useStable.ts` (keep a derived value's reference while its JSON is the same), `Settings.startView` (`shared/settings.ts`; the web's `md.startView` in `renderer/src/web.ts`; `remoteSettings` keeps the Mac's), `CostEntry.account` (`shared/costs.ts`), `procs:all`: `SessionProcs.listAll` / `strayFolders` (`main/sessionProcs.ts`), `ProcsAll` / `findStrays` / `commandName` (`shared/sessionProcs.ts`); preview `src/web/preview/dashboardFixture.ts` |
 | The activity log (the Dashboard's Timeline) | `shared/activityLog.ts` (`diffActivity` from two states, the stores' mappers `runEvent` / `meetingEvent` / `noteEvent` / `releaseEvents` / `inboxEvent`, `coalesce`, `filterActivity`, `mergeActivity`, `cleanEvent`, `forRemote`), `main/activityLog.ts` (`ActivityLog` → `activity.jsonl`: 14 days, 5000 events, coalesced per 15 minutes, atomic rewrites), `logActivity` / `processStart` and the `CH.activityList` handler in `main/index.ts`, the stores' hooks (`Scheduler` `onRun`, `MeetingStore` `onEnded`, `NotesStore` `created`); never in `AppState` |
 | Visualize a session (#189: the pinned Visualize tab: timeline, flow, files map, stats, replay) | `shared/visualize.ts` (pure: `feedLine`, `kindOf`, `vizDelta` / `mergeViz`, `TimeScale`, `workStretches`, `vizStats`, `vizFiles`, `flowTree`, `replayStops`, `KIND_INFO`, `MARKER_INFO`), `main/visualize.ts` (`VizIndex`: reads the transcript and its subagents' files only when asked, incrementally; `detail` by byte offsets), `CH.vizRead` / `vizDetail` in `main/index.ts` (smaller pages for the web), `renderer/src/viz.ts` (`useViz`), `renderer/.../visualize/*` (`VisualizeTab`, `Timeline` (canvas), `FlowTree`, `FilesMap`, `StepPanel`), `VISUALIZE_ID` in `shared/sessionTabs.ts`, `sessionTabs.visualize`; preview `src/web/preview/vizFixture.ts`. Never in `AppState` |
+| Rewind from the timeline (#200) | `shared/rewind.ts` (the `/rewind` menu read off the screen, `rewindOption` by label), `main/rewind.ts` (`driveRewind`, `rewindFiles`, `RewindStore` → `rewinds.json`), `Sender.rewind` (open tab or hidden attach), `VizIndex.checkpoint`, `setRewinds` / `applyRewinds` / `checkpointOf` / `isRewound` in `shared/visualize.ts`, `CH.rewindPreview` / `rewindDiff` / `rewind`, `RewindDialog.tsx`, `PromptPanel.tsx`. Claude Code does the rewind: never write its transcript or restore a file here, and never pick a menu option by its number |
 | Visualize's GitHub bar (#197: ticket, PR, what is pending, messages to the session) | `shared/githubBar.ts` (pure: `choosePr`, `prPending`, `barBadges`, `askMessage`, `prMarkers`, `findTickets`, `sessionPrUrls`), `shared/prDetail.ts` (`PrFacts`, the one PR reader, shared with Details → GitHub), `renderer/src/githubBar.ts` (`useGithubBar`), `renderer/.../visualize/{GithubBar,AskDialog,TicketDialog}.tsx`, `Timeline`'s `extra` markers |
 
 ## Adding a feature
@@ -468,6 +469,18 @@ buttons; it does not go through macOS window drag regions.
   the web app inflates; each works with the other's older version. Checked: typecheck, vitest, and
   the real 2.8 MB state measured (379 KB deflated, 673 K characters sealed).
 
+- **Rewind from the timeline (#200)** is built on branch
+  `worktree-MasterDeck-Terminal-200-visualize-rewind` (draft PR, not merged, **not installed**: the
+  rebuild of the real app waits for the user's word). **Rewind to here** on a prompt (Timeline, Flow,
+  side panel, right-click) with a preview, through Claude Code's own `/rewind` in the session's
+  terminal; rewound steps greyed, a Rewind marker, Files and Stats updated (ARCHITECTURE "Visualize a
+  session", GUIDE, design in `docs/plans/2026-12-24-visualize-rewind-design.md`). Checked: typecheck,
+  vitest, `npm run build`, `build:web`; a throwaway haiku session (Claude Code 2.1.357) in the
+  isolated app: all three options through the hidden attach, and code and conversation from the
+  dialog with the session's 30-column tab open and its turn interrupted, the files on disk compared
+  each time; the web preview at 1440 and 390 px, dark and light. Not checked: the installed app, the
+  web app over the bridge, a real phone, Windows. Open points: TODO ("Rewind from the timeline").
+
 - **Visualize's GitHub bar (#197)** is built on branch
   `worktree-MasterDeck-Terminal-197-visualize-github-card` (draft PR, not merged, **not installed**:
   the rebuild of the real app waits for the user's word). Checked: typecheck, vitest (265 files
@@ -529,6 +542,7 @@ buttons; it does not go through macOS window drag regions.
   Resume for an unknown id; Resume itself not pressed: it would start a real session).
   Not checked: a click in a real browser (needs the packaged app's `CFBundleURLTypes`), a link
   reaching an already running app (`open-url` / `second-instance`), Windows.
+
 - **Shared PRs** are built on branch `worktree-shared-pr-sessions` (2026-12-14; not merged, not
   pushed; **installed locally 2026-12-14**). Details → GitHub → **Shared PR**: a dropdown makes the
   session a PR's main session (it alone gets the PR's review comments, PR watch, offers and board
@@ -776,6 +790,7 @@ buttons; it does not go through macOS window drag regions.
   as the primary account (`builderSettings` in `PtyManager`); the other items are GUIDE § Several
   GitHub accounts → **Known limits**, and the list left TODO. Checked: typecheck, vitest. Not
   checked: the builder pane in the app with two accounts.
+
 - **Sub-issues open in place (#112)** on branch `112-subissue-details` (PR #131, not merged, **not
   installed**: the rebuild of the real app waits for the user's word). In the Start dialog, the
   Assign popup and Details → GitHub a sub-issue row opens (click, Enter or Space) to its status,
@@ -1122,6 +1137,7 @@ buttons; it does not go through macOS window drag regions.
   workspace), and the dev preview at 390 x 844 (the pick, the folder line after it, a refusal
   keeping the folder). Not checked: the real web app over the bridge, a start from the web, a real
   phone. An `assign` request's own `cwd` is still not checked (TODO).
+
 - **Notes in Markdown (#65)** are built on branch `worktree-MasterDeck-Terminal-65-notes-markdown`
   (from `origin/main` with Notes merged, PR #69): the editor's **Write / Preview / Side by side**, the
   preview drawn by `MarkdownView` with `html={false}`, plain one-line previews, the window refusing
@@ -1153,6 +1169,7 @@ buttons; it does not go through macOS window drag regions.
   listing five fake sessions and two fictional accounts (open/close, picking, AND across kinds, the
   empty state, chip ×, Clear all, kept after a restart). Not checked: the web app, a phone, Windows,
   real sessions with recorded accounts.
+
 - **Notes** (issue #63) are built on branch `worktree-MasterDeck-Terminal-63-notes` (13 commits from
   0e93bb3: twelve to the docs commit 45b81dc, then the final review's fixes, the commit that carries
   this line): not merged, not pushed, **not installed** (Step 8, the rebuild and relaunch of the
@@ -1172,12 +1189,14 @@ buttons; it does not go through macOS window drag regions.
   indicator's card over the panel (nothing was connected), the real web app over the real bridge, a
   real phone, Windows. The Python suite was not run again for the final fixes (no Python changed).
   Open points are in TODO ("Notes: open points").
+
 - **Remote no longer waits for ever for the session list** (issue #8, branch
   `worktree-MasterDeck-Terminal-8-remote-waiting`, not merged; 2026-10-09): the
   status names the `claude agents` error, and after 60 s the line connects anyway (`remoteWait`,
   `REMOTE_WAIT_MS`); until the first session list no snapshot is sent and commands are answered
   "still loading" (agents loading) or fail at once with its error (agents failing). PR #77; the
   first version is installed locally. Checked: typecheck, vitest. Not checked: the isolated app against a local backend with a failing `claude`.
+
 - **Where things stand:** `main` is pushed and released as **v0.8.2** (2026-10-06; v0.8.0 and v0.8.1 had no Windows build): several GitHub
   accounts (plan I, merge 6a83862), the Board without a GitHub project (plan J, merge 7714ec8), the
   Board's repository view with assignable users per repository (plan K, merge e75ec9c) and a
@@ -1185,6 +1204,7 @@ buttons; it does not go through macOS window drag regions.
   `main`. The backend's `session.start.account` is merged and deployed (backend PR #10); specs and
   plans are on backend `master` (PR #11). The bullets below say what was checked for each feature
   before the release; where they say "not pushed", that was true then.
+
 - **The Start dialog is redesigned (#66)** (branch `worktree-MasterDeck-Terminal-66-start-session`,
   not merged; see "The Start dialog's options" under Where things live): four groups, **Create
   worktree** with branch name and base branch (made before the session, the Mac's window only, only
@@ -1196,6 +1216,7 @@ buttons; it does not go through macOS window drag regions.
   with `--permission-mode plan`. Not checked live: Assign to me (a real GitHub write), a real
   `claude --bg` in a fresh worktree (trust is assumed to follow the checkout above it), the web
   app. Leftovers: `docs/TODO.md` → "Start dialog (#66): leftovers".
+
 - **A start that Claude Code refuses ("Workspace not trusted") is fixed in the app** (branch
   `fix/workspace-trust`, not merged, not pushed, not installed; 2026-10-06). Since 0.8.0 a ticket's
   session starts in its repository's checkout, a folder whose trust prompt was usually never

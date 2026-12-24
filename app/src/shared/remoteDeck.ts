@@ -128,6 +128,10 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   // Visualize (#189): a listed session's work, read only, from its transcript; answers are cut to fit the bridge.
   vizRead: invoke(CH.vizRead),
   vizDetail: invoke(CH.vizDetail),
+  // Rewind (#200): what typing /rewind in that session's terminal does, which a browser can do too.
+  rewindPreview: invoke(CH.rewindPreview),
+  rewindDiff: invoke(CH.rewindDiff),
+  rewind: invoke(CH.rewind),
   // Side questions run on the Mac (a forked claude -p); a browser asks and reads them as the window does.
   btwList: invoke(CH.btwList),
   btwAsk: invoke(CH.btwAsk),
