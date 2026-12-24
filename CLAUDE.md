@@ -461,6 +461,34 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **"Too much to send" in the web app is fixed** on branch `fix-web-state-too-large` (draft PR, not
+  merged): a Mac whose state stayed over one frame after #168's cuts (2.8 MB: a large board, a long
+  cost history, many proposals) never reached the web app. Large bridge messages are compressed for
+  a browser that says it can read them (`caps {z: 1}` → `z`, `shared/zmsg.ts`) and its state budget
+  is 4 MB (REMOTE "Large messages travel compressed"). It needs both sides: the desktop compresses,
+  the web app inflates; each works with the other's older version. Checked: typecheck, vitest, and
+  the real 2.8 MB state measured (379 KB deflated, 673 K characters sealed).
+
+- **Web terminal, first part (#192)** is built on branch
+  `worktree-MasterDeck-Terminal-192-web-terminal-lag` (draft PR, not merged, **not installed**, the
+  web app not deployed). An echo is no longer held 50 ms by the bridge; a browser attaches to the
+  pane's screen (`PtyManager.attach` / `snapshot`), a tab shown again is drawn afresh, the web
+  draws with WebGL, widths are Unicode 11 everywhere, a pane the window shows takes the
+  size of a browser typed in (`MacPanes`), `mdLatency()` in the browser's console measures key
+  to echo (REMOTE "The web terminal", OPERATIONS "Measuring the web terminal").
+  Checked: typecheck, vitest, `npm run build`, `build:web`, the web preview in Chrome (WebGL on,
+  typing, the redraw after a hidden tab). **Not checked**: a real Mac and browser over the relay,
+  so no before/after figures yet.
+
+- **Web terminal, second part (#192)** is built on branch
+  `worktree-MasterDeck-Terminal-192-direct-line`, on top of the first part (draft PR, not merged,
+  not installed, not deployed): the browser and the Mac talk straight to each other over a WebRTC
+  data channel when they can, under the same encrypted channel, with the relay as the fallback
+  (REMOTE "The direct line"). Checked: typecheck, vitest, both builds, and end to end with an
+  isolated app, a local backend and Chrome on one Mac (the connection opens; key to echo p50
+  2.1 ms direct, 3.3 ms on the local relay; the Mac's end killed in the middle of 500 lines: all
+  arrived once, in order). **Not checked**: across the internet, a phone, mobile data (TODO, P1).
+
 - **Visualize, design polish (#198)** on branch
   `worktree-MasterDeck-Terminal-198-visualize-polish` (draft PR, not merged, **not installed**: the
   rebuild of the real app waits for the user's word). A top line (what runs, or what needs you with
@@ -547,6 +575,7 @@ buttons; it does not go through macOS window drag regions.
   Resume for an unknown id; Resume itself not pressed: it would start a real session).
   Not checked: a click in a real browser (needs the packaged app's `CFBundleURLTypes`), a link
   reaching an already running app (`open-url` / `second-instance`), Windows.
+
 - **Shared PRs** are built on branch `worktree-shared-pr-sessions` (2026-12-14; not merged, not
   pushed; **installed locally 2026-12-14**). Details → GitHub → **Shared PR**: a dropdown makes the
   session a PR's main session (it alone gets the PR's review comments, PR watch, offers and board
@@ -794,6 +823,7 @@ buttons; it does not go through macOS window drag regions.
   as the primary account (`builderSettings` in `PtyManager`); the other items are GUIDE § Several
   GitHub accounts → **Known limits**, and the list left TODO. Checked: typecheck, vitest. Not
   checked: the builder pane in the app with two accounts.
+
 - **Sub-issues open in place (#112)** on branch `112-subissue-details` (PR #131, not merged, **not
   installed**: the rebuild of the real app waits for the user's word). In the Start dialog, the
   Assign popup and Details → GitHub a sub-issue row opens (click, Enter or Space) to its status,
@@ -1140,6 +1170,7 @@ buttons; it does not go through macOS window drag regions.
   workspace), and the dev preview at 390 x 844 (the pick, the folder line after it, a refusal
   keeping the folder). Not checked: the real web app over the bridge, a start from the web, a real
   phone. An `assign` request's own `cwd` is still not checked (TODO).
+
 - **Notes in Markdown (#65)** are built on branch `worktree-MasterDeck-Terminal-65-notes-markdown`
   (from `origin/main` with Notes merged, PR #69): the editor's **Write / Preview / Side by side**, the
   preview drawn by `MarkdownView` with `html={false}`, plain one-line previews, the window refusing
@@ -1171,6 +1202,7 @@ buttons; it does not go through macOS window drag regions.
   listing five fake sessions and two fictional accounts (open/close, picking, AND across kinds, the
   empty state, chip ×, Clear all, kept after a restart). Not checked: the web app, a phone, Windows,
   real sessions with recorded accounts.
+
 - **Notes** (issue #63) are built on branch `worktree-MasterDeck-Terminal-63-notes` (13 commits from
   0e93bb3: twelve to the docs commit 45b81dc, then the final review's fixes, the commit that carries
   this line): not merged, not pushed, **not installed** (Step 8, the rebuild and relaunch of the
@@ -1190,12 +1222,14 @@ buttons; it does not go through macOS window drag regions.
   indicator's card over the panel (nothing was connected), the real web app over the real bridge, a
   real phone, Windows. The Python suite was not run again for the final fixes (no Python changed).
   Open points are in TODO ("Notes: open points").
+
 - **Remote no longer waits for ever for the session list** (issue #8, branch
   `worktree-MasterDeck-Terminal-8-remote-waiting`, not merged; 2026-10-09): the
   status names the `claude agents` error, and after 60 s the line connects anyway (`remoteWait`,
   `REMOTE_WAIT_MS`); until the first session list no snapshot is sent and commands are answered
   "still loading" (agents loading) or fail at once with its error (agents failing). PR #77; the
   first version is installed locally. Checked: typecheck, vitest. Not checked: the isolated app against a local backend with a failing `claude`.
+
 - **Where things stand:** `main` is pushed and released as **v0.8.2** (2026-10-06; v0.8.0 and v0.8.1 had no Windows build): several GitHub
   accounts (plan I, merge 6a83862), the Board without a GitHub project (plan J, merge 7714ec8), the
   Board's repository view with assignable users per repository (plan K, merge e75ec9c) and a
@@ -1203,6 +1237,7 @@ buttons; it does not go through macOS window drag regions.
   `main`. The backend's `session.start.account` is merged and deployed (backend PR #10); specs and
   plans are on backend `master` (PR #11). The bullets below say what was checked for each feature
   before the release; where they say "not pushed", that was true then.
+
 - **The Start dialog is redesigned (#66)** (branch `worktree-MasterDeck-Terminal-66-start-session`,
   not merged; see "The Start dialog's options" under Where things live): four groups, **Create
   worktree** with branch name and base branch (made before the session, the Mac's window only, only
@@ -1214,6 +1249,7 @@ buttons; it does not go through macOS window drag regions.
   with `--permission-mode plan`. Not checked live: Assign to me (a real GitHub write), a real
   `claude --bg` in a fresh worktree (trust is assumed to follow the checkout above it), the web
   app. Leftovers: `docs/TODO.md` → "Start dialog (#66): leftovers".
+
 - **A start that Claude Code refuses ("Workspace not trusted") is fixed in the app** (branch
   `fix/workspace-trust`, not merged, not pushed, not installed; 2026-10-06). Since 0.8.0 a ticket's
   session starts in its repository's checkout, a folder whose trust prompt was usually never

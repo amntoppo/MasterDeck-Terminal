@@ -6,8 +6,11 @@ import '@renderer/styles.css'
 import './web.css'
 import { Gate } from './Gate'
 import { bootTheme } from '@renderer/theme'
+import { lineState, termLatency } from '@shared/latency'
 
 bootTheme()
+// Key-to-output times of this tab's terminals (#192) and whether its line to the Mac is direct, for the browser's console: mdLatency(), mdLatency('reset').
+;(window as unknown as { mdLatency: (cmd?: string) => unknown }).mdLatency = (cmd) => (cmd === 'reset' ? termLatency.reset() : { ...termLatency.stats(), direct: lineState.direct })
 
 const root = createRoot(document.getElementById('root')!)
 const preview = new URLSearchParams(location.search).get('preview')

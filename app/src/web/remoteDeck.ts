@@ -4,6 +4,7 @@ import { CH, type DeckApi } from '@shared/ipc'
 import { isWebLink } from '@shared/termLinks'
 import type { MacToWeb, WebToMac } from '@shared/bridgeWire'
 import { ARG_FIX, DECK_ACCESS } from '@shared/remoteDeck'
+import { inflateJson } from '@shared/zmsg'
 
 export interface Io {
   send(d: string): void
@@ -12,6 +13,7 @@ export interface Io {
 }
 export type Hello = Extract<MacToWeb, { k: 'hello' }>
 export type Notice = Extract<MacToWeb, { k: 'notice' }>
+export type Rtc = Extract<MacToWeb, { k: 'rtc' }>
 
 const BLOCKED = 'Not available on the web yet'
 const OFFLINE = 'Your Mac went offline — not sent'
@@ -24,7 +26,7 @@ const unsafe = (ops: unknown[]) =>
 const RESYNC_RETRY_MS = 3000
 
 /** `window.deck` for the web app (spec §3): calls and events travel sealed to the Mac; local members run here. */
-export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (n: Notice) => void): DeckApi {
+export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (n: Notice) => void, onRtc?: (m: Rtc) => void): DeckApi {
   let next = 1
   let closed = false
   const waiting = new Map<number, { ok(v: unknown): void; no(e: Error): void }>()
@@ -50,15 +52,42 @@ export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (
     resyncAt = Date.now()
     out({ k: 'resync', ev: CH.state }).catch(() => {})
   }
-  io.onFrame(async (d) => {
-    let m: MacToWeb
-    try {
-      m = (await ch.open(d)) as MacToWeb
-    } catch {
-      return // the channel is dead; the Gate closes the socket
-    }
+  // Messages are handled one at a time, in the order their frames came: a compressed one (`z`) takes a
+  // moment to open, and the patch after a state must never overtake it.
+  let turn: Promise<void> = Promise.resolve()
+  io.onFrame((d) => {
+    const opened = ch.open(d)
+    opened.catch(() => {})
+    turn = turn.then(async () => {
+      let m: MacToWeb
+      try {
+        m = (await opened) as MacToWeb
+      } catch {
+        return // the channel is dead; the Gate closes the socket
+      }
+      if (!m || typeof m !== 'object') return
+      if (m.k === 'z') {
+        try {
+          m = (await inflateJson(m.d)) as MacToWeb
+        } catch (e) {
+          console.error(e)
+          return resync() // most likely a state: ask for it again
+        }
+        if (!m || typeof m !== 'object') return
+      }
+      if (closed) return
+      try {
+        handle(m)
+      } catch (e) {
+        console.error(e)
+      }
+    })
+  })
+  const handle = (m: MacToWeb): void => {
     if (m.k === 'notice') {
       onNotice?.(m)
+    } else if (m.k === 'rtc') {
+      onRtc?.(m)
     } else if (m.k === 'ret') {
       const w = waiting.get(m.id)
       waiting.delete(m.id)
@@ -82,7 +111,7 @@ export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (
       base = { n: m.n, v }
       fire(CH.state, [structuredClone(v)])
     }
-  })
+  }
   io.onClose(() => {
     closed = true
     for (const w of waiting.values()) w.no(new Error(OFFLINE))

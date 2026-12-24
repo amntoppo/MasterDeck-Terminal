@@ -530,6 +530,20 @@ npx electron . --remote-debugging-port=9333
   in the same CDP session as the checks, then `/?preview`: the Board, **Filters (n)** → Repos →
   `web`. `document.documentElement.scrollWidth` must stay 390, and a popup's
   `getBoundingClientRect()` inside the viewport. The preview deck sends nothing.
+- **The web app against a local backend** (done 2026-12-24 for #192): copy the backend to
+  `$E2E/backend` (no `.git`, `node_modules`, `.wrangler`), `npm ci`, a `.dev.vars` with
+  `BETTER_AUTH_SECRET`, `PUBLIC_URL=http://localhost:8787`, `APP_ORIGIN=http://localhost:5175`,
+  `AUTH_DEV_BYPASS=1`, apply the migrations with `--local`, then `npx wrangler dev --port 8787
+  --local-upstream localhost:8787` (without `--local-upstream` sign-in answers "Invalid origin":
+  wrangler presents the production host). Account: `window.deck.accountEmail({email, password,
+  create: true})` in the app, open the verification link from the `[dev email]` line of
+  wrangler's output, `accountEmail` again with `create: false`, then `remoteEnabled: true`. In
+  the browser sign in at `localhost:8787` (the same account), open `localhost:5175`, compare the
+  three words with `getState().browserRequests` and `browserDecide(id, true)`. A terminal from the
+  page: `window.deck.ptyOpen('shell:x', {kind: 'shell', cwd: window.deck.home}, 100, 30)`. In a
+  fresh worktree run `npx electron-builder install-app-deps` first, or a pane answers
+  "posix_spawnp failed". The hidden direct window is a second page on the CDP port ("MasterDeck
+  direct").
 - Before/after: record `shasum -a 256 ~/.claude/settings.json`; it must not change. Afterwards
   kill electron/wrangler/vite, check ports 8787/9333/9334/5175 are free, delete `$E2E` (that path
   only).
@@ -844,6 +858,26 @@ nettop -P -L 1 -J bytes_in,bytes_out -p "$PID"      # sample again; bytes_out di
 Reference numbers: before patches ~145 MB / 55 min (busy sessions); after (web tab closed)
 715 bytes / 2 min. The web bridge sent 134 MB / 3 min before state patches; the after-number with
 a tab open is still to be measured (TODO).
+
+## Measuring the web terminal
+
+Key to echo, in the browser (#192). Open the web app, a session's terminal, and at an idle prompt
+(nothing printing) type about 30 characters, slowly enough to tell them apart. Then in the
+browser's console:
+
+```js
+mdLatency()          // { n, p50, p95, max } in ms: a key to the next output of its terminal
+mdLatency('reset')   // start over
+```
+
+The answer also says `direct: true` when the tab's frames go straight to the Mac
+([REMOTE § The direct line](REMOTE.md#the-direct-line-192)); add `?relay` to the address for the
+same reading through the relay. It times the real echo from the Mac, so it reads the same with instant typing on or off. It is
+only in the web page, so it measures an older Mac too: for a before/after of a Mac-side change,
+read it with the old app, update the Mac, read it again from the same place on the same network.
+What to expect: about two round trips to Cloudflare (one for the key, one for the echo), plus up
+to 50 ms more on a Mac from before #192 (its batch held every echo). `curl -s
+https://dev.masterdeck.dev/cdn-cgi/trace | grep colo` names the Cloudflare site a machine reaches.
 
 ## Troubleshooting
 

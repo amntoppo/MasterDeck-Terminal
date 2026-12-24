@@ -2,6 +2,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
 import { applyPatch, deepClone } from 'fast-json-patch'
 import { browserHandshake, commitment, generateStatic, publicRaw, randomNonce, words, type Channel } from '@shared/e2e'
@@ -22,6 +23,10 @@ async function world(impl?: (ch: string, a: unknown[]) => Promise<unknown>) {
     mac, macPub, store,
     sent: [] as any[],
     logs: [] as string[],
+    /** What the bridge asked of the direct port (#192); `directOpen` are the keys whose end is open. */
+    direct: [] as any[],
+    directOpen: new Set<string>(),
+    noDirect: false,
     changes: 0,
     sendOk: true,
     revokeOk: true,
@@ -32,6 +37,15 @@ async function world(impl?: (ch: string, a: unknown[]) => Promise<unknown>) {
     bridge: null as unknown as BrowserBridge,
   }
   w.bridge = new BrowserBridge({
+    get direct() {
+      return w.noDirect
+        ? undefined
+        : {
+            signal: (key: string, m: unknown) => void w.direct.push({ t: 'signal', key, m }),
+            send: (key: string, s: string) => (w.directOpen.has(key) ? (w.direct.push({ t: 'send', key, s }), true) : false),
+            close: (key: string) => void (w.directOpen.delete(key), w.direct.push({ t: 'close', key })),
+          }
+    },
     store,
     key: () => ({ pair: mac, publicKey: macPub }),
     account: () => w.acct,
@@ -83,16 +97,20 @@ async function connectBrowser(w: W, id: string, browser: CryptoKeyPair) {
   const recv = async () => {
     for (; cursor.at < w.sent.length; cursor.at++) {
       const m = w.sent[cursor.at]
-      if (m.t === 'frame' && m.b === id) got.push(await channel.open(m.d))
+      // A numbered frame (#192) is read as the browser's line would hand it on.
+      if (m.t === 'frame' && m.b === id) got.push(await channel.open(/^\d+\./.test(m.d) ? m.d.slice(m.d.indexOf('.') + 1) : m.d))
     }
     return got
   }
-  const send = (msg: unknown) => channel.seal(msg).then((d) => w.bridge.onServer({ t: 'frame', b: id, d }))
+  let sealed = 0
+  const send = (msg: unknown) => channel.seal(msg).then((d) => (sealed++, w.bridge.onServer({ t: 'frame', b: id, d })))
   let n = 0
   return {
     channel: channel as Channel,
     recv,
     send,
+    /** Sealed frames this browser sent so far: the number its next one has on the line. */
+    sentCount: () => sealed,
     call: async (m: string, a: unknown[]) => {
       const callId = ++n
       await send({ k: 'call', id: callId, m, a })
@@ -312,7 +330,7 @@ describe('BrowserBridge channel', () => {
   it('handshake, hello, then call runs an allowlisted method via deps.call with the right channel', async () => {
     const w = await world()
     const c = await connected(w)
-    expect((await c.recv())[0]).toEqual({ k: 'hello', protocol: PROTOCOL_VERSION, appVersion: '9.9.9', platform: 'darwin', home: '/Users/me' })
+    expect((await c.recv())[0]).toEqual({ k: 'hello', protocol: PROTOCOL_VERSION, appVersion: '9.9.9', platform: 'darwin', home: '/Users/me', direct: 1 })
     expect(w.bridge.browsers()[0].connected).toBe(true)
     expect(await c.call('sendText', ['k', 'hi'])).toEqual({ k: 'ret', id: 1, ok: true, v: 'ok' })
     expect(w.call).toHaveBeenCalledWith(CH.sendText, ['k', 'hi'])
@@ -454,7 +472,7 @@ describe('BrowserBridge channel', () => {
     expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([{ k: 'ev', ev: CH.focusSession, v: ['k2'] }])
   })
 
-  it('pty data: batched per batchMs, only to browsers subscribed to that id (RF2)', async () => {
+  it('pty data: the first goes at once, the rest batched per batchMs, only to browsers subscribed to that id (RF2, #192)', async () => {
     const w = await world()
     const c = await connected(w)
     await c.sub(CH.ptyData, 'p1')
@@ -466,14 +484,34 @@ describe('BrowserBridge channel', () => {
     w.bridge.event('pty:exit:p1', [0])
     await tick(5)
     expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([
-      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a'.repeat(100), 100] },
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a', 1] }, // after a quiet moment: not held back
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a'.repeat(99), 100] },
       { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['b', 101] }, // flushed before the exit
       { k: 'ev', ev: CH.ptyExit, arg: 'p1', v: [0] },
     ])
     await c.send({ k: 'unsub', ev: CH.ptyData, arg: 'p1' })
     w.bridge.event('pty:data:p1', ['c', 102])
     await tick(40)
-    expect((await c.recv()).filter((x) => x.k === 'ev')).toHaveLength(3)
+    expect((await c.recv()).filter((x) => x.k === 'ev')).toHaveLength(4)
+  })
+
+  it('pty data: output after a quiet batchMs goes at once again (#192)', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.sub(CH.ptyData, 'p1')
+    w.bridge.event('pty:data:p1', ['a', 1])
+    w.bridge.event('pty:data:p1', ['b', 2])
+    await tick(0)
+    expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([{ k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a', 1] }])
+    await tick(40)
+    w.t += 40
+    w.bridge.event('pty:data:p1', ['c', 3])
+    await tick(0)
+    expect((await c.recv()).filter((x) => x.k === 'ev')).toEqual([
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['a', 1] },
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['b', 2] },
+      { k: 'ev', ev: CH.ptyData, arg: 'p1', v: ['c', 3] },
+    ])
   })
 
   it('pty data: nothing while the browser said visible:false (RF2)', async () => {
@@ -684,6 +722,88 @@ describe('BrowserBridge fix round 1', () => {
     await tick(1600)
     notes = (await c.recv()).filter((x) => x.k === 'notice')
     expect(notes).toHaveLength(2)
+  })
+
+  it('a browser that reads compressed messages gets a state over one frame whole, as z', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'caps', z: 1 })
+    await c.sub(CH.state)
+    // 2 MB of JSON: over the frame, and over the old budget's cuts (nothing here is cuttable).
+    const board = Array.from({ length: 20000 }, (_, i) => ({ number: i, title: `Ticket number ${i} of the board`, url: `https://github.com/acme/app/issues/${i}`, status: 'To-Do' }))
+    expect(JSON.stringify(board).length).toBeGreaterThan(1_900_000)
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'a' }], board }])
+    await tick(1600)
+    const got = await c.recv()
+    expect(got.filter((x) => x.k === 'notice')).toEqual([])
+    const z = got.filter((x) => x.k === 'z').at(-1)
+    const m = JSON.parse(inflateRawSync(Buffer.from(z.d, 'base64')).toString())
+    expect(m).toMatchObject({ k: 'ev', ev: CH.state })
+    expect(m.v[0].board).toHaveLength(20000)
+    expect(m.v[0].webCut).toBeUndefined()
+    expect(w.logs.join('\n')).not.toContain('too large')
+    // Small messages stay as they are.
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'b' }] }])
+    await tick(1600)
+    expect((await c.recv()).at(-1)).toMatchObject({ k: 'ev', ev: CH.state })
+  })
+
+  it('a state that only fits compressed is still a base: the next change goes as a patch', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'caps', z: 1 })
+    await c.send({ k: 'sub', ev: CH.state, patches: 1 })
+    const board = Array.from({ length: 20000 }, (_, i) => ({ number: i, title: `Ticket number ${i} of the board`, url: `https://github.com/acme/app/issues/${i}`, status: 'To-Do' }))
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'a' }], board }])
+    await tick(1600)
+    expect((await c.recv()).filter((x) => x.k === 'z')).not.toEqual([])
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'b' }], board }])
+    await tick(1600)
+    const last = (await c.recv()).at(-1)
+    expect(last.k).toBe('evp')
+    expect(JSON.stringify(last).length).toBeLessThan(500)
+  })
+
+  it('a large state that does not compress gets the cuts instead of no state', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'caps', z: 1 })
+    await c.sub(CH.state)
+    // 1.6 MB of closed PRs that deflate badly (random text), beside a small rest.
+    const rnd = () => Array.from({ length: 40 }, () => Math.random().toString(36).slice(2)).join('')
+    const teamPrs = Array.from({ length: 4000 }, (_, i) => ({ number: i, state: 'closed', title: rnd() }))
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'a' }], teamPrs }])
+    await tick(1600)
+    const got = await c.recv()
+    expect(got.filter((x) => x.k === 'notice')).toEqual([])
+    const s = got.at(-1).v[0]
+    expect(s.webCut).toContain('teamPrsClosed')
+    expect(s.sessions).toEqual([{ key: 'a' }])
+  })
+
+  it('without caps nothing is compressed (an older web app)', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.sub(CH.state)
+    w.bridge.event(CH.state, [{ big: 'x'.repeat(200_000) }])
+    await tick(1600)
+    const got = await c.recv()
+    expect(got.some((x) => x.k === 'z')).toBe(false)
+    expect(got.at(-1)).toMatchObject({ k: 'ev', ev: CH.state })
+  })
+
+  it('a hidden tab and a closed channel tell main which panes the browser left (#192)', async () => {
+    const w = await world()
+    const left: string[] = []
+    ;(w.bridge as any).d.paneLeft = (id: string) => left.push(id)
+    const c = await connected(w)
+    await c.sub(CH.ptyData, 'tab:a')
+    await c.send({ k: 'visible', on: true })
+    expect(left).toEqual([])
+    await c.send({ k: 'visible', on: false })
+    expect(left).toEqual(['tab:a'])
+    await w.bridge.onServer({ t: 'close', b: 'b1' })
+    expect(left).toEqual(['tab:a', 'tab:a'])
   })
 
   it('send() = false closes the channel', async () => {
@@ -914,3 +1034,92 @@ describe('allowlisted IPC handlers', () => {
     }
   })
 })
+
+describe('BrowserBridge direct connection (#192)', () => {
+  const frames = (w: W) => of(w, 'frame').map((m) => m.d as string)
+  it('hello says direct only with a port; without one rtc is ignored and frames stay plain', async () => {
+    const w = await world()
+    w.noDirect = true
+    const c = await connected(w)
+    expect((await c.recv())[0]).not.toHaveProperty('direct')
+    await c.send({ k: 'rtc', id: 1, sdp: 'offer' })
+    expect(await c.call('sendText', ['k', 'hi'])).toMatchObject({ ok: true })
+    expect(frames(w).every((d) => !d.includes('.') || d.startsWith('{'))).toBe(true)
+    const w2 = await world()
+    expect((await (await connected(w2)).recv())[0]).toMatchObject({ k: 'hello', direct: 1 })
+  })
+
+  it('an offer starts our end; its answer and candidates go back sealed; then frames are numbered', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'rtc', id: 1, ice: '{"candidate":"early"}' }) // no attempt yet
+    await c.send({ k: 'rtc', id: 1, sdp: 'x'.repeat(30_000) }) // not one of ours
+    expect(w.direct).toEqual([])
+    await c.send({ k: 'rtc', id: 1, sdp: 'offer' })
+    await c.send({ k: 'rtc', id: 1, ice: '{"candidate":"c1"}' })
+    const key = w.direct[0].key
+    expect(w.direct).toEqual([
+      { t: 'signal', key, m: { sdp: 'offer', ice: undefined } },
+      { t: 'signal', key, m: { sdp: undefined, ice: '{"candidate":"c1"}' } },
+    ])
+    const before = frames(w).length
+    w.bridge.directEvent({ t: 'signal', key, m: { sdp: 'answer' } })
+    w.bridge.directEvent({ t: 'signal', key, m: { ice: '{"candidate":"m1"}' } })
+    await tick(5)
+    const numbered = frames(w).slice(before)
+    expect(numbered.map((d) => d.split('.')[0])).toEqual(['1', '2']) // the hello was frame 0
+    expect((await c.recv()).filter((x) => x.k === 'rtc')).toEqual([
+      { k: 'rtc', id: 1, sdp: 'answer' },
+      { k: 'rtc', id: 1, ice: '{"candidate":"m1"}' },
+    ])
+  })
+
+  it('open: frames go direct and come in direct; closed: the unconfirmed ones go over the relay', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'rtc', id: 1, sdp: 'offer' })
+    const key = w.direct[0].key
+    w.directOpen.add(key)
+    w.bridge.directEvent({ t: 'open', key })
+    await c.sub(CH.ptyData, 'p1')
+    const relayed = frames(w).length
+    w.bridge.event('pty:data:p1', ['a', 1])
+    await tick(5)
+    const sends = w.direct.filter((x) => x.t === 'send')
+    expect(sends).toHaveLength(1)
+    expect(frames(w)).toHaveLength(relayed)
+    // A call that arrives over the direct connection runs like any other.
+    const d = await c.channel.seal({ k: 'call', id: 77, m: 'ptyWrite', a: ['p1', 'x'] })
+    w.bridge.directEvent({ t: 'message', key, s: `${c.sentCount()}.${d}` })
+    await tick(5)
+    expect(w.call).toHaveBeenCalledWith(CH.ptyWrite, ['p1', 'x'])
+    // The connection ends before the browser confirmed the pty frame: it goes again over the relay.
+    w.directOpen.delete(key)
+    w.bridge.directEvent({ t: 'closed', key })
+    expect(frames(w).slice(relayed)).toEqual([sends[0].s])
+    w.bridge.event('pty:data:p1', ['b', 2])
+    await tick(30)
+    expect(frames(w)).toHaveLength(relayed + 2)
+    expect(w.logs.some((l) => l.includes('direct connection closed'))).toBe(true)
+  })
+
+  it('a new attempt ends the old one; a dropped browser closes its end; stale events are refused', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'rtc', id: 1, sdp: 'offer' })
+    const k1 = w.direct[0].key
+    await c.send({ k: 'rtc', id: 2, sdp: 'offer2' })
+    const k2 = w.direct.at(-1).key
+    expect(k2).not.toBe(k1)
+    expect(w.direct.map((x) => x.t)).toEqual(['signal', 'close', 'signal'])
+    await c.send({ k: 'rtc', id: 1, sdp: 'late' }) // of the attempt that is over
+    expect(w.direct).toHaveLength(3)
+    w.bridge.directEvent({ t: 'open', key: k1 }) // the old end reports late: closed, never attached
+    expect(w.direct.at(-1)).toEqual({ t: 'close', key: k1 })
+    await w.bridge.onServer({ t: 'close', b: 'b1' })
+    expect(w.direct.at(-1)).toEqual({ t: 'close', key: k2 })
+    w.bridge.directEvent({ t: 'message', key: k2, s: '0.zzz' })
+    expect(w.direct.at(-1)).toEqual({ t: 'close', key: k2 })
+  })
+})
+

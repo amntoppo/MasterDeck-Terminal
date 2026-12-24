@@ -1216,6 +1216,10 @@ here (needs `hooks.queue`).
   `builder`, `ticket-builder`, `pr-review`, `gh-login`, `claude-here`, `setup-claude`; command from `shared/paneCommand.ts`). Keeps a 200 KB replay buffer
   and a cumulative `seq` (characters emitted) so a view that mounts later replays and then drops
   data already covered. Output goes out as `pty:data:<id>` / `pty:exit:<id>` through `emit`.
+  It also keeps each pane's screen in a terminal with no display (`mirror`: `@xterm/headless`,
+  serialize and Unicode 11 addons, resized with the PTY): `snapshot(id)` answers the output that
+  draws the screen as it stands and its `seq`, and `attach` (what `pty:open` calls) gives a
+  browser that instead of the raw buffer (#192, [REMOTE § The web terminal](REMOTE.md#the-web-terminal-192)).
   Closing a pane kills only `claude attach`; the background session keeps running.
 - The Board's ticket builder (`ticket-builder` spec `{resume, prompt, tab?, account?}`): one account,
   pane `ticket-builder:<gen>`, `claude -n md-ticket-builder` in `<home>/ticket-builder/`, exactly as
@@ -1374,9 +1378,16 @@ here (needs `hooks.queue`).
   those flags out and, when the chat asks for another value, to say the bar's applies and that the
   user can change it there (the one way a conflict is handled). New chat keeps the bar; a + on
   another column (or the dialog) starts it again from there.
-- PTY size rule (spec §4, `MacPanes` in `main/remoteGuards.ts`): while the Mac window shows a pane
-  its size wins; a browser's size applies only to panes the Mac doesn't show (`cols 0` from the
-  window = hidden).
+- The direct line to a browser (#192): `shared/line.ts` (frames numbered and put back in order
+  over the relay and a direct connection), `shared/rtcPeer.ts` (one end of the WebRTC data
+  channel), `main/directWindow.ts` + `renderer/direct.html` + `preload/direct.ts` (the hidden
+  window holding the Mac's ends; a third renderer and preload input in `electron.vite.config.ts`),
+  `BrowserBridge.onRtc` / `directEvent`. [REMOTE § The direct line](REMOTE.md#the-direct-line-192).
+- PTY size rule (spec §4, changed by #192; `MacPanes` in `main/remoteGuards.ts`): a pane the Mac
+  window doesn't show (`cols 0` from the window = hidden) takes a browser's size. A pane it shows
+  has the window's size until someone types into it from a browser (`pty:write` with `isTyping`
+  → `typed`): then it takes that browser's size, and keeps it until a key from the Mac, the
+  window showing or resizing it, or the browser's view going (`remoteGone`).
 - `main/send.ts` `Sender.send(session, text, masterUp, {from, force, held})`: a message never mixes
   with what the user is typing in the session's prompt (#123; spec
   `docs/superpowers/specs/2026-10-16-held-messages-design.md`). In order:
@@ -2668,8 +2679,10 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
   On a phone the panel is a full-screen sheet (`web.css`, `.app.phone > .notes-panel`) and `App.tsx`
   closes it when a screen is chosen (another tab, the palette, a More dialog); unsaved text is saved
   first (the panel's unmount flushes).
-- Terminals: `TerminalView` (xterm 6 + fit + search; replay/seq handling; Cmd+C/V; size only from
-  the visible view; on the web all output goes through `predictiveEcho`).
+- Terminals: `TerminalView` (xterm 6 + fit + search + Unicode 11 widths; replay/seq handling;
+  Cmd+C/V; size only from the visible view; on the web all output goes through `predictiveEcho`,
+  the view on screen draws with WebGL, a tab shown again attaches afresh, and keys are timed for
+  `mdLatency()`: [REMOTE § The web terminal](REMOTE.md#the-web-terminal-192)).
 - Web gating: `web.ts` — `isWeb()` (`deck().platform === 'web'`), `can(method)`, `WEB_VIEWS`,
   `screenOk`, `shortcutOk`, `actionOk`, `keyPlatform`. `webConfirm.ts` + `WebConfirm.tsx` replace
   native dialogs on the web. `repoPicker.ts` + `RepoPicker.tsx` replace the folder picker (`listOnly`: the workspace repositories and no typed path, for the Start dialog).
