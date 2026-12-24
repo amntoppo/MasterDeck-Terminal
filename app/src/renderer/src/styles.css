@@ -2497,3 +2497,37 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .viz.compact .viz-replay { flex-wrap: wrap; padding: 8px 12px; }
 .viz.compact .viz-replay-at { flex: 1; }
 .viz.compact .viz-scrub { flex: 1 0 60%; }
+
+/* Teams (#143): Settings → Team, and teammates on a Board card. */
+.team-lead { max-width: 720px; margin: 4px 0 14px; line-height: 1.5; }
+.team-error { color: var(--red); font-size: 12.5px; margin: 6px 0; display: flex; align-items: center; gap: 8px; }
+.team-warn { color: var(--amber); font-size: 12.5px; margin: 6px 0 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.team-note { color: var(--green); font-size: 12.5px; margin: 0; padding: 0 14px 12px; }
+.team-card { border: 1px solid var(--line); border-radius: 8px; margin-bottom: 10px; background: var(--bg-2); }
+.team-card.open { border-color: var(--line-2); }
+.team-head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; flex-wrap: wrap; }
+.team-name { background: none; border: 0; color: var(--text); font: inherit; font-weight: 600; font-size: 13.5px; cursor: pointer; padding: 2px 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.team-name .mark { color: var(--muted); font-size: 10px; }
+.team-share { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.team-body { border-top: 1px solid var(--line); padding: 4px 14px 12px; }
+.team-pad { padding: 0 14px 12px; }
+.team-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.team-table th, .team-table td { text-align: left; padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: middle; font-weight: 400; }
+.team-table thead th { font-size: 11px; color: var(--muted); font-weight: 600; }
+.team-table .set-hint { overflow-wrap: anywhere; }
+.team-table td.team-actions { text-align: right; padding-right: 0; white-space: nowrap; }
+.team-invited .set-label { color: var(--muted); }
+.team-invite { margin-top: 12px; flex-wrap: wrap; }
+.team-invite input { min-width: 160px; }
+.team-foot { flex-wrap: wrap; }
+.team-foot { margin-top: 12px; }
+.team-foot form { flex: 1; }
+.team-ask { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid color-mix(in srgb, var(--red) 40%, var(--line)); background: color-mix(in srgb, var(--red) 7%, transparent); border-radius: 0 0 8px 8px; flex-wrap: wrap; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.bcard-team { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.team-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px 1px 5px; border-radius: 9px; font-size: 10.5px; font-weight: 600; border: 1px solid var(--line-2); background: var(--bg); color: var(--text); flex: none; }
+.team-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+.team-chip.working .team-chip-dot { background: var(--green); }
+.team-chip.waiting .team-chip-dot { background: var(--amber); }
+.team-chip.more { color: var(--muted); padding: 1px 6px; }
+.team-chip-text { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

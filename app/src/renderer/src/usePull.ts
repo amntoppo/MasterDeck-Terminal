@@ -9,9 +9,9 @@ export const PULL_MS = 3000
 /** How often the schedule is looked at; looking re-renders nothing. */
 const CHECK_MS = 500
 
-export function pullDue(p: { now: number; last: number | null; visible: boolean; changed: boolean }): boolean {
+export function pullDue(p: { now: number; last: number | null; visible: boolean; changed: boolean; every?: number }): boolean {
   if (!p.visible) return false
-  return p.last === null || p.changed || p.now - p.last >= PULL_MS
+  return p.last === null || p.changed || p.now - p.last >= (p.every ?? PULL_MS)
 }
 
 const pageVisible = () => typeof document === 'undefined' || document.visibilityState === 'visible'
@@ -20,8 +20,9 @@ const pageVisible = () => typeof document === 'undefined' || document.visibility
  * Run `pull` on that schedule while `on`; `trigger` (the session's state) changing pulls at once.
  * A pull never overlaps the last one. `pull` answers false when it did not ask (its view is
  * hidden): that does not count as a pull, so the view asks as soon as it shows again.
+ * `every`: a slower schedule (the Board's team presence, once a minute); it is looked at less often too.
  */
-export function usePull(on: boolean, trigger: unknown, pull: () => Promise<boolean | void>): void {
+export function usePull(on: boolean, trigger: unknown, pull: () => Promise<boolean | void>, every = PULL_MS): void {
   const last = useRef<number | null>(null)
   const seen = useRef(trigger)
   const busy = useRef(false)
@@ -33,7 +34,7 @@ export function usePull(on: boolean, trigger: unknown, pull: () => Promise<boole
   check.current = () => {
     if (busy.current) return
     const changed = seen.current !== triggerRef.current
-    if (!pullDue({ now: Date.now(), last: last.current, visible: pageVisible(), changed })) return
+    if (!pullDue({ now: Date.now(), last: last.current, visible: pageVisible(), changed, every })) return
     seen.current = triggerRef.current
     busy.current = true
     void pullRef
@@ -54,7 +55,7 @@ export function usePull(on: boolean, trigger: unknown, pull: () => Promise<boole
       return
     }
     check.current()
-    const t = setInterval(() => check.current(), CHECK_MS)
+    const t = setInterval(() => check.current(), Math.max(CHECK_MS, Math.min(5000, every / 10)))
     const onVis = () => check.current()
     document.addEventListener('visibilitychange', onVis)
     return () => {

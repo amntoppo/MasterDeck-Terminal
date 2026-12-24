@@ -51,6 +51,7 @@ export function SessionMenu({
   flash: (m: string) => void
 }) {
   const [tabsOpen, setTabsOpen] = useState(false)
+  const hiddenFromTeam = !!state.teamHidden?.includes(s.key)
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useLayoutEffect(() => {
@@ -144,6 +145,21 @@ export function SessionMenu({
             </div>
           )}
         </>
+      )}
+      {/* Board presence (#143): only where it means something, a session on a ticket of someone in a team. */}
+      {s.issue != null && (state.teams?.length ?? 0) > 0 && can('teamHide') && (
+        <button
+          role="menuitemcheckbox"
+          aria-checked={hiddenFromTeam}
+          title={hiddenFromTeam ? 'Your teams do not see that you work on this ticket here' : 'Your teams see the ticket, whether the session is working, waiting or idle, and when it was last active. Nothing else.'}
+          onClick={run(() => {
+            void deck()
+              .teamHide(s.key, !hiddenFromTeam)
+              .then((r) => flash(r.message))
+          })}
+        >
+          <span className="check">{hiddenFromTeam ? '✓' : ''}</span>Hide from team
+        </button>
       )}
       {onClone && can('cloneSession') && (
         <>

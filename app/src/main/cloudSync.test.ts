@@ -445,6 +445,35 @@ describe('CloudSync', () => {
     expect(lists[lists.length - 1]).toEqual([])
   })
 
+  it('teams: hands the list over, null when the line drops; presence goes out only on an open line (#143)', async () => {
+    const srv = await server({
+      onHello: (ws) => {
+        ws.send(JSON.stringify({ t: 'welcome', pending: [] }))
+        ws.send(JSON.stringify({ t: 'teams', teams: 'nope' }))
+        ws.send(JSON.stringify({ t: 'teams', teams: [{ id: 't1', name: 'acme web', role: 'member', sharePresence: true }, { id: '../x', name: 'bad', role: 'member' }] }))
+      },
+      onMsg: (ws, m) => {
+        if (m.t === 'presence' && m.entries.length === 2) ws.send(JSON.stringify({ t: 'error', code: 'presence_retry', message: 'again' }))
+      },
+    })
+    const teams: any[] = []
+    let retries = 0
+    const { s } = sync(srv.url, { onTeams: (t) => teams.push(t), onPresenceRetry: () => retries++ })
+    expect(s.sendPresence([])).toBe(false) // not connected yet
+    s.start()
+    await until(() => teams.length >= 1)
+    expect(teams).toEqual([[{ id: 't1', name: 'acme web', role: 'member', sharePresence: true }]])
+    const e = { repo: 'acme/web', number: 42, state: 'working' as const, at: 60_000 }
+    expect(s.sendPresence([e])).toBe(true)
+    await until(() => srv.got.some((m) => m.t === 'presence'))
+    expect(srv.got.find((m) => m.t === 'presence')).toEqual({ t: 'presence', entries: [e] })
+    s.sendPresence([e, { ...e, number: 7 }])
+    await until(() => retries === 1)
+    srv.conns[0].close(4006)
+    await until(() => teams[teams.length - 1] === null)
+    s.stop()
+  })
+
   describe('patches', () => {
     const doc = (state: string, cost = 1, extra: unknown[] = []) =>
       ({ takenAt: cost, sessions: [{ key: 'a', state, costUsd: cost, contextPct: cost, notes: extra }], pad: 'x'.repeat(2000) }) as unknown as RemoteSnapshot

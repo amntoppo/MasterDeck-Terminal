@@ -212,6 +212,11 @@ export const CH = {
   peersSet: "peers:set",
   peersSync: "peers:sync",
   modSet: "mod:set",
+  teamsList: "teams:list",
+  teamGet: "teams:get",
+  teamAct: "teams:act",
+  teamPresence: "teams:presence",
+  teamHide: "teams:hide",
   sessionGroupsAct: "sessionGroups:act",
   sharedPrAct: "sharedPr:act",
   sharedPrLog: "sharedPr:log",
@@ -921,6 +926,14 @@ export interface DeckApi {
   peersSync(sessionKey: string): Promise<CliResult>;
   /** Tools → Mods: switch one mod (plugin name) on or off in this session (Session.key). */
   modSet(sessionKey: string, mod: string, on: boolean): Promise<CliResult>;
+  /** Settings → Team (#143): the account's teams, one team's members and invites, and one change. */
+  teamsList(): Promise<import("./teams").TeamAnswer<{ teams: import("./teams").TeamRow[] }>>;
+  teamGet(id: string): Promise<import("./teams").TeamAnswer<{ team: import("./teams").TeamDetail }>>;
+  teamAct(op: import("./teams").TeamOp): Promise<import("./teams").TeamAnswer<{ id?: string; teamDeleted?: boolean }>>;
+  /** The Board: teammates working on these tickets. Asked while the Board is on screen, never kept in the state. */
+  teamPresence(tickets: import("./teams").TicketRef[]): Promise<import("./teams").TeamAnswer<{ entries: import("./remote").TeamPresence[] }>>;
+  /** Session menu → Hide from team: the session is left out of what this Mac tells its teams. */
+  teamHide(sessionKey: string, hidden: boolean): Promise<CliResult>;
   /** Details → GitHub → Shared PR: make this session a PR's main session or a contributor to it, leave it, or tell it its role again. */
   sharedPrAct(op: import("./sharedPr").SharedPrOp): Promise<CliResult>;
   /** The newest lines of a shared PR's work log (what contributor sessions pushed). */

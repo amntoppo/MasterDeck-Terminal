@@ -65,6 +65,86 @@ const loopFlow = (): Flow =>
     ],
   })
 
+/** Teams in the preview: two teams, their members and invites, and teammates on three of the Board's tickets. */
+function previewTeams(get: () => AppState, put: (s: AppState) => void) {
+  type M = { userId: string; name: string; email: string; role: 'admin' | 'member'; joinedAt: number }
+  const day = 86_400_000
+  const now = Date.now()
+  const members: Record<string, M[]> = {
+    'team-web': [
+      { userId: 'u-you', name: 'You', email: 'you@acme.test', role: 'admin', joinedAt: now - 30 * day },
+      { userId: 'u-dana', name: 'Dana Cruz', email: 'dana@acme.test', role: 'admin', joinedAt: now - 20 * day },
+      { userId: 'u-sam', name: 'Sam Okafor', email: 'sam@acme.test', role: 'member', joinedAt: now - 3 * day },
+    ],
+    'team-ops': [
+      { userId: 'u-lee', name: 'Lee Park', email: 'lee@acme.test', role: 'admin', joinedAt: now - 60 * day },
+      { userId: 'u-you', name: 'You', email: 'you@acme.test', role: 'member', joinedAt: now - 2 * day },
+    ],
+  }
+  const invites: Record<string, { id: string; email: string; role: 'admin' | 'member'; createdAt: number; expiresAt: number }[]> = {
+    'team-web': [{ id: 'inv-1', email: 'riley@acme.test', role: 'member', createdAt: now - day, expiresAt: now + 6 * day }],
+  }
+  const teams = () => get().teams ?? []
+  const setTeams = (t: NonNullable<AppState['teams']>) => put({ ...get(), teams: t })
+  const fail = (message: string) => ({ ok: false as const, message })
+  return {
+    teamsList: async () => ({ ok: true as const, teams: teams().map((t) => ({ ...t, members: members[t.id]?.length ?? 1 })) }),
+    teamGet: async (id: string) => {
+      const t = teams().find((x) => x.id === id)
+      if (!t) return fail('Not found.')
+      return { ok: true as const, team: { id, name: t.name, role: t.role, members: members[id] ?? [], ...(t.role === 'admin' ? { invites: invites[id] ?? [] } : {}) } }
+    },
+    teamAct: async (op: import('@shared/teams').TeamOp) => {
+      if (op.op === 'create') {
+        const id = `team-${teams().length + 1}-${Math.random().toString(36).slice(2, 6)}`
+        members[id] = [{ userId: 'u-you', name: 'You', email: 'you@acme.test', role: 'admin', joinedAt: Date.now() }]
+        setTeams([...teams(), { id, name: op.name, role: 'admin', sharePresence: true }])
+        return { ok: true as const, id }
+      }
+      const list = members[op.team] ?? []
+      if (op.op === 'rename') setTeams(teams().map((t) => (t.id === op.team ? { ...t, name: op.name } : t)))
+      else if (op.op === 'share') setTeams(teams().map((t) => (t.id === op.team ? { ...t, sharePresence: op.on } : t)))
+      else if (op.op === 'delete') setTeams(teams().filter((t) => t.id !== op.team))
+      else if (op.op === 'invite') {
+        if (list.some((m) => m.email === op.email)) return fail('They are already in this team.')
+        invites[op.team] = [...(invites[op.team] ?? []).filter((i) => i.email !== op.email), { id: `inv-${Date.now()}`, email: op.email, role: op.role, createdAt: Date.now(), expiresAt: Date.now() + 7 * day }]
+      } else if (op.op === 'revokeInvite') invites[op.team] = (invites[op.team] ?? []).filter((i) => i.id !== op.invite)
+      else if (op.op === 'role') {
+        if (op.role === 'member' && list.filter((m) => m.role === 'admin').length === 1 && list.find((m) => m.userId === op.user)?.role === 'admin') return fail('A team needs an admin: make someone else an admin first.')
+        members[op.team] = list.map((m) => (m.userId === op.user ? { ...m, role: op.role } : m))
+        if (op.user === 'u-you') setTeams(teams().map((t) => (t.id === op.team ? { ...t, role: op.role } : t)))
+      } else if (op.op === 'remove') {
+        const who = list.find((m) => m.userId === op.user)
+        if (who?.role === 'admin' && list.length > 1 && list.filter((m) => m.role === 'admin').length === 1) return fail('A team needs an admin: make someone else an admin first.')
+        members[op.team] = list.filter((m) => m.userId !== op.user)
+        if (op.user === 'u-you') setTeams(teams().filter((t) => t.id !== op.team))
+      }
+      return { ok: true as const }
+    },
+    teamPresence: async (tickets: import('@shared/teams').TicketRef[]) => {
+      const min = 60_000
+      const t = Math.floor(Date.now() / min) * min
+      const all: import('@shared/remote').TeamPresence[] = [
+        { teamId: 'team-web', team: 'acme web', userId: 'u-dana', name: 'Dana Cruz', login: 'dana-acme', repo: 'acme/web', number: 127, state: 'working', at: t - 2 * min },
+        { teamId: 'team-web', team: 'acme web', userId: 'u-sam', name: 'Sam Okafor', login: 'sam-acme', repo: 'acme/web', number: 118, state: 'waiting', at: t - 14 * min },
+        { teamId: 'team-web', team: 'acme web', userId: 'u-dana', name: 'Dana Cruz', login: 'dana-acme', repo: 'acme/web', number: 121, state: 'idle', at: t - 3 * 60 * min },
+        { teamId: 'team-web', team: 'acme web', userId: 'u-sam', name: 'Sam Okafor', login: 'sam-acme', repo: 'acme/web', number: 121, state: 'working', at: t - min },
+        { teamId: 'team-ops', team: 'acme ops', userId: 'u-lee', name: 'Lee Park', login: null, repo: 'acme/web', number: 121, state: 'working', at: t },
+        { teamId: 'team-ops', team: 'acme ops', userId: 'u-kim', name: 'Kim Novak', login: 'kim-acme', repo: 'acme/web', number: 121, state: 'idle', at: t - 40 * min },
+      ]
+      const asked = new Set(tickets.map((x) => `${x.repo}#${x.number}`))
+      return { ok: true as const, entries: teams().length ? all.filter((e) => asked.has(`${e.repo}#${e.number}`) && teams().some((x) => x.id === e.teamId)) : [] }
+    },
+    teamHide: async (key: string, hidden: boolean) => {
+      const set = new Set(get().teamHidden ?? [])
+      if (hidden) set.add(key)
+      else set.delete(key)
+      put({ ...get(), teamHidden: [...set].sort() })
+      return { ok: true, message: hidden ? 'Hidden from your teams.' : 'Your teams can see this session’s ticket again.' }
+    },
+  }
+}
+
 /** `window.deck` with fixture answers: same blocked/local split as the real RemoteDeck, nothing leaves the page. */
 function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): DeckApi {
   let state: AppState = fixtureState(noBoard)
@@ -421,6 +501,11 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
       }, 1200)
       return { ok: true, message: req.name }
     },
+    // Teams (#143): a made-up server in the page.
+    ...previewTeams(() => state, (next) => {
+      state = next
+      for (const cb of stateCbs) cb({ ...state })
+    }),
     // Tools → Mods: switch in the fixture, as the Mac would after its next state.
     modSet: (key: string, mod: string, on: boolean) => {
       const off = new Set(state.modOff?.[key] ?? [])

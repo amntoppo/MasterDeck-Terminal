@@ -1060,6 +1060,60 @@ IPC: `sharedPr:act` (`DeckApi.sharedPrAct`, a `SharedPrOp`; a join must name a r
 Share… row), `SharedMembers`, `SharedLog` in `GitHubDetails.tsx` (the dropdowns are `<select>`s, `.gh-share-*` in
 `styles.css`); the web preview has an in-memory stand-in.
 
+### Teams and Board presence (issue #143, part 1)
+
+A team is a group of MasterDeck accounts, kept by the backend. Its one use so far: a Board card
+shows which teammates have a session on that ticket, so two people do not start on the same one.
+Sharing a session read-only and handing one over are separate issues (#214, #215).
+
+**What leaves the Mac** is decided in one pure function, `presenceEntries` (`shared/teamPresence.ts`):
+for each running session linked to a ticket and not hidden, `{repo, number, state, at, login?}`.
+`state` is `working`, `waiting` (it asks, needs input or has an open Needs-you item; never what it
+waits for) or `idle`; `at` is the last activity cut to the minute; `login` is the GitHub account
+the session works as. Each entry is built field by field, and a test builds a session with every
+field set and checks the keys and that none of its text is in the result. Two sessions on one
+ticket are one entry. Nothing else about a session goes out: not its name, folder, branch, cost
+or conversation.
+
+**Publishing.** The state callback in `main/index.ts` builds the set from every state with a real
+session list and gives it to `TeamPresencePublisher` (`main/teamPresence.ts`), which sends it with
+`CloudSync.sendPresence` when `sendPlan` says so (REMOTE "Teams and Board presence"). Three ways
+to share less: the switch per team (Settings → Team; the server deletes what it had at once), a
+session's **Hide from team** (`TeamHidden` → `team-hidden.json`, pruned with the session list;
+a resume's copy and a clone of a hidden session are hidden too, `carry`),
+and Remote off or the Mac offline (the server drops its entries after two minutes).
+The publisher sends nothing before a set was built from a real session list, sends the set again
+when another team starts sharing (the server stores a set only for the teams sharing when it
+arrives, `newlyShared`), and empties it after five minutes of states without a readable session
+list (`onUnknown`), so a failing `claude agents` does not leave "working" standing.
+
+**Reading.** Teammates' presence is not in `AppState`: it is other people's data and would grow
+the state every view and browser carries. `BoardView` asks through `useTeamChips`
+(`renderer/src/teamChips.ts`): `deck.teamPresence(tickets)` with the tickets on screen, once a
+minute while the Board shows and the window is visible (`usePull` with a period), at once when
+the set of tickets changes, and not at all for someone in no team. `TeamClient.presence`
+(`main/teams.ts`) keeps an answer 30 s and shares a read in flight, so the window and a browser
+tab cost one request; `forget()` (sign-out, another account, any change to a team) also drops a
+read still in flight, and what the server sends is cleaned field by field before the window gets it. A failed read keeps the last answer for five minutes, then the chips go.
+The server answers only for tickets the caller names, which leaves GitHub as the check on which
+tickets a person can see. `TeamChips.tsx` draws up to three initials with a state dot; the
+tooltip has name, login, state, time and team.
+
+**Settings → Team** (`TeamPanel.tsx`) reads and changes teams through `TeamClient`, as the Mac's
+account (its device token). The window never names a path: `teamRequest` (`shared/teams.ts`) turns
+one of eight ops into a fixed call and refuses an id that could bend one. The server decides who
+may do what; its refusal is shown as it is. Deleting, leaving and removing ask first in the panel
+(`teamOpConfirm`), the same on the Mac and in the web app: there is no native dialog in main for
+these, so `teams:act` itself does not ask. While the remote line is not connected the panel says
+that nothing is shared and the Board shows no teammates. An invite goes by email from the server
+and is accepted in a browser, by the account that owns the address: the app has no accept call.
+
+Channels: `teams:list`, `teams:get`, `teams:act`, `teams:presence`, `teams:hide`, all open to the
+web app (it is the user's own approved browser, and the calls go out from the Mac). State:
+`AppState.teams` (the server's last word, absent while the line is down) and `teamHidden`. The web
+preview has a stand-in server (`previewTeams`). The design and the server side are in the backend
+repository (`docs/superpowers/specs/2026-12-24-teams-board-presence-design.md`).
+
 ### Tabs in the session list (issue #146)
 
 Named groups of sessions in the Sessions column; internally "session groups", so they never share
