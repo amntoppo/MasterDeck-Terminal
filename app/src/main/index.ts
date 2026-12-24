@@ -146,6 +146,7 @@ import { randomUUID } from "node:crypto";
 import { RemoteCommands } from "./remoteCommands";
 import { CloudSync } from "./cloudSync";
 import { IpcRegistry, isRemote } from "./ipcRegistry";
+import { PtyBatch } from "./ptyBatch";
 import { chosenFolder, claudeFolder, inboxActCall, knownDirsOnly, MacPanes, remoteSettings, sessionFileCall, updateHandlers, worktreeFolder } from "./remoteGuards";
 import { SessionFiles } from "./sessionFiles";
 import { REWIND_MODES, type RewindMode, type RewindResult } from "@shared/rewind";
@@ -332,9 +333,24 @@ function applyQuiet(): void {
     // a window being torn down: the next event or tick decides
   }
 }
+/** When the window last typed into each pane: such a pane is in front, whatever its view last said. */
+const paneTypedAt = new Map<string, number>();
+const windowShown = () => !!win && !win.isDestroyed() && win.isVisible() && !win.isMinimized();
+/** Terminal output to the window, gathered per pane: at once for a pane in front, a few times a second for the others. */
+const winPty = new PtyBatch(
+  (id, d, seq) => win?.webContents.send(`${CH.ptyData}:${id}`, d, seq),
+  (id) => windowShown() && (macPanes.shows(id) || Date.now() - (paneTypedAt.get(id) ?? 0) < 5_000),
+);
+const PTY_DATA = `${CH.ptyData}:`;
+const PTY_EXIT = `${CH.ptyExit}:`;
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
-  win?.webContents.send(channel, ...args);
+  if (channel.startsWith(PTY_DATA)) winPty.push(channel.slice(PTY_DATA.length), String(args[0]), Number(args[1]));
+  else {
+    // The pane's last output before the news that it ended.
+    if (channel.startsWith(PTY_EXIT)) winPty.flush(channel.slice(PTY_EXIT.length));
+    win?.webContents.send(channel, ...args);
+  }
   try {
     // Web tabs get the state without the offered call app (webState).
     bridge?.event(channel, channel === CH.state && args[0] ? [webState(args[0] as AppState), ...args.slice(1)] : args);
@@ -4612,6 +4628,7 @@ function registerIpc(): void {
     },
   );
   reg.on(CH.ptyWrite, (e, id: string, data: string) => {
+    if (!isRemote(e)) paneTypedAt.set(id, Date.now());
     // The pane takes the size of whoever types into it: a browser's, then the window's again (#192).
     const size = isTyping(data) ? macPanes.typed(id, isRemote(e)) : null;
     if (size) ptys.resize(id, size[0], size[1]);
@@ -4627,9 +4644,13 @@ function registerIpc(): void {
     } else if (!macPanes.remoteSize(id, cols, rows)) return;
     // cols 0: the window hid the pane; nothing to resize.
     if (cols > 0 && rows > 0) ptys.resize(id, cols, rows);
+    // The window shows it (again): the output that waited while it was hidden goes now.
+    if (!isRemote(e) && cols > 0) winPty.flush(id);
   });
   reg.on(CH.ptyClose, (_e, id: string) => {
     macPanes.closed(id);
+    winPty.drop(id);
+    paneTypedAt.delete(id);
     ptys.close(id);
   });
 }
@@ -4797,6 +4818,8 @@ function createWindow(): void {
   });
   for (const ev of ["show", "hide", "minimize", "restore", "focus", "blur"] as const)
     win.on(ev as "show", applyQuiet);
+  // Back on screen: what waited for its terminals goes now.
+  for (const ev of ["show", "restore"] as const) win.on(ev as "show", () => winPty.flushAll());
   win.on("ready-to-show", () => {
     if (!SMOKE) win?.show();
   });

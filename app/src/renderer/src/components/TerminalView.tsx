@@ -69,7 +69,8 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
   // Web only: predictive local echo (Settings → Instant typing); null when off.
   const pred = useRef<Predictor | null>(null)
   const [error, setError] = useState<string | null>(null)
-  // Web only: the GPU renderer, on while the view is on screen (a page has few WebGL contexts, and every session keeps a view).
+  // The GPU renderer, on while the view is on screen (a page has few WebGL contexts, and every session
+  // keeps a view). In the window too: the DOM renderer rebuilds rows of elements for every spinner frame.
   const webgl = useRef<WebglAddon | null>(null)
   const setWebgl = useRef<(on: boolean) => void>(() => {})
   // Web only: the tab was hidden, so this terminal missed output; `resync` draws the pane's screen afresh.
@@ -129,7 +130,7 @@ export function TerminalView({ paneId, spec, visible, focusOnShow, focusAt = 0, 
     }
     let disposed = false
     setWebgl.current = (on) => {
-      if (!isWeb() || disposed || !!webgl.current === on) return
+      if (disposed || !!webgl.current === on) return
       if (!on) {
         webgl.current?.dispose()
         webgl.current = null

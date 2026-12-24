@@ -1223,6 +1223,15 @@ here (needs `hooks.queue`).
   `builder`, `ticket-builder`, `pr-review`, `gh-login`, `claude-here`, `setup-claude`; command from `shared/paneCommand.ts`). Keeps a 200 KB replay buffer
   and a cumulative `seq` (characters emitted) so a view that mounts later replays and then drops
   data already covered. Output goes out as `pty:data:<id>` / `pty:exit:<id>` through `emit`.
+  To the Mac's window it goes through `PtyBatch` (`main/ptyBatch.ts`): a pane the window shows
+  (`MacPanes.shows`, or typed into from the window in the last 5 s) is sent at once when it was
+  quiet and gathered per 4 ms in a burst; a pane it does not show (and every pane while the window
+  is hidden or minimised) is sent every 300 ms, or at 256 KB, and at once when the window shows it
+  again (`ptyResize` with a size, the window's `show` / `restore`). Each message carries the joined
+  output and the `seq` of its end, so replay handling is unchanged. A browser's output does not go
+  through it (the bridge has its own 50 ms batches). The raw buffer is cut only when it holds twice
+  the 200 KB (a cut copies it); readers take the last 200 KB (`kept`). The window's terminals draw
+  with the WebGL addon while on screen, as the web app's do.
   It also keeps each pane's screen in a terminal with no display (`mirror`: `@xterm/headless`,
   serialize and Unicode 11 addons, resized with the PTY): `snapshot(id)` answers the output that
   draws the screen as it stands and its `seq`, and `attach` (what `pty:open` calls) gives a
