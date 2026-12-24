@@ -2,6 +2,8 @@ import { setConfig } from '@shared/appConfig'
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import type { DeckApi } from '@shared/ipc'
 import type { AppState } from '@shared/types'
+import { share } from '@shared/shareState'
+import { applyPart } from '@shared/statePart'
 
 declare global {
   interface Window {
@@ -23,10 +25,33 @@ export function useAppState(): AppState | null {
           setState((cur) => cur ?? s)
         }
       })
-    const off = deck().onState((s) => {
+    const whole = (s: AppState) => {
       setConfig(s.config)
-      setState(s)
-    })
+      // Unchanged parts stay the objects they were, and an unchanged state draws nothing (`share`).
+      setState((cur) => (cur ? share(cur, s) : s))
+    }
+    // The Mac's window gets only the parts that changed, on top of the state it read first; a
+    // part that comes before that read (or after one that found no state yet) asks for it again.
+    let asking = false
+    const partOf = deck().onStatePart
+    const off = partOf
+      ? partOf((part) => {
+          if (part.set.config) setConfig(part.set.config)
+          setState((cur) => {
+            if (cur) return share(cur, applyPart(cur, part))
+            if (!asking) {
+              asking = true
+              void deck()
+                .getState()
+                .then((s) => {
+                  asking = false
+                  if (alive && s) setState((c) => c ?? s)
+                })
+            }
+            return cur
+          })
+        })
+      : deck().onState(whole)
     return () => {
       alive = false
       off()

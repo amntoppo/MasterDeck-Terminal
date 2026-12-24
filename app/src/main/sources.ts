@@ -234,6 +234,8 @@ const MENUS_MS = 4_000;
 // A snapshot is the heavy call (board + PR GraphQL); a PR check is one light request.
 /** Issues, PRs and the sprint board come from GitHub at startup, then once an hour (or on Refresh). */
 const GITHUB_MS = 3_600_000;
+/** How long a read of the shared gh cache's status (pause, today's counts) is good for. */
+const GH_CACHE_STATUS_MS = 5_000;
 /** How often an open tab that is not in front has its folder asked of git. */
 const GIT_BACKGROUND_MS = 30_000;
 /** While nobody looks: the session list every 4th tick (12 s), the details every 10th (30 s). */
@@ -452,6 +454,8 @@ export class Sources {
   private transcripts: TranscriptIndex;
   private snapshotRunning = false;
   private detailRunning = false;
+  private ghCacheAt = -Infinity;
+  private ghCacheRead: GhCacheStatus | null = null;
   private agentsRunning = false;
   /** Nobody is looking (`setQuiet`): the polls that only keep the screen fresh run less often. */
   private quiet = false;
@@ -1881,6 +1885,19 @@ export class Sources {
     this.emit();
   }
 
+  /**
+   * The shared gh cache's status, read at most every 5 s: the read lists the cache's whole folder,
+   * and every state build and every GitHub caller asks.
+   */
+  private ghCacheNow(): GhCacheStatus | null {
+    const now = Date.now();
+    if (now - this.ghCacheAt >= GH_CACHE_STATUS_MS) {
+      this.ghCacheAt = now;
+      this.ghCacheRead = this.readGhCache();
+    }
+    return this.ghCacheRead;
+  }
+
   /** For the PR watch: the same pause every GitHub caller here obeys. */
   isGithubPaused(output?: string): boolean {
     return this.githubPaused(output);
@@ -1892,7 +1909,7 @@ export class Sources {
     if (output && RATE_LIMITED.test(output))
       this.ghPausedUntil = now + RATE_LIMIT_PAUSE_MS;
     // The shared pause (ghc): a rate limit hit by master's sweep or a babysit loop stops us too.
-    this.ghCache = this.readGhCache();
+    this.ghCache = this.ghCacheNow();
     const until = Math.max(this.ghPausedUntil, this.ghCache?.pausedUntil ?? 0);
     if (now >= until) {
       delete this.errors.github;
@@ -2802,7 +2819,7 @@ export class Sources {
       costBook: structuredClone(this.costBook),
       lastActivity: { ...this.lastWrite },
       boardHistory: this.boardHistory,
-      ghCache: (this.ghCache = this.readGhCache()),
+      ghCache: (this.ghCache = this.ghCacheNow()),
       teamPrs: this.teamPrs,
       teamPrsAt: this.teamPrsAt,
       teamPrsLoading: this.teamPrsLoading,

@@ -24,6 +24,9 @@ export type ActionRunner = (item: InboxItem, type: string, payload: Record<strin
  * `inbox.json`; every addition, resolution and action is also appended to `inbox-events.jsonl`, and
  * emitted, so notifications (and later a phone) follow the same events.
  */
+/** A view gives `lastSeen` to the minute. */
+const SEEN_STEP_MS = 60_000
+
 export class Inbox extends EventEmitter {
   private entries = new Map<string, InboxEntry>()
   private dirty = false
@@ -169,7 +172,11 @@ export class Inbox extends EventEmitter {
 
   /** What Needs you lists; `shows` leaves out the items whose type the user routed elsewhere (they stay stored, as they are). */
   view(shows: (item: InboxItem) => boolean = () => true): InboxView {
-    const all = [...this.entries.values()].filter((e) => shows(e.item))
+    // `lastSeen` moves at every build for every item still there. No view reads it finer than this,
+    // and exact, it made the whole list a changed part of every state (`StateParts`, a browser's patches).
+    const all = [...this.entries.values()]
+      .filter((e) => shows(e.item))
+      .map((e) => ({ ...e, lastSeen: Math.floor(e.lastSeen / SEEN_STEP_MS) * SEEN_STEP_MS }))
     const byPriority = (a: InboxEntry, b: InboxEntry) => b.item.priority - a.item.priority || b.firstSeen - a.firstSeen
     const since = this.now() - 86_400_000
     return {
