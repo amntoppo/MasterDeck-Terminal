@@ -7,9 +7,6 @@ import {
   emptyModel,
   feedLine,
   filesAt,
-  flowPath,
-  flowRows,
-  flowTree,
   formatSpan,
   inputSummary,
   kindOf,
@@ -266,23 +263,6 @@ describe('subagents and background work', () => {
     expect(m.turns.map((t) => t.from)).toEqual(['user', 'notice', 'notice'])
     expect(m.markers.filter((k) => k.type === 'notice').map((k) => k.text)).toEqual(['Background command "npm run dev" failed', 'Subagent reviewer reported back'])
   })
-  it('nests a subagent\'s calls under its Agent call in the flow', () => {
-    const tree = flowTree(m)
-    expect(tree.map((t) => [t.tag, t.label, t.count])).toEqual([
-      ['You', 'Review it', 9],
-      ['Reported back', 'Background command "npm run dev" failed', 0],
-      ['Reported back', 'Subagent reviewer reported back', 0],
-    ])
-    const ag1 = tree[0].children[0]
-    expect(ag1.children.map((c) => c.id)).toEqual(['sr', 'sn'])
-    expect(ag1.children[1].children.map((c) => c.id)).toEqual(['nr'])
-    expect(flowPath(tree, 'nr')).toEqual(['t0', 'ag1', 'sn', 'nr'])
-    expect(flowPath(tree, 'nope')).toEqual([])
-  })
-  it('shows one subagent alone under a lane filter', () => {
-    const tree = flowTree(m, { ...NO_VIZ_FILTER, lane: 'agent:abc' })
-    expect(tree.map((t) => [t.tag, t.children.map((c) => c.id)])).toEqual([['Explore', ['sr', 'sn']]])
-  })
   it('counts subagents but not background blocks as steps', () => {
     const st = vizStats(m, T0 + 400_000, false)
     expect(st.subagents).toBe(3)
@@ -310,10 +290,6 @@ describe('TaskCreate and TaskUpdate', () => {
     )
     expect(todosAt(m, T0 + 3500)).toEqual([{ text: 'Write the parser', status: 'in_progress' }, { text: 'Write the view', status: 'pending' }])
     expect(todosAt(m, null)).toEqual([{ text: 'Write the parser', status: 'completed' }])
-    // The command ran while "Write the parser" was in progress: the flow puts it under that item.
-    const turn = flowTree(m)[0]
-    const todo = turn.children.find((c) => c.type === 'todo')!
-    expect([todo.label, todo.children.map((c) => c.id)]).toEqual(['Write the parser', ['x']])
   })
 })
 
@@ -400,13 +376,6 @@ describe('stats, files and replay', () => {
     expect(s[0]).toBe(1170)
     expect(s[9]).toBe(1170)
   })
-  it('filters the flow by kind and by errors', () => {
-    expect(flowTree(m, { ...NO_VIZ_FILTER, errorsOnly: true }).map((t) => t.children.flatMap((c) => (c.type === 'todo' ? c.children : [c])).map((c) => c.id))).toEqual([['b1']])
-    const rows = flowRows(flowTree(m), new Set(['t0']))
-    expect(rows[0].open).toBe(true)
-    expect(rows.filter((r) => r.depth === 1).length).toBeGreaterThan(0)
-    expect(flowRows(flowTree(m), new Set()).map((r) => r.node.id)).toEqual(['t0', 't1'])
-  })
 })
 
 describe('TimeScale', () => {
@@ -485,7 +454,7 @@ describe('TimeScale', () => {
 
 describe('formatSpan', () => {
   it('reads as people say it', () => {
-    expect([450, 4200, 42_000, 185_000, 8_040_000, 273_600_000].map(formatSpan)).toEqual(['450 ms', '4.2 s', '42 s', '3m 05s', '2h 14m', '3d 4h'])
+    expect([450, 4200, 42_000, 185_000, 8_040_000, 273_600_000].map(formatSpan)).toEqual(['450 ms', '4.2 s', '42 s', '3 m 5 s', '2 h 14 m', '3 d 4 h'])
   })
 })
 
@@ -498,7 +467,6 @@ describe('a long transcript', () => {
     const m = model(state)
     vizStats(m, T0, false)
     vizFiles(m, '/work/acme')
-    flowTree(m)
     expect(m.steps).toHaveLength(5000)
     expect(vizDelta(state, 'e1', m.cursor, 100).steps).toHaveLength(0)
     expect(performance.now() - t).toBeLessThan(3000)

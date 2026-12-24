@@ -1111,10 +1111,10 @@ Highlighting is `highlight.js` (`lib/common` plus dockerfile) in `renderer/src/h
 which splits its HTML per line; over 300 KB a file is shown as plain text. Markdown goes through
 `MarkdownView html={false}`. Token colours are theme tokens (`.hljs-*` in `styles.css`).
 
-### Visualize a session (issue #189)
+### Visualize a session (issues #189, #198)
 
-A pinned **Visualize** tab beside a session's Terminal tab draws what the agent did: a timeline, a
-flow tree, a files map and a stats strip, with replay. Everything comes from the session's
+A pinned **Visualize** tab beside a session's Terminal tab draws what the agent did: what it does
+now, its figures, a timeline with the steps under it, the steps by to-do, the files, with replay. Everything comes from the session's
 transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents' files beside it
 (`<sessionId>/subagents/agent-<id>.jsonl` + `.meta.json`). Nothing is in `AppState`.
 
@@ -1142,12 +1142,22 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
 - **The tab** (`renderer/.../visualize/*`, `renderer/src/viz.ts`). `useViz` pulls through
   `usePull` only while the tab is on screen (3 s, and on a session state change); a hidden tab
   does nothing. `VISUALIZE_ID` is a pseudo-tab: never stored in a session's `tabs`, only `active`
-  may name it (`shared/sessionTabs.ts`). The timeline is one canvas drawn on change (colours read
-  from the theme's tokens, redrawn on a theme switch); `TimeScale` folds idle gaps over 3 minutes
-  into narrow columns, where waiting on a background command or on a question's answer counts as
-  idle. The flow tree draws only the rows on screen. Replay (`replayStops`, `stepAt`) recomputes
-  the stats, the to-do list (`todosAt`) and the files map up to the cursor; its interval runs only
-  while playing.
+  may name it (`shared/sessionTabs.ts`). From the top: `NowBar` (`nowLine`: what runs, or what needs
+  the user, with **Answer in Terminal**), `GithubBar`, `Figures`, the bar (views, `FilterMenu`, Replay), then the
+  view. `Timeline` is one canvas drawn on change (colours read from the theme's tokens, redrawn on a
+  theme switch); `TimeScale` folds idle gaps over 3 minutes into narrow columns, where waiting on a
+  background command or on a question's answer counts as idle.
+- **The lists** (`shared/vizView.ts`, pure). `storyRows` (under the Timeline) groups steps under the
+  user's messages, folds successive lookups into one row and nests a subagent's steps under its
+  call; `flowList` (Flow) puts them under the to-do that was in progress; `fileLists` / `fileSteps`
+  feed Files. `StepList` draws the rows on screen only (fixed row heights, so tops are sums), keeps
+  the current step in view while following, and is one Tab stop with ↑ ↓ Home End between rows
+  (`keys.ts`). `reveal` opens the fold that holds the current or picked step.
+- **Compact** (a pane narrower than 620 px, measured on the tab, so beside the terminal and on a
+  phone): `MiniStrip` instead of the lanes, the figures behind a button on the top line
+  (`md.viz.figures`), and a step's details in place under its row instead of beside the list.
+- **Replay** (`replayStops`, `stepAt`) recomputes the figures, the to-do list (`todosAt`), the lists
+  and the files up to the cursor; its interval runs only while playing.
 - **The GitHub bar** (#197; `visualize/GithubBar.tsx`, `renderer/src/githubBar.ts`,
   `shared/githubBar.ts`). It reads through `prDetail`, the reader of Session details → GitHub, which
   gained `pr` (`PrFacts`), `outdated` threads, thread ids and each check's `required` and `at`: all
@@ -1160,8 +1170,11 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
   `sendText` after the user has read it. `prMarkers` are drawn over the Timeline and are never in
   the `VizModel`: figures and replay stay the transcript's. `TicketDialog` links with `linkSession`.
   Dialogs are drawn in `.app`: `.viz` is a size container, which would hold a fixed one inside it.
-- **Colours**: one token per kind (`KIND_INFO`) and per marker (`MARKER_INFO`); the kind chips are
-  both the legend and the filter.
+- **Colours**: four families (`FAMILIES`), one token each in `KIND_INFO`: blue looks something up,
+  green changes files, purple is a subagent, grey is the rest. Orange is kept for what needs the
+  user and red for failures. Text on a tint is `--text-3` or stronger; `vizView.test.ts` checks
+  WCAG AA for the pairs the tab uses, in both themes. The icons (`icons.tsx`) are paths used by both
+  the page and the canvas. **Reduce motion** turns every animation and transition of the tab off.
 - **Rewind** (#200; design: `docs/plans/2026-12-24-visualize-rewind-design.md`). `canRewind` /
   `checkpointAt` / `checkpointOf` map a moment or a step to the prompt Claude Code can go back to.
   `viz:rewindPreview`, `viz:rewindDiff` and `viz:rewind` are `remote` (a browser can type `/rewind`
@@ -1176,6 +1189,9 @@ transcript (`~/.claude/projects/<project>/<sessionId>.jsonl`) and its subagents'
     `applyRewinds` mark steps, turns and markers `rewoundAt` and a restored file's edits `undoneAt`.
     A rewind typed in the terminal is seen from the next prompt's `parentUuid` (`noticeRewind`).
     `isRewound(x, upTo)` keeps replay honest: nothing is greyed before the rewind happened.
+  - On screen: a prompt is a row of `StepList` (Timeline, Flow and the compact layout) with **Rewind to
+    here** and its own details (`PromptPanel`, beside the list or in place, as `StepPanel`); the same
+    from a prompt's mark on the Timeline and a right-click (`RewindMenu`). `RewindDialog` does the rest.
 
 ### Queue
 
@@ -1200,6 +1216,10 @@ here (needs `hooks.queue`).
   `builder`, `ticket-builder`, `pr-review`, `gh-login`, `claude-here`, `setup-claude`; command from `shared/paneCommand.ts`). Keeps a 200 KB replay buffer
   and a cumulative `seq` (characters emitted) so a view that mounts later replays and then drops
   data already covered. Output goes out as `pty:data:<id>` / `pty:exit:<id>` through `emit`.
+  It also keeps each pane's screen in a terminal with no display (`mirror`: `@xterm/headless`,
+  serialize and Unicode 11 addons, resized with the PTY): `snapshot(id)` answers the output that
+  draws the screen as it stands and its `seq`, and `attach` (what `pty:open` calls) gives a
+  browser that instead of the raw buffer (#192, [REMOTE § The web terminal](REMOTE.md#the-web-terminal-192)).
   Closing a pane kills only `claude attach`; the background session keeps running.
 - The Board's ticket builder (`ticket-builder` spec `{resume, prompt, tab?, account?}`): one account,
   pane `ticket-builder:<gen>`, `claude -n md-ticket-builder` in `<home>/ticket-builder/`, exactly as
@@ -1358,9 +1378,16 @@ here (needs `hooks.queue`).
   those flags out and, when the chat asks for another value, to say the bar's applies and that the
   user can change it there (the one way a conflict is handled). New chat keeps the bar; a + on
   another column (or the dialog) starts it again from there.
-- PTY size rule (spec §4, `MacPanes` in `main/remoteGuards.ts`): while the Mac window shows a pane
-  its size wins; a browser's size applies only to panes the Mac doesn't show (`cols 0` from the
-  window = hidden).
+- The direct line to a browser (#192): `shared/line.ts` (frames numbered and put back in order
+  over the relay and a direct connection), `shared/rtcPeer.ts` (one end of the WebRTC data
+  channel), `main/directWindow.ts` + `renderer/direct.html` + `preload/direct.ts` (the hidden
+  window holding the Mac's ends; a third renderer and preload input in `electron.vite.config.ts`),
+  `BrowserBridge.onRtc` / `directEvent`. [REMOTE § The direct line](REMOTE.md#the-direct-line-192).
+- PTY size rule (spec §4, changed by #192; `MacPanes` in `main/remoteGuards.ts`): a pane the Mac
+  window doesn't show (`cols 0` from the window = hidden) takes a browser's size. A pane it shows
+  has the window's size until someone types into it from a browser (`pty:write` with `isTyping`
+  → `typed`): then it takes that browser's size, and keeps it until a key from the Mac, the
+  window showing or resizing it, or the browser's view going (`remoteGone`).
 - `main/send.ts` `Sender.send(session, text, masterUp, {from, force, held})`: a message never mixes
   with what the user is typing in the session's prompt (#123; spec
   `docs/superpowers/specs/2026-10-16-held-messages-design.md`). In order:
@@ -2652,8 +2679,10 @@ Pure TypeScript, no electron/node imports in the types, tested with vitest. The 
   On a phone the panel is a full-screen sheet (`web.css`, `.app.phone > .notes-panel`) and `App.tsx`
   closes it when a screen is chosen (another tab, the palette, a More dialog); unsaved text is saved
   first (the panel's unmount flushes).
-- Terminals: `TerminalView` (xterm 6 + fit + search; replay/seq handling; Cmd+C/V; size only from
-  the visible view; on the web all output goes through `predictiveEcho`).
+- Terminals: `TerminalView` (xterm 6 + fit + search + Unicode 11 widths; replay/seq handling;
+  Cmd+C/V; size only from the visible view; on the web all output goes through `predictiveEcho`,
+  the view on screen draws with WebGL, a tab shown again attaches afresh, and keys are timed for
+  `mdLatency()`: [REMOTE § The web terminal](REMOTE.md#the-web-terminal-192)).
 - Web gating: `web.ts` — `isWeb()` (`deck().platform === 'web'`), `can(method)`, `WEB_VIEWS`,
   `screenOk`, `shortcutOk`, `actionOk`, `keyPlatform`. `webConfirm.ts` + `WebConfirm.tsx` replace
   native dialogs on the web. `repoPicker.ts` + `RepoPicker.tsx` replace the folder picker (`listOnly`: the workspace repositories and no typed path, for the Start dialog).

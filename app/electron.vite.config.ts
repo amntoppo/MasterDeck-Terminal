@@ -16,7 +16,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         // capture: the meetings capture window's own preload (sandboxed; it only sends the recording to main).
-        input: { index: resolve('src/preload/index.ts'), capture: resolve('src/preload/capture.ts') },
+        // direct: the direct-connection window's own preload (sandboxed; it only passes its connections' messages).
+        input: { index: resolve('src/preload/index.ts'), capture: resolve('src/preload/capture.ts'), direct: resolve('src/preload/direct.ts') },
       },
     },
   },
@@ -30,7 +31,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         // capture.html: the hidden meetings capture window (main/meetings/recorder.ts), no UI.
-        input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html') },
+        // direct.html: the hidden window with the Mac's ends of the direct connections to browsers (main/directWindow.ts), no UI.
+        input: { index: resolve('src/renderer/index.html'), capture: resolve('src/renderer/capture.html'), direct: resolve('src/renderer/direct.html') },
       },
     },
   },

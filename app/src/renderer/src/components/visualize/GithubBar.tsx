@@ -15,7 +15,7 @@ import { TicketDialog } from './TicketDialog'
 
 /**
  * Visualize's GitHub bar (#197): the session's ticket, its PR and what the PR waits for, on one line
- * under the figures; Show details opens the card in place. The rules are in shared/githubBar.ts.
+ * above the figures; Show details opens the card in place. The rules are in shared/githubBar.ts.
  */
 
 const OPEN_KEY = 'md.viz.github'
@@ -106,7 +106,7 @@ export function GithubBar({ session, state, github, visible }: { session: Sessio
         )}
         {url && !detail && !error && <span className="viz-gh-muted">Reading from GitHub…</span>}
         {detail && !pr && <span className="viz-gh-muted">Update MasterDeck on your computer to see this PR here</span>}
-        <span className="viz-bar-gap" />
+        <span className="viz-gap" />
         {error ? (
           <>
             <span className="viz-gh-warn" title={error}>

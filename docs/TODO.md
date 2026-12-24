@@ -28,15 +28,14 @@ fixes it, and move the item here to "Recently done".
   timestamp), and the context percentage is the live value from `state.stats`, so replay shows
   context in tokens only.
 - **Files outside the session's folder** (another worktree) are listed but do not open in a tab.
-- **The timeline is a canvas**: a screen reader gets nothing from it. Flow is the text
-  alternative; an accessible summary of the timeline is open.
+- **The timeline's blocks are not reachable one by one** (a canvas): a screen reader gets a summary
+  of it, and the list under it has every step.
 - **From the review of the PR, left as they are** (none harms a normal session): the main
   process keeps a looked-at session's parsed state until the next ask of any session (no timer by
   design); a single transcript line far over 1 MB is rescanned per chunk (slow, never a freeze);
   the timeline's axis draws at most 4,000 ticks from a stretch's start, so a stretch over about an
-  hour zoomed to 1 s ticks loses its labels past that; the flow tree recomputes on every model
-  change (`todosAt` per step), which would stutter at tens of thousands of steps with thousands of
-  to-do snapshots; "Show in the conversation" reads the whole transcript per click, as History
+  hour zoomed to 1 s ticks loses its labels past that; the lists are made again on every model
+  change; "Show in the conversation" reads the whole transcript per click, as History
   does; paths are shortened assuming `/` (Windows).
 - **Not checked**: the Electron window, the real web app over the bridge, a real phone, Windows,
   a session that is live while watched (the preview's fixture only).
@@ -464,11 +463,23 @@ fixes it, and move the item here to "Recently done".
   → Remote has none since accounts); `remoteUrl()` in `app/src/shared/account.ts` silently falls
   back to `https://dev.masterdeck.dev` when `MASTERDECK_REMOTE_URL` is malformed. Approach: log a
   warning at startup (and show it in Settings → Remote) when the env var is set but rejected.
-- **P3 · Typing latency options (undecided).** (a) cut the bridge's PTY batch `batchMs` 50 ms → ~10
-  ms (`app/src/main/browserBridge.ts`, more frames); (b) Durable Object `locationHint` near Asia
-  (backend `idFromName` in `worker.ts`; an existing hub would start fresh, losing stored
-  snapshot/commands); (c) Cloudflare Argo routing (paid). User in India is routed to Marseille
-  (~195 ms ping).
+- **P1 · Measure the direct line across the internet (#192).** It is checked on one Mac only
+  (REMOTE "The direct line"). To do, with the real Mac and a browser elsewhere: `mdLatency()`
+  with `direct: true` and again with `?relay`; a phone on mobile data (many carriers give no
+  direct path: confirm it stays on the relay without a stall); a browser on the Mac's own Wi-Fi;
+  the laptop sleeping and waking mid-session.
+- **P2 · Direct line follow-ups (#192).** No TURN on purpose (it would cost): a browser with no
+  direct path stays on the relay. A connection that dies silently stalls that direction up to
+  4 s (`ACK_TIMEOUT_MS`) before the relay takes over. The Mac's local addresses are shown to
+  approved browsers (`WebRtcHideLocalIpsWithMdns` off, app-wide). Nothing in the app says
+  whether a tab is direct (console only). A packaged app may be asked by macOS for the local
+  network the first time; not seen in the isolated run.
+- **P3 · Web terminal follow-ups (#192).** A pane the Mac's window shows is drawn for the
+  window's width in a browser until a key is typed there (looking never resizes); a browser
+  that disconnects holding a pane's size keeps it until the Mac's next key, show or resize. `mdLatency()` is a console function: no figure in the
+  app. The Mac's own views still replay the raw 200 KB when they mount (the snapshot would fix
+  the same faults there). WebGL is on for the web only. The bundled font's other subsets load
+  when first used, so a glyph outside Latin can be drawn from the fallback font once.
 - **Instant typing follow-ups** (`app/src/renderer/src/predictiveEcho.ts`):
   - P2 · Verify in a real browser by an agent (only the user's "That works" so far).
   - P3 · The first 3 chars after observe mode starts are never predicted (by design of
@@ -476,8 +487,6 @@ fixes it, and move the item here to "Recently done".
   - P3 · Backspace/arrows never predicted on the alternate screen (`allowed()`); could learn them
     like chars.
   - P3 · zsh right prompts (text right of the cursor) block Backspace/Right predictions.
-  - P3 · Test parity: tests use `@xterm/headless` 5.5, the browser runs `@xterm/xterm` 6. Bump
-    headless when a 6.x exists, or run the fuzz against xterm 6 in jsdom.
   - P3 · Optional hardening in `write()`: hold output when `overlayInflight > 0 || held.length`
     (today only `overlayInflight > 0`).
 - **Remote indicator follow-ups**: P3 · no React/jsdom render tests for `RemoteIndicator`
@@ -1252,6 +1261,11 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   messages are now compressed for a browser that can read them (`shared/zmsg.ts`, `caps` / `z`),
   and such a browser's state budget is 4 MB (REMOTE "Large messages travel compressed"). Branch
   `fix-web-state-too-large`.
+- **Visualize, design polish (#198, 2026-12-24)**: a top line for what the session does now, figures
+  in one line, the steps as a list under the timeline, Flow and Files on the same rows, four colour
+  families, icons per kind, a compact layout for narrow panes, loading / empty / error states,
+  keyboard, contrast checked in both themes, reduce motion.
+
 - **Visualize's GitHub bar (#197)**: the session's ticket, its PR and what the PR waits for on one
   line, details in place, messages to the session shown before they go, Link a ticket, and the PR's
   moments on the Timeline. (branch `worktree-MasterDeck-Terminal-197-visualize-github-card`)
@@ -1471,3 +1485,5 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 | Web bridge state patches (`evp`, resync) | 11f1e4a, 365621c, 75aafa1 | — |
 | Remote-connection indicator on the rail | 988116e, def5c23, 0d7e495, 9e9a12e, ce27e5d | PR #5 fccbfee |
 | Instant typing for the web terminal | 190a65f … b298895, merge bacb8d6 | — |
+| Web terminal, first part (#192): the first output after a quiet moment is no longer held 50 ms; a browser attaches to the pane's screen (a mirror terminal's snapshot), not the raw output; a tab shown again is drawn afresh; WebGL, Unicode 11 widths, the bundled font as a fallback; a pane takes the size of the browser typed in (`MacPanes.typed`); `mdLatency()`; `@xterm/headless` 6 (the predictive echo tests now use the browser's version) | worktree-MasterDeck-Terminal-192-web-terminal-lag | — |
+| Web terminal, second part (#192): a direct WebRTC line between a browser and the Mac under the same encrypted channel (`shared/line.ts`, `shared/rtcPeer.ts`, `main/directWindow.ts`), STUN only, the relay as the fallback; checked end to end on one Mac with a local backend | worktree-MasterDeck-Terminal-192-direct-line | — |

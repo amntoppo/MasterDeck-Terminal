@@ -13,6 +13,8 @@ export type WebToMac =
   | { k: 'resync'; ev: string }
   /** What this browser can read, once after hello. `z`: compressed messages (`shared/zmsg.ts`). Older Macs ignore it. */
   | { k: 'caps'; z?: 1 }
+  /** Setting up the direct connection (#192, `shared/rtcPeer.ts`): only to a Mac whose hello said `direct`. `id` names the attempt. */
+  | { k: 'rtc'; id: number; sdp?: string; ice?: string }
 export type MacToWeb =
   | { k: 'ret'; id: number; ok: true; v: unknown }
   | { k: 'ret'; id: number; ok: false; e: string }
@@ -20,7 +22,10 @@ export type MacToWeb =
   | { k: 'ev'; ev: string; arg?: string; v: unknown[]; n?: number }
   /** State patch: `ops` turn state n-1 into state n. */
   | { k: 'evp'; ev: string; n: number; ops: Operation[] }
-  | { k: 'hello'; protocol: number; appVersion: string; platform: string; home: string }
+  /** `direct: 1`: this Mac numbers its frames and answers `rtc` (#192). Older webs ignore it. */
+  | { k: 'hello'; protocol: number; appVersion: string; platform: string; home: string; direct?: 1 }
+  /** The Mac's side of setting up the direct connection: its answer and candidates for attempt `id`. */
+  | { k: 'rtc'; id: number; sdp?: string; ice?: string }
   /** The state could not be sent (#168): over the frame even after `fitWebState`. Older webs ignore it. */
   | { k: 'notice'; ev: string; why: 'tooLarge'; bytes: number }
   /** A large message compressed: base64 of the raw-deflated JSON of another `MacToWeb`. Only after `caps` with `z`. */
