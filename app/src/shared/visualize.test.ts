@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyRewinds,
+  canRewind,
+  checkpointAt,
+  checkpointOf,
   emptyModel,
   feedLine,
+  filesAt,
   flowPath,
   flowRows,
   flowTree,
@@ -13,6 +18,8 @@ import {
   newVizState,
   NO_VIZ_FILTER,
   replayStops,
+  rewindUndoes,
+  setRewinds,
   stepAt,
   TimeScale,
   todosAt,
@@ -32,7 +39,7 @@ const T0 = Date.parse('2026-10-01T10:00:00.000Z')
 const at = (s: number) => new Date(T0 + s * 1000).toISOString()
 const line = (o: object) => JSON.stringify(o)
 
-const user = (s: number, content: unknown, extra: object = {}) => line({ parentUuid: null, type: 'user', uuid: `u${s}`, timestamp: at(s), message: { role: 'user', content }, ...extra })
+const user = (s: number, content: unknown, extra: object = {}) => line({ parentUuid: 'p', type: 'user', uuid: `u${s}`, timestamp: at(s), message: { role: 'user', content }, ...extra })
 const prompt = (s: number, text: string, extra: object = {}) => user(s, text, { origin: { kind: 'human' }, promptSource: 'typed', ...extra })
 const use = (s: number, id: string, name: string, input: object, msg = `msg${s}`, usage?: object) =>
   line({ parentUuid: 'p', type: 'assistant', uuid: `a${s}-${id}`, timestamp: at(s), message: { id: msg, role: 'assistant', content: [{ type: 'tool_use', id, name, input }], ...(usage ? { usage } : {}) } })
@@ -495,5 +502,128 @@ describe('a long transcript', () => {
     expect(m.steps).toHaveLength(5000)
     expect(vizDelta(state, 'e1', m.cursor, 100).steps).toHaveLength(0)
     expect(performance.now() - t).toBeLessThan(3000)
+  })
+})
+
+describe('rewind (#200)', () => {
+  const EDIT = (s: number, id: string, path: string) => [
+    use(s, id, 'Edit', { file_path: path }, `m-${id}`, { input_tokens: s * 100, output_tokens: 1 }),
+    result(s + 1, id, 'ok', { toolUseResult: { filePath: path, structuredPatch: [{ lines: ['-a', '+b'] }] } }),
+  ]
+  /** Three prompts, an edit in each, a commit in the last. */
+  const LINES = [
+    prompt(0, 'one', { parentUuid: null }),
+    ...EDIT(1, 'e1', '/work/acme/a.ts'),
+    prompt(10, 'two', { parentUuid: 'u2' }),
+    ...EDIT(11, 'e2', '/work/acme/a.ts'),
+    user(15, 'Background work', { origin: { kind: 'task-notification' }, parentUuid: 'u12' }),
+    prompt(20, 'three', { parentUuid: 'u12' }),
+    ...EDIT(21, 'e3', '/work/acme/b.ts'),
+    use(23, 'c1', 'Bash', { command: 'git commit -m x' }),
+    result(24, 'c1', 'ok'),
+  ]
+  const rec = (mode: 'both' | 'conversation' | 'code', uuid = 'u10', files = ['/work/acme/a.ts', '/work/acme/b.ts']) => ({ id: `${mode}-${uuid}`, at: T0 + 30_000, uuid, mode, files: mode === 'conversation' ? [] : files })
+  const withRecord = (r: ReturnType<typeof rec>) => {
+    const st = build(LINES)
+    setRewinds(st, [r])
+    applyRewinds(st, T0 + 40_000)
+    return st
+  }
+  const marks = (m: VizModel) => m.markers.filter((k) => k.type === 'rewind').map((k) => k.text)
+
+  it('maps a moment and a step to the prompt Claude Code can go back to', () => {
+    const m = model(build(LINES))
+    expect(m.turns.filter(canRewind).map((t) => t.uuid)).toEqual(['u0', 'u10', 'u20'])
+    // Background work reporting back is no checkpoint: its steps go back to the prompt before it.
+    expect(checkpointAt(m, T0 + 16_000)?.uuid).toBe('u10')
+    expect(checkpointAt(m, T0 - 1)).toBeNull()
+    expect(checkpointOf(m, m.steps.find((s) => s.id === 'e3')!)?.uuid).toBe('u20')
+  })
+
+  it('says what a rewind takes out and what stays done', () => {
+    const m = model(build(LINES))
+    expect(rewindUndoes(m, m.turns.find((t) => t.uuid === 'u10')!)).toEqual({ turns: 2, steps: 3, kept: { commits: 1, pushes: 0, prs: 0 } })
+  })
+
+  it('greys what came after, for code and conversation, and leaves the commit', () => {
+    const m = model(withRecord(rec('both')))
+    expect(m.steps.filter((s) => s.rewoundAt).map((s) => s.id)).toEqual(['e2', 'e3', 'c1'])
+    expect(m.turns.filter((t) => t.rewoundAt).map((t) => t.prompt)).toEqual(['two', m.turns[2].prompt, 'three'])
+    expect(m.markers.find((k) => k.type === 'commit')?.rewoundAt).toBeUndefined()
+    expect(marks(m)).toEqual(['Code and conversation restored to before “two”'])
+    expect(m.turns.filter(canRewind).map((t) => t.uuid)).toEqual(['u0'])
+    expect(checkpointOf(m, m.steps.find((s) => s.id === 'e3')!)).toBeNull()
+    const s = vizStats(m, 0, false)
+    expect([s.turns, s.steps, s.rewound, s.commits, s.context]).toEqual([1, 1, 3, 1, 100])
+    // Only the first edit is still in the files.
+    expect(vizFiles(m, '/work/acme').flatMap((g) => g.files).map((f) => [f.name, f.edits])).toEqual([['a.ts', 1]])
+    expect(stepAt(m, null)?.id).toBe('e1')
+  })
+
+  it('conversation only: the edits stay in Files', () => {
+    const m = model(withRecord(rec('conversation')))
+    expect(vizStats(m, 0, false).rewound).toBe(3)
+    expect(vizFiles(m, '/work/acme').flatMap((g) => g.files).map((f) => [f.name, f.edits]).sort()).toEqual([['a.ts', 2], ['b.ts', 1]])
+  })
+
+  it('code only: the conversation stays, the restored files lose their edits', () => {
+    const m = model(withRecord(rec('code', 'u10', ['/work/acme/a.ts'])))
+    expect(vizStats(m, 0, false).rewound).toBe(0)
+    expect(m.turns.filter(canRewind)).toHaveLength(3)
+    expect(vizFiles(m, '/work/acme').flatMap((g) => g.files).map((f) => [f.name, f.edits]).sort()).toEqual([['a.ts', 1], ['b.ts', 1]])
+    expect(marks(m)).toEqual(['Code restored to before “two”'])
+  })
+
+  it('in replay, nothing is rewound before the rewind', () => {
+    const m = model(withRecord(rec('both')))
+    expect(vizStats(m, 0, false, T0 + 25_000).rewound).toBe(0)
+    expect(vizFiles(m, '/work/acme', NO_VIZ_FILTER, T0 + 25_000).flatMap((g) => g.files)).toHaveLength(2)
+  })
+
+  it('sees a rewind made in the terminal from the next prompt, which goes on from an older turn', () => {
+    const m = model(build([...LINES, prompt(50, 'two again', { parentUuid: 'u2' })]))
+    expect(marks(m)).toEqual(['Rewound in the terminal to before “two”'])
+    expect(m.turns.filter((t) => !t.rewoundAt).map((t) => t.prompt)).toEqual(['one', 'two again'])
+    // Back to the very start.
+    expect(model(build([...LINES, prompt(50, 'afresh', { parentUuid: null })])).turns.filter((t) => !t.rewoundAt).map((t) => t.prompt)).toEqual(['afresh'])
+    // An unknown parent says nothing.
+    expect(marks(model(build([...LINES, prompt(50, 'x', { parentUuid: 'nope' })])))).toEqual([])
+  })
+
+  it('marks a rewind made here once: not again when the next prompt shows it', () => {
+    const st = withRecord(rec('both'))
+    setRewinds(st, [rec('both')])
+    for (const l of [prompt(50, 'two again', { parentUuid: 'u2' }), ...EDIT(51, 'e9', '/work/acme/a.ts')]) feedLine(st, 'main', l)
+    applyRewinds(st, T0 + 60_000)
+    const m = model(st)
+    expect(marks(m)).toHaveLength(1)
+    expect(m.steps.find((s) => s.id === 'e9')?.rewoundAt).toBeUndefined()
+    // Read from the start again (a restart), it comes out the same.
+    const again = newVizState()
+    setRewinds(again, [rec('both')])
+    build([...LINES, prompt(50, 'two again', { parentUuid: 'u2' }), ...EDIT(51, 'e9', '/work/acme/a.ts')], 'main', again)
+    const m2 = model(again)
+    expect(marks(m2)).toEqual(marks(m))
+    expect(m2.steps.filter((s) => s.rewoundAt).map((s) => s.id)).toEqual(['e2', 'e3', 'c1'])
+  })
+
+  it('a prompt taken back before Claude answered is greyed without an event', () => {
+    const m = model(build([...LINES, prompt(30, 'oops', { parentUuid: 'u24' }), prompt(33, 'better', { parentUuid: 'u24' })]))
+    expect(m.turns.find((t) => t.prompt === 'oops')?.rewoundAt).toBeDefined()
+    expect(marks(m)).toEqual([])
+  })
+
+  it('knows which saved copy each file had at a prompt', () => {
+    const bk = (name: string | null) => ({ backupFileName: name, version: 1, realParentDir: '/work/acme' })
+    const snap = (id: string, files: object, extra: object = {}) => ({ type: 'file-history-snapshot', messageId: id, snapshot: { messageId: id, trackedFileBackups: files, ...extra } })
+    const s2 = snap('u10', { 'a.ts': bk('a@v2') }, { hasUntrackedChanges: true })
+    const st = build([
+      ...[snap('u0', {}), { type: 'file-history-delta', snapshotMessageId: 'u0', trackingPath: 'a.ts', backup: bk('a@v1') }, s2, { type: 'file-history-delta', snapshotMessageId: 'u10', trackingPath: 'b.ts', backup: bk(null) }, snap('u20', { 'a.ts': bk('a@v3'), 'b.ts': bk('b@v2') })].map(line),
+      ...LINES,
+    ])
+    const names = (uuid: string, l: unknown) => Object.fromEntries([...filesAt(st, uuid, l)].map(([k, b]) => [k, b.name]))
+    expect(names('u0', snap('u0', {}))).toEqual({ 'a.ts': 'a@v1', 'b.ts': null })
+    expect(names('u10', s2)).toEqual({ 'a.ts': 'a@v2', 'b.ts': null })
+    expect(st.untracked.has('u10')).toBe(true)
   })
 })
