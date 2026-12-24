@@ -162,7 +162,7 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
       : nowLine(model, session, asOf)
   const line = said.code ? { ...said, detail: shortLabel(said.detail, session.cwd) } : said
   const at = cursor ?? stops[stops.length - 1] ?? 0
-  const panel = step && <StepPanel step={step} lane={model.lanes.find((l) => l.id === step.lane)} session={session} live={live} now={now} inline={compact} onClose={close} />
+  const panel = step && <StepPanel step={step} lane={model.lanes.find((l) => l.id === step.lane)} session={session} live={live} now={now} inline={compact} hold={playing} onClose={close} />
   const figuresLine = <Figures stats={stats} contextPct={cursor === null ? contextPct : null} series={series} todos={todos} open={figures} onOpen={compact ? undefined : () => toggleFigures()} />
   const toggleFigures = () => {
     setFigures(!figures)

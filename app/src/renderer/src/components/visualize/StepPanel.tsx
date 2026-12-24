@@ -13,7 +13,7 @@ const stamp = (t: number) => new Date(t).toLocaleString(undefined, { month: 'sho
  * One step in full (#189): what was called with what, what came back, and on request the
  * conversation around it. Read from the transcript when opened, not kept.
  */
-export function StepPanel({ step, lane, session, live, now, inline = false, onClose }: { step: VizStep; lane: VizLane | undefined; session: Session; live: boolean; now: number; /** Beside the terminal: under its row in the list, which names it already. */ inline?: boolean; onClose: () => void }) {
+export function StepPanel({ step, lane, session, live, now, inline = false, hold = false, onClose }: { step: VizStep; lane: VizLane | undefined; session: Session; live: boolean; now: number; /** Beside the terminal: under its row in the list, which names it already. */ inline?: boolean; /** Replay is playing: its steps go by too fast to read each one. */ hold?: boolean; onClose: () => void }) {
   const [detail, setDetail] = useState<VizDetail | null>(null)
   const [around, setAround] = useState(false)
   const focus = useRef<HTMLDivElement>(null)
@@ -21,6 +21,7 @@ export function StepPanel({ step, lane, session, live, now, inline = false, onCl
   useEffect(() => {
     let alive = true
     setDetail(null)
+    if (hold) return
     void deck()
       .vizDetail(session.key, step.id, around)
       .then((d) => alive && setDetail(d))
@@ -28,7 +29,7 @@ export function StepPanel({ step, lane, session, live, now, inline = false, onCl
     return () => {
       alive = false
     }
-  }, [session.key, step.id, step.end, around])
+  }, [session.key, step.id, step.end, around, hold])
   useEffect(() => {
     if (around && detail?.ok && detail.around) focus.current?.scrollIntoView({ block: 'center' })
   }, [around, detail])
@@ -48,7 +49,7 @@ export function StepPanel({ step, lane, session, live, now, inline = false, onCl
             </span>
             <b>{step.tool}</b>
             <span className="viz-dim">{KIND_INFO[step.kind].name}</span>
-            <button className="viz-ib" onClick={onClose} aria-label="Close details" title="Close (Esc)">
+            <button className="viz-ib" onClick={onClose} aria-label="Close details" title="Close">
               <Icon name="close" />
             </button>
           </header>

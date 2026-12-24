@@ -1,10 +1,10 @@
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { formatSpan, KIND_INFO, shortLabel, type VizStep } from '@shared/visualize'
 import { rowOfStep, stepLines, type ListRow } from '@shared/vizView'
 import { kindVar } from './colors'
 import { Icon } from './icons'
 import { TodoMark } from './Figures'
-import { moveInList } from './keys'
+import { stepOf } from './keys'
 import { clock, day } from './time'
 
 /**
@@ -110,6 +110,30 @@ export function StepList({ rows, label, cwd, live, compact, selected, shown, cur
   const stops = rows.slice(first, last).filter((r) => r.type !== 'turn')
   const stop = [focused, selected, current].find((id) => stops.some((r) => r.id === id)) ?? stops.find((r) => tops[rows.indexOf(r)] >= view.top)?.id ?? stops[0]?.id
 
+  // The keys move through every row, also those not in the page yet: scroll there, then focus it.
+  const wanted = useRef<string | null>(null)
+  const move = (e: KeyboardEvent<HTMLElement>) => {
+    const step = stepOf(e)
+    const id = (e.target as HTMLElement).dataset.row
+    if (step === undefined || !id) return
+    e.preventDefault()
+    const all = rows.flatMap((r, i) => (r.type === 'turn' ? [] : [i]))
+    const at = all.findIndex((i) => rows[i].id === id)
+    const to = all[Math.max(0, Math.min(all.length - 1, at + step))]
+    wanted.current = rows[to].id
+    setFocused(rows[to].id)
+    show(to, false)
+    // This scroll is the user's: following stops when it leaves the current step.
+    own.current = 0
+  }
+  useLayoutEffect(() => {
+    const id = wanted.current
+    const el = id && [...(box.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((x) => x.dataset.row === id)
+    if (!el) return
+    wanted.current = null
+    el.focus({ preventScroll: true })
+  })
+
   if (!rows.length) return <div className="viz-void short">{empty}</div>
   return (
     <div
@@ -117,7 +141,7 @@ export function StepList({ rows, label, cwd, live, compact, selected, shown, cur
       ref={box}
       role="group"
       aria-label={label}
-      onKeyDown={(e) => moveInList(e, '.viz-row:is(button)')}
+      onKeyDown={move}
       onFocus={(e) => setFocused((e.target as HTMLElement).dataset.row ?? null)}
       onScroll={(e) => {
         const el = e.currentTarget
