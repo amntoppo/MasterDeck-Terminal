@@ -4,6 +4,7 @@ import { CH, type DeckApi } from '@shared/ipc'
 import { isWebLink } from '@shared/termLinks'
 import type { MacToWeb, WebToMac } from '@shared/bridgeWire'
 import { ARG_FIX, DECK_ACCESS } from '@shared/remoteDeck'
+import { inflateJson } from '@shared/zmsg'
 
 export interface Io {
   send(d: string): void
@@ -50,13 +51,37 @@ export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (
     resyncAt = Date.now()
     out({ k: 'resync', ev: CH.state }).catch(() => {})
   }
-  io.onFrame(async (d) => {
-    let m: MacToWeb
-    try {
-      m = (await ch.open(d)) as MacToWeb
-    } catch {
-      return // the channel is dead; the Gate closes the socket
-    }
+  // Messages are handled one at a time, in the order their frames came: a compressed one (`z`) takes a
+  // moment to open, and the patch after a state must never overtake it.
+  let turn: Promise<void> = Promise.resolve()
+  io.onFrame((d) => {
+    const opened = ch.open(d)
+    opened.catch(() => {})
+    turn = turn.then(async () => {
+      let m: MacToWeb
+      try {
+        m = (await opened) as MacToWeb
+      } catch {
+        return // the channel is dead; the Gate closes the socket
+      }
+      if (m.k === 'z') {
+        try {
+          m = (await inflateJson(m.d)) as MacToWeb
+        } catch (e) {
+          console.error(e)
+          return resync() // most likely a state: ask for it again
+        }
+        if (!m || typeof m !== 'object') return
+      }
+      if (closed) return
+      try {
+        handle(m)
+      } catch (e) {
+        console.error(e)
+      }
+    })
+  })
+  const handle = (m: MacToWeb): void => {
     if (m.k === 'notice') {
       onNotice?.(m)
     } else if (m.k === 'ret') {
@@ -82,7 +107,7 @@ export function createRemoteDeck(io: Io, ch: Channel, hello: Hello, onNotice?: (
       base = { n: m.n, v }
       fire(CH.state, [structuredClone(v)])
     }
-  })
+  }
   io.onClose(() => {
     closed = true
     for (const w of waiting.values()) w.no(new Error(OFFLINE))

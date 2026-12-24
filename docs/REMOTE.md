@@ -244,6 +244,7 @@ The backend only relays opaque frames; the Mac's store is authoritative.
 | `visible {on}` | hidden tabs get no `pty:data` (buffer cleared) |
 | `device {device}` | once per connection; sanitized (≤80) → `browsers[].device` |
 | `resync {ev: state}` | a full state, at most one per connection per `resyncMs` (1 s) |
+| `caps {z?: 1}` | what the browser can read, once after hello, before anything subscribes; `z`: compressed messages. Ignored by an older Mac |
 
 | Mac → Web (`MacToWeb`) | |
 |---|---|
@@ -251,6 +252,7 @@ The backend only relays opaque frames; the Mac's store is authoritative.
 | `ret {id, ok, v \| e}` | call result |
 | `ev {ev, arg?, v, n?}` | event; for a `patches: 1` state subscriber `n` numbers each state |
 | `evp {ev: state, n, ops}` | state patch: ops turn state n-1 into n |
+| `z {d}` | a large message compressed: base64 of the raw-deflated JSON of another message of this table; only after `caps` with `z` |
 | `notice {ev: state, why: 'tooLarge', bytes}` | the state could not be sent even after fitting (#168); once per run of dropped states. Older webs ignore it |
 
 - **The web's state is fitted to one frame** (#168, `fitWebState` in `shared/webState.ts`, budget
@@ -262,6 +264,17 @@ The backend only relays opaque frames; the Mac's store is authoritative.
   `pastSessions`, and lists what went in `state.webCut` (the PRs view says "Open PRs only on the
   web"). Over the budget after all that → `notice`. Before this a state over the frame was logged
   on the Mac and never sent, and the web stayed on "Loading sessions…" for ever.
+- **Large messages travel compressed** (`shared/zmsg.ts`; `pack` in `main/browserBridge.ts`): the
+  budget above still let a Mac with a large board, a long cost history and many open proposals
+  end on "Too much to send" (a real state of 2.8 MB was 1.33 MB after every cut). A browser that
+  can inflate says so (`caps {z: 1}`, `canInflate`: `DecompressionStream('deflate-raw')`); for it
+  the bridge sends any message whose JSON is over `Z_MIN` (64 KB) as `z` (raw deflate, base64),
+  and fits its state to `WEB_STATE_BUDGET_Z` (4 MB) instead: that 2.8 MB state goes whole, as
+  379 KB (673 K characters sealed, under half a frame), and a full state crosses the relay faster.
+  The web handles messages one at a time in arrival order (`turn` in `remoteDeck.ts`), so the
+  patch after a compressed state never overtakes it; a `z` that does not open asks for the state
+  again. Over a frame even compressed → the cuts, then `notice`, as before. An older web app
+  never sends `caps` and gets what it always got; an older Mac ignores `caps`.
 - **The web's loading screen** (`Loading` in `src/web/Gate.tsx`, stages from `loadView` in
   `shared/webLoading.ts`): the app is shown only once the first state arrived on the channel.
   Until then: Connecting… (socket) → Waiting for your Mac… (handshake) → Loading sessions… (hello

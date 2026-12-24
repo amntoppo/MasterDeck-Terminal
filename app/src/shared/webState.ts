@@ -6,6 +6,11 @@ import type { AppState, Proposal } from './types'
  * the web app stayed on "Loading sessions…"). 950 KB leaves room for the message around it.
  */
 export const WEB_STATE_BUDGET = 950_000
+/**
+ * For a browser that reads compressed messages (`shared/zmsg.ts`): a state deflates to a tenth or
+ * less, so this much still fits one frame with room to spare. Over it, the same cuts apply.
+ */
+export const WEB_STATE_BUDGET_Z = 4_000_000
 
 /** What `fitWebState` left out, in the order it tries; the web app says so where it shows. */
 export type WebCut = 'teamPrsClosed' | 'proposalsClosed' | 'inboxHistory' | 'pastSessions'

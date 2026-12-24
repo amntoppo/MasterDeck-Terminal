@@ -2,6 +2,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { describe, expect, it, vi } from 'vitest'
 import { applyPatch, deepClone } from 'fast-json-patch'
 import { browserHandshake, commitment, generateStatic, publicRaw, randomNonce, words, type Channel } from '@shared/e2e'
@@ -683,6 +684,41 @@ describe('BrowserBridge fix round 1', () => {
     await tick(1600)
     notes = (await c.recv()).filter((x) => x.k === 'notice')
     expect(notes).toHaveLength(2)
+  })
+
+  it('a browser that reads compressed messages gets a state over one frame whole, as z', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.send({ k: 'caps', z: 1 })
+    await c.sub(CH.state)
+    // 2 MB of JSON: over the frame, and over the old budget's cuts (nothing here is cuttable).
+    const board = Array.from({ length: 20000 }, (_, i) => ({ number: i, title: `Ticket number ${i} of the board`, url: `https://github.com/acme/app/issues/${i}`, status: 'To-Do' }))
+    expect(JSON.stringify(board).length).toBeGreaterThan(1_900_000)
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'a' }], board }])
+    await tick(1600)
+    const got = await c.recv()
+    expect(got.filter((x) => x.k === 'notice')).toEqual([])
+    const z = got.filter((x) => x.k === 'z').at(-1)
+    const m = JSON.parse(inflateRawSync(Buffer.from(z.d, 'base64')).toString())
+    expect(m).toMatchObject({ k: 'ev', ev: CH.state })
+    expect(m.v[0].board).toHaveLength(20000)
+    expect(m.v[0].webCut).toBeUndefined()
+    expect(w.logs.join('\n')).not.toContain('too large')
+    // Small messages stay as they are.
+    w.bridge.event(CH.state, [{ sessions: [{ key: 'b' }] }])
+    await tick(1600)
+    expect((await c.recv()).at(-1)).toMatchObject({ k: 'ev', ev: CH.state })
+  })
+
+  it('without caps nothing is compressed (an older web app)', async () => {
+    const w = await world()
+    const c = await connected(w)
+    await c.sub(CH.state)
+    w.bridge.event(CH.state, [{ big: 'x'.repeat(200_000) }])
+    await tick(1600)
+    const got = await c.recv()
+    expect(got.some((x) => x.k === 'z')).toBe(false)
+    expect(got.at(-1)).toMatchObject({ k: 'ev', ev: CH.state })
   })
 
   it('send() = false closes the channel', async () => {

@@ -459,6 +459,14 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
+- **"Too much to send" in the web app is fixed** on branch `fix-web-state-too-large` (draft PR, not
+  merged): a Mac whose state stayed over one frame after #168's cuts (2.8 MB: a large board, a long
+  cost history, many proposals) never reached the web app. Large bridge messages are compressed for
+  a browser that says it can read them (`caps {z: 1}` → `z`, `shared/zmsg.ts`) and its state budget
+  is 4 MB (REMOTE "Large messages travel compressed"). It needs both sides: the desktop compresses,
+  the web app inflates; each works with the other's older version. Checked: typecheck, vitest, and
+  the real 2.8 MB state measured (379 KB deflated, 673 K characters sealed).
+
 - **Visualize a session (#189)** is built on branch
   `worktree-MasterDeck-Terminal-189-visualize-session` (draft PR, not merged, **not installed**:
   the rebuild of the real app waits for the user's word). A pinned **Visualize** tab per session

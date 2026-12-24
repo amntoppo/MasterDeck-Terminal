@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { deflateRawSync } from 'node:zlib'
 import { browserHandshake, generateStatic, macHandshake, publicRaw, type Channel } from '@shared/e2e'
 import { CH } from '@shared/ipc'
 import type { MacToWeb, WebToMac } from '@shared/bridgeWire'
@@ -39,6 +40,39 @@ async function world(reply: (m: Extract<WebToMac, { k: 'call' }>) => unknown = (
 
 describe('RemoteDeck', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('a compressed state is read, and the patch sent right after it applies to it (order kept)', async () => {
+    const w = await world()
+    const seen: any[] = []
+    w.deck.onState((s) => seen.push(s))
+    await tick(5)
+    const big = { sessions: Array.from({ length: 3000 }, (_, i) => ({ key: `s${i}`, name: `session ${i}` })), n: 1 }
+    const full: MacToWeb = { k: 'ev', ev: CH.state, v: [big], n: 1 }
+    const z: MacToWeb = { k: 'z', d: deflateRawSync(JSON.stringify(full)).toString('base64') }
+    // Both frames before either is handled: the small patch must not overtake the state it patches.
+    const a = w.toWeb(z), b = w.toWeb({ k: 'evp', ev: CH.state, n: 2, ops: [{ op: 'replace', path: '/n', value: 2 }] })
+    await Promise.all([a, b])
+    await tick(50)
+    expect(seen).toHaveLength(2)
+    expect(seen[0].sessions).toHaveLength(3000)
+    expect(seen[1].n).toBe(2)
+    expect(w.got.some((m) => m.k === 'resync')).toBe(false)
+  })
+
+  it('a z that does not open asks for the state again and breaks nothing', async () => {
+    const w = await world()
+    const seen: any[] = []
+    w.deck.onState((s) => seen.push(s))
+    await tick(5)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await w.toWeb({ k: 'z', d: 'bm90IGRlZmxhdGU=' })
+    await tick(30)
+    expect(w.got.some((m) => m.k === 'resync')).toBe(true)
+    await w.toWeb({ k: 'ev', ev: CH.state, v: [{ ok: 1 }], n: 1 })
+    await tick(10)
+    expect(seen).toEqual([{ ok: 1 }])
+    vi.restoreAllMocks()
+  })
 
   it('invoke methods round-trip; ARG_FIX applied', async () => {
     const w = await world((m) => ({ echo: m.a }))
@@ -241,6 +275,7 @@ describe('RemoteDeck state patches', () => {
       vi.setSystemTime(1_000_000)
       const { w, resyncs } = await subbed()
       await w.toWeb({ k: 'evp', ev: CH.state, n: 3, ops: [add('/b', 2)] })
+      await tick(5) // handled (messages take their turn) before the clock moves
       vi.setSystemTime(1_002_999)
       await w.toWeb({ k: 'evp', ev: CH.state, n: 4, ops: [add('/b', 2)] })
       await tick(20)

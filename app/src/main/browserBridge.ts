@@ -5,7 +5,9 @@ import { ARG_FIX, DECK_ACCESS, type Access } from '@shared/remoteDeck'
 import { MAX_FRAME, PROTOCOL_VERSION, type DesktopMsg, type ServerToDesktop } from '@shared/remote'
 import type { MacToWeb, WebToMac } from '@shared/bridgeWire'
 import type { AppState, BrowserRequestView } from '@shared/types'
-import { fitWebState } from '@shared/webState'
+import { deflateRawSync } from 'node:zlib'
+import { fitWebState, WEB_STATE_BUDGET, WEB_STATE_BUDGET_Z } from '@shared/webState'
+import { Z_MIN } from '@shared/zmsg'
 import { ticketSpecError } from '@shared/ticketBuilder'
 import { prReviewSpecError } from '@shared/prReview'
 import type { ApprovedBrowser, BrowserStore } from './browserStore'
@@ -56,10 +58,19 @@ const PTY_CHUNK = 128 * 1024
 const sealedLen = (bytes: number) => Math.ceil(((bytes + 16) * 4) / 3)
 const tooBig = (m: unknown) => sealedLen(Buffer.byteLength(JSON.stringify(m) ?? '')) > MAX_FRAME
 /** The state as the web gets it, and its JSON: fitted into one frame (`fitWebState`); null (still loading) as is. */
-const webState = (s: unknown): { state: unknown; json: string } => {
+const webState = (s: unknown, z?: boolean): { state: unknown; json: string } => {
   if (!s || typeof s !== 'object') return { state: s, json: JSON.stringify(s) }
-  const f = fitWebState(s as AppState)
+  const f = fitWebState(s as AppState, z ? WEB_STATE_BUDGET_Z : WEB_STATE_BUDGET)
   return { state: f.state, json: f.json }
+}
+/**
+ * A large message compressed for a browser that reads it (`shared/zmsg.ts`); a small one as it is.
+ * ponytail: synchronous, about 40 ms for a 3 MB state; fulls are rare (patches after the first).
+ */
+const pack = (m: MacToWeb): MacToWeb => {
+  const json = JSON.stringify(m) ?? ''
+  if (json.length < Z_MIN) return m
+  return { k: 'z', d: deflateRawSync(json).toString('base64') }
 }
 const later = (ms: number, f: () => void) => setTimeout(f, Math.max(0, ms)).unref?.()
 const isHs1 = (d: string) => {
@@ -110,6 +121,8 @@ interface Conn {
   stateNext?: unknown
   /** A "state too large" notice went out and no state since: one per run of dropped states. */
   noticed?: boolean
+  /** The browser reads compressed messages (`caps`): large ones go as `z`, and its state may be larger. */
+  z?: boolean
   stateTimer?: NodeJS.Timeout
   ptyBuf: Map<string, { d: string; seq: unknown }>
   ptyTimer?: NodeJS.Timeout
@@ -374,6 +387,9 @@ export class BrowserBridge {
       case 'resync':
         if (msg.ev === CH.state && c.patches && c.lastState !== undefined) this.resync(c)
         return
+      case 'caps':
+        c.z = msg.z === 1
+        return
     }
   }
 
@@ -422,7 +438,7 @@ export class BrowserBridge {
     args = ARG_FIX[m.m as keyof typeof ARG_FIX]?.(args) ?? args
     try {
       let v = await this.d.call(access.ch, args)
-      if (access.ch === CH.getState) v = webState(v).state
+      if (access.ch === CH.getState) v = webState(v, c.z).state
       if (access.mode === 'invoke') await this.ret(c, m.id, true, v)
     } catch (e) {
       if (access.mode === 'invoke') await this.ret(c, m.id, false, e instanceof Error ? e.message : String(e))
@@ -450,7 +466,7 @@ export class BrowserBridge {
     if (m.ev === CH.state) {
       const raw = await this.d.call(CH.getState, [])
       if (this.conns.get(c.b) !== c || c.state !== 'open' || !c.subs.has(key)) return
-      const w = webState(raw)
+      const w = webState(raw, c.z)
       c.lastRaw = JSON.stringify(raw)
       await this.sendState(c, w.json, true, w.state)
     }
@@ -466,7 +482,7 @@ export class BrowserBridge {
       const raw = JSON.stringify(c.stateNext)
       if (raw === c.lastRaw) return
       c.lastRaw = raw
-      const w = webState(c.stateNext)
+      const w = webState(c.stateNext, c.z)
       if (w.json === c.lastState) return
       void this.sendState(c, w.json, false, w.state)
     }, wait)
@@ -536,7 +552,8 @@ export class BrowserBridge {
     // Too big for the relay: never seal it (the counter must not move for a frame the hub would drop).
     // ponytail: stringified twice (here and in seal); fine at AppState sizes.
     const isState = (m.k === 'ev' || m.k === 'evp') && m.ev === CH.state
-    if (tooBig(m)) {
+    const packed = c.z ? pack(m) : m
+    if (tooBig(packed)) {
       this.d.log?.(`browser ${c.b}: ${isState ? 'state too large for the web' : `${m.k} too large for the web`}; not sent`)
       if (m.k === 'ret') return this.out(c, { k: 'ret', id: m.id, ok: false, e: 'result too large for the web' })
       // Say why instead of leaving the web on "Loading sessions…" (#168); once until a state goes out again.
@@ -547,7 +564,7 @@ export class BrowserBridge {
       return Promise.resolve()
     }
     if (isState) c.noticed = false
-    return c.ch!.seal(m).then(
+    return c.ch!.seal(packed).then(
       (d) => {
         if (this.conns.get(c.b) !== c || c.state !== 'open') return
         // A sealed frame that cannot go out leaves the channel out of step: close it, never continue.

@@ -11,6 +11,8 @@ export type WebToMac =
   | { k: 'device'; device: string }
   /** Patch stream broken (gap, failed apply): send a full state again. */
   | { k: 'resync'; ev: string }
+  /** What this browser can read, once after hello. `z`: compressed messages (`shared/zmsg.ts`). Older Macs ignore it. */
+  | { k: 'caps'; z?: 1 }
 export type MacToWeb =
   | { k: 'ret'; id: number; ok: true; v: unknown }
   | { k: 'ret'; id: number; ok: false; e: string }
@@ -21,3 +23,5 @@ export type MacToWeb =
   | { k: 'hello'; protocol: number; appVersion: string; platform: string; home: string }
   /** The state could not be sent (#168): over the frame even after `fitWebState`. Older webs ignore it. */
   | { k: 'notice'; ev: string; why: 'tooLarge'; bytes: number }
+  /** A large message compressed: base64 of the raw-deflated JSON of another `MacToWeb`. Only after `caps` with `z`. */
+  | { k: 'z'; d: string }

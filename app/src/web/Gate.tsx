@@ -8,6 +8,7 @@ import { App } from '@renderer/App'
 import { afterClose, approve, browserName, type Api, type Outcome, type Res } from './approval'
 import { deleteKeys, deleteOtherAccounts, ensureKeys, saveKeys, StorageUnavailable, type KeyRec } from './keys'
 import { createRemoteDeck } from './remoteDeck'
+import { canInflate } from '@shared/zmsg'
 
 declare const __MD_API__: string
 const API = __MD_API__
@@ -366,6 +367,8 @@ function connect(rec: KeyRec, h: Hooks): () => void {
           }
           hello = true
           reached = true
+          // Before anything subscribes: the Mac may then send a large state compressed (older Macs ignore it).
+          if (canInflate()) void ch.seal({ k: 'caps', z: 1 }).then(sendFrame, () => {})
           const io = { send: sendFrame, onFrame: (cb: (d: string) => void) => void (onFrame = cb), onClose: (cb: () => void) => void (onClose = cb) }
           window.deck = createRemoteDeck(io, ch, first, (n) => {
             if (n.why === 'tooLarge') h.conn((c) => ({ ...c, tooLarge: { bytes: n.bytes } }))
