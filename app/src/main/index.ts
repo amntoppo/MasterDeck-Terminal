@@ -1679,7 +1679,7 @@ async function answerMenuFor(
       !menu?.permission ||
       `permission:${permissionKey(menu.permission)}` !== question
     ) {
-      void sources.pollMenus();
+      void sources.pollMenus(true);
       return {
         ok: false,
         message: `${s.name}: the permission on its screen changed; look again`,
@@ -1698,14 +1698,14 @@ async function answerMenuFor(
     )
       return { ok: false, message: "no such option" };
     const r = await sender.answerMenu(s, [{ keys: String(n + 1), wait: 700 }]);
-    void sources.pollMenus();
+    void sources.pollMenus(true);
     return r.ok
       ? { ok: true, message: `${s.name}: ${menu.permission.options[n]}` }
       : r;
   }
   const now = menu?.question?.question ?? null;
   if (!menu || now !== (typeof question === "string" ? question : null)) {
-    void sources.pollMenus();
+    void sources.pollMenus(true);
     return {
       ok: false,
       message: `${s.name}: the question on its screen changed; look again`,
@@ -1724,7 +1724,7 @@ async function answerMenuFor(
   const steps = answerKeys(menu, a);
   if (typeof steps === "string") return { ok: false, message: steps };
   const r = await sender.answerMenu(s, steps);
-  void sources.pollMenus();
+  void sources.pollMenus(true);
   return r;
 }
 

@@ -236,8 +236,6 @@ const MENUS_MS = 4_000;
 const GITHUB_MS = 3_600_000;
 /** How often an open tab that is not in front has its folder asked of git. */
 const GIT_BACKGROUND_MS = 30_000;
-/** While nobody looks: the session list every 4th tick (12 s), the details every 10th (30 s). */
-const QUIET_AGENTS_EVERY = 4;
 const QUIET_DETAILS_EVERY = 10;
 /** A waiting session's screen: read at every pass this many times, then every `MENU_SETTLED_MS` while it writes nothing. */
 const MENU_EAGER_READS = 3;
@@ -452,10 +450,12 @@ export class Sources {
   private transcripts: TranscriptIndex;
   private snapshotRunning = false;
   private detailRunning = false;
-  private agentsRunning = false;
+  /** The `claude agents` read that is out, and the one promised after it (`refreshAgents`). */
+  private agentsOut: Promise<void> | null = null;
+  private agentsNext: Promise<void> | null = null;
   /** Nobody is looking (`setQuiet`): the polls that only keep the screen fresh run less often. */
   private quiet = false;
-  private quietTicks = { agents: 0, details: 0 };
+  private quietTicks = { details: 0 };
   /** When each session's folder was last asked of git. */
   private gitAt: Record<string, number> = {};
   /** What `pollDetails` last read of a session's files (mtimes), to skip a read of the same bytes. */
@@ -960,8 +960,16 @@ export class Sources {
   }
 
   /** Read `claude agents` now (after stopping a session, so it leaves the list at once). */
-  refreshAgents(): Promise<void> {
-    return this.pollAgents();
+  async refreshAgents(): Promise<void> {
+    // A read that is already out started before the caller's action (a stop, a resume): wait for
+    // it, then read again. Callers that come meanwhile share that one read.
+    if (this.agentsNext) return this.agentsNext;
+    if (!this.agentsOut) return this.pollAgents();
+    this.agentsNext = this.agentsOut.then(() => {
+      this.agentsNext = null;
+      return this.pollAgents(true);
+    });
+    return this.agentsNext;
   }
 
   private get sessionPrsPath(): string {
@@ -1386,7 +1394,6 @@ export class Sources {
     void this.refreshGithub();
     this.timers.push(
       setInterval(() => {
-        if (this.quiet && ++this.quietTicks.agents % QUIET_AGENTS_EVERY) return;
         void this.pollAgents();
       }, AGENTS_MS),
     );
@@ -1730,17 +1737,15 @@ export class Sources {
 
   /**
    * Nobody is looking (the window is hidden, or unfocused on battery, and no browser shows the
-   * deck): the session list is read every 12 s and the open tabs' details every 30 s. Hook events,
-   * menus and everything that notifies keep their pace. Looking again reads both at once.
+   * deck): the open tabs' details are read every 30 s. The session list keeps its 3 s: every
+   * notification, the PR watch and the remote snapshot follow a session's state from it. Looking
+   * again reads the details at once.
    */
   setQuiet(on: boolean): void {
     if (this.quiet === on) return;
     this.quiet = on;
-    this.quietTicks = { agents: 0, details: 0 };
-    if (!on) {
-      void this.pollAgents();
-      void this.pollDetails();
-    }
+    this.quietTicks = { details: 0 };
+    if (!on) void this.pollDetails();
   }
 
   private setHealth(name: string, ok: boolean, error?: string): void {
@@ -1754,15 +1759,15 @@ export class Sources {
     else this.missing.delete(name);
   }
 
-  private async pollAgents(): Promise<void> {
-    // A slow `claude agents` (up to its 15 s timeout) is not asked again on top of itself.
-    if (this.agentsRunning) return;
-    this.agentsRunning = true;
-    try {
-      await this.readAgents();
-    } finally {
-      this.agentsRunning = false;
-    }
+  private pollAgents(again = false): Promise<void> {
+    // A slow `claude agents` (up to its 15 s timeout) is not asked again on top of itself: the
+    // timer's call shares the read that is out. `refreshAgents` is the one that reads after it.
+    if (this.agentsOut && !again) return this.agentsOut;
+    const out: Promise<void> = this.readAgents().finally(() => {
+      if (this.agentsOut === out) this.agentsOut = null;
+    });
+    this.agentsOut = out;
+    return out;
   }
 
   private async readAgents(): Promise<void> {
@@ -2235,7 +2240,9 @@ export class Sources {
   }
 
   /** Read the menus of the sessions waiting on input; the others have none. */
-  async pollMenus(): Promise<void> {
+  /** `force`: after an answer or a screen that changed, every waiting session is read now. */
+  async pollMenus(force = false): Promise<void> {
+    if (force) this.menuReads.clear();
     if (this.menusRunning) return;
     this.menusRunning = true;
     try {
@@ -2268,7 +2275,13 @@ export class Sources {
         const before = JSON.stringify(this.menus.get(s.key) ?? null);
         if (menu) this.menus.set(s.key, menu);
         else this.menus.delete(s.key);
-        if (JSON.stringify(menu) !== before) changed = true;
+        if (JSON.stringify(menu) !== before) {
+          changed = true;
+          // A new question on the screen (answered in the terminal, the next of several): it may
+          // still be drawing, so the eager reads start again.
+          const seen = this.menuReads.get(s.key);
+          if (seen) seen.n = 1;
+        }
       }
       if (changed) this.emit();
     } finally {

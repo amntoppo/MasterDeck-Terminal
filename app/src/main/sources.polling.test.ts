@@ -76,15 +76,39 @@ describe('the session list', () => {
     const { src, priv, calls } = make(
       () => new Promise((r) => (release = () => r({ code: 0, stdout: '[]', stderr: '' }))),
     )
+    const agents = () => calls.filter((c) => c.args[0] === 'agents').length
     const first = priv.pollAgents()
-    await priv.pollAgents()
-    await priv.pollAgents()
-    expect(calls.filter((c) => c.args[0] === 'agents')).toHaveLength(1)
+    void priv.pollAgents()
+    void priv.pollAgents()
+    expect(agents()).toBe(1)
     release()
     await first
     void priv.pollAgents()
-    expect(calls.filter((c) => c.args[0] === 'agents')).toHaveLength(2)
+    expect(agents()).toBe(2)
     release()
+    src.stop()
+  })
+
+  it('refreshAgents answers with a read that started after the call', async () => {
+    const releases: Array<() => void> = []
+    const { src, priv, calls } = make(
+      () => new Promise((r) => releases.push(() => r({ code: 0, stdout: '[]', stderr: '' }))),
+    )
+    const agents = () => calls.filter((c) => c.args[0] === 'agents').length
+    void priv.pollAgents()
+    let done = 0
+    const a = src.refreshAgents().then(() => done++)
+    const b = src.refreshAgents().then(() => done++)
+    expect(agents()).toBe(1)
+    releases[0]()
+    await new Promise((r) => setTimeout(r, 10))
+    // The read that was out is in; the callers still wait for the one started after them.
+    expect(done).toBe(0)
+    expect(agents()).toBe(2)
+    releases[1]()
+    await Promise.all([a, b])
+    expect(done).toBe(2)
+    expect(agents()).toBe(2)
     src.stop()
   })
 })
@@ -124,12 +148,15 @@ describe('a waiting session\'s screen', () => {
     priv.lastWrite[s.sessionId] = 123
     for (let i = 0; i < 6; i++) await src.pollMenus()
     expect(read).toHaveBeenCalledTimes(7)
+    // After an answer the screen is read now, whatever was read before.
+    await src.pollMenus(true)
+    expect(read).toHaveBeenCalledTimes(8)
     src.stop()
   })
 })
 
 describe('quiet mode', () => {
-  it('reads the session list every 12 s and the details every 30 s, and both at once when someone looks again', () => {
+  it('keeps the session list at 3 s, reads the details every 30 s, and those at once when someone looks again', () => {
     vi.useFakeTimers()
     const { src, priv } = make()
     const agents = vi.spyOn(priv, 'pollAgents').mockResolvedValue(undefined)
@@ -145,10 +172,10 @@ describe('quiet mode', () => {
     agents.mockClear()
     details.mockClear()
     vi.advanceTimersByTime(60_000)
-    expect(agents).toHaveBeenCalledTimes(5)
+    expect(agents).toHaveBeenCalledTimes(20)
     expect(details).toHaveBeenCalledTimes(2)
     src.setQuiet(false)
-    expect(agents).toHaveBeenCalledTimes(6)
+    expect(agents).toHaveBeenCalledTimes(20)
     expect(details).toHaveBeenCalledTimes(3)
     src.stop()
   })
