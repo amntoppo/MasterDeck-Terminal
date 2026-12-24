@@ -27,6 +27,8 @@ export interface PeerOpts {
   onClosed(): void
   /** Give up when not open after this long. */
   openTimeoutMs?: number
+  /** What happens to it, for a console. */
+  log?(line: string): void
   /** For tests. */
   rtc?: typeof RTCPeerConnection
   iceServers?: RTCIceServer[]
@@ -61,9 +63,11 @@ export function createPeer(o: PeerOpts): Peer {
   let described = false
   /** Candidates that came before the description they belong to. */
   const early: RTCIceCandidateInit[] = []
-  const end = () => {
+  const log = (line: string) => o.log?.(`direct connection (${o.role}): ${line}`)
+  const end = (why?: unknown) => {
     if (over) return
     over = true
+    log(`over${typeof why === 'string' ? `: ${why}` : ''}; ice ${pc.iceConnectionState}, channel ${dc?.readyState ?? 'none'}`)
     clearTimeout(timeout)
     try {
       dc?.close()
@@ -73,21 +77,25 @@ export function createPeer(o: PeerOpts): Peer {
     }
     o.onClosed()
   }
-  const timeout = setTimeout(() => dc?.readyState !== 'open' && end(), o.openTimeoutMs ?? 15_000)
+  const timeout = setTimeout(() => dc?.readyState !== 'open' && end('not open in time'), o.openTimeoutMs ?? 15_000)
   const use = (c: RTCDataChannel) => {
     dc = c
-    c.onopen = () => !over && o.onOpen()
+    c.onopen = () => {
+      if (over) return
+      log('open')
+      o.onOpen()
+    }
     c.onmessage = (e) => !over && typeof e.data === 'string' && o.onMessage(e.data)
-    c.onclose = end
-    c.onerror = end
+    c.onclose = () => end('channel closed')
+    c.onerror = () => end('channel error')
   }
   pc.onicecandidate = (e) => {
     if (!over && e.candidate) o.signal({ ice: JSON.stringify(e.candidate.toJSON()) })
   }
   pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') end()
+    if (pc.connectionState === 'failed' || pc.connectionState === 'closed') end(`connection ${pc.connectionState}`)
   }
-  const fail = () => end()
+  const fail = (e: unknown) => end(`setup failed: ${String(e)}`)
   const addEarly = () => {
     described = true
     for (const c of early.splice(0)) pc.addIceCandidate(c).catch(() => {})
@@ -127,17 +135,17 @@ export function createPeer(o: PeerOpts): Peer {
     send(s) {
       if (over || !dc || dc.readyState !== 'open') return false
       if (dc.bufferedAmount > BUFFERED_MAX) {
-        end()
+        end('not keeping up')
         return false
       }
       try {
         dc.send(s)
         return true
       } catch {
-        end()
+        end('send failed')
         return false
       }
     },
-    close: end,
+    close: () => end('closed here'),
   }
 }

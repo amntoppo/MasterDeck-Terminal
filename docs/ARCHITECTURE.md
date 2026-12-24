@@ -1336,6 +1336,11 @@ here (needs `hooks.queue`).
   those flags out and, when the chat asks for another value, to say the bar's applies and that the
   user can change it there (the one way a conflict is handled). New chat keeps the bar; a + on
   another column (or the dialog) starts it again from there.
+- The direct line to a browser (#192): `shared/line.ts` (frames numbered and put back in order
+  over the relay and a direct connection), `shared/rtcPeer.ts` (one end of the WebRTC data
+  channel), `main/directWindow.ts` + `renderer/direct.html` + `preload/direct.ts` (the hidden
+  window holding the Mac's ends; a third renderer and preload input in `electron.vite.config.ts`),
+  `BrowserBridge.onRtc` / `directEvent`. [REMOTE § The direct line](REMOTE.md#the-direct-line-192).
 - PTY size rule (spec §4, changed by #192; `MacPanes` in `main/remoteGuards.ts`): a pane the Mac
   window doesn't show (`cols 0` from the window = hidden) takes a browser's size. A pane it shows
   has the window's size until someone types into it from a browser (`pty:write` with `isTyping`

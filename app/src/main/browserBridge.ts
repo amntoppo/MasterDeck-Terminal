@@ -490,6 +490,11 @@ export class BrowserBridge {
             const job = this.onSealed(c, d)
             c.jobs?.push(job)
           },
+          // The line gave the direct connection up (it stayed silent): our end goes too; the browser offers again.
+          onLost: () => {
+            this.d.log?.(`browser ${c.b} (${c.name}): direct connection silent; on the relay`)
+            this.endRtc(c)
+          },
           now: () => this.now(),
         })
         c.state = 'open'

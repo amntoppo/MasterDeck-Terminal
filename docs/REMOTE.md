@@ -244,10 +244,12 @@ The backend only relays opaque frames; the Mac's store is authoritative.
 | `visible {on}` | hidden tabs get no `pty:data` (buffer cleared) |
 | `device {device}` | once per connection; sanitized (≤80) → `browsers[].device` |
 | `resync {ev: state}` | a full state, at most one per connection per `resyncMs` (1 s) |
+| `rtc {id, sdp?, ice?}` | the browser's offer and candidates for a direct connection, attempt `id` (#192, below); ignored by a Mac without it |
 
 | Mac → Web (`MacToWeb`) | |
 |---|---|
-| `hello {protocol, appVersion, platform, home}` | first sealed message |
+| `hello {protocol, appVersion, platform, home, direct?: 1}` | first sealed message; `direct`: this Mac numbers its frames and answers `rtc` (#192) |
+| `rtc {id, sdp?, ice?}` | the Mac's answer and candidates for attempt `id` |
 | `ret {id, ok, v \| e}` | call result |
 | `ev {ev, arg?, v, n?}` | event; for a `patches: 1` state subscriber `n` numbers each state |
 | `evp {ev: state, n, ops}` | state patch: ops turn state n-1 into n |
@@ -388,7 +390,52 @@ The same `TerminalView` as the Mac's window (xterm 6), with these differences on
   it drawn for that width; the first key typed in the browser gives the pane the browser's size
   (Claude Code redraws), and a key on the Mac, or the window showing or resizing the pane, takes
   it back (`MacPanes`, [ARCHITECTURE](ARCHITECTURE.md)). Looking never resizes.
-- **Not solved here**: every key still crosses the relay twice (TODO).
+- **The path**: straight to the Mac when the two find one, else through the relay: the next section.
+
+### The direct line (#192)
+
+Through the relay a key and its echo each travel browser → Cloudflare → Mac. When the browser and
+the Mac can reach each other, the same sealed frames go straight between them over a WebRTC data
+channel, and the relay stays connected as the fallback. Nothing of ours relays it (STUN only, no
+TURN), so it costs nothing to run and takes traffic off the relay. No backend change: the relay
+carries opaque strings as before.
+
+- **Frames in order over two paths** (`shared/line.ts`, `createLine`, both sides): the encrypted
+  channel needs every frame once, in order. Once the other side is known to understand it, each
+  frame is numbered (`<n>.<frame>`; a sealed frame is base64url and has no dot) and the receiver
+  reorders and drops second copies, whichever way a frame came. A frame sent direct is kept until
+  confirmed (`a.<count>`, every 32 frames or 200 ms); when the direct connection ends, or a frame
+  stays unconfirmed for 4 s (`ACK_TIMEOUT_MS`), the unconfirmed ones go over the relay. So the
+  direct connection comes and goes and the channel, the app and its terminals never notice.
+  Frames over 200 K characters (a full state) and anything beyond 8 M unconfirmed take the relay.
+  The Mac starts numbering at the browser's first `rtc`; the browser at a `hello` with `direct`.
+  Numbers and the direct path are not trusted: a frame out of place fails to open and the
+  channel closes, as with the relay alone. Frames keep `LINE_OVERHEAD` under `MAX_FRAME`.
+- **Setting it up** (`shared/rtcPeer.ts`, `createPeer`): the browser offers (`rtc` messages inside
+  the encrypted channel, so only an approved browser and its Mac can set one up), the Mac
+  answers, candidates trickle both ways. ICE servers: `stun:stun.cloudflare.com:3478` only. Not
+  open in 15 s → given up. The browser offers again 30 s after a connection ended, doubling to
+  10 min while attempts fail (`Gate.tsx`, `offerDirect`). `?relay` in the web app's address keeps
+  that tab on the relay.
+- **The Mac's end** (`main/directWindow.ts`, `DirectWindow`): the main process has no WebRTC, so
+  the ends live in a hidden, sandboxed window with no UI (`renderer/direct.html`,
+  `renderer/src/direct.ts`, preload `preload/direct.ts`: it can only pass its connections'
+  messages), made at the first offer and closed a minute after its last end went, and with the
+  main window. The bridge reaches it as `DirectPort` (`shared/directPort.ts`): `onRtc`,
+  `directEvent`, one key per attempt. `MASTERDECK_NO_DIRECT=1` leaves it out (no `direct` in the
+  hello).
+- **Local addresses**: the app runs with Chromium's `WebRtcHideLocalIpsWithMdns` off, so the
+  Mac's end offers its real local addresses. A browser on the same network then reaches the Mac
+  without either side resolving a `.local` name (which needs the system's local-network
+  permission and failed in testing). The addresses go only to an approved browser, sealed.
+- **When there is no direct path** (a carrier or office network that gives every connection a new
+  port, UDP blocked): nothing changes, the relay carries everything, the offer is repeated later.
+- **Seeing it**: `mdLatency()` in the browser's console has `direct: true|false`; the Mac logs
+  "direct connection open / closed; on the relay"; the browser's console says why an attempt ended.
+- **Checked end to end** (2026-12-24, an isolated app, a local backend and Chrome on one Mac):
+  the connection opens; a shell's key-to-echo p50 2.1 ms direct, 3.3 ms on the local relay
+  (`?relay`); the Mac's end killed in the middle of 500 lines of output: all 500 arrived once, in
+  order, and typing went on. Not measured across the internet yet.
 
 ## 5. Instant typing (predictive local echo, web only)
 

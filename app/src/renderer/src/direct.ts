@@ -13,6 +13,7 @@ bridge.on((c) => {
       const key = c.key
       p = createPeer({
         role: 'answer',
+        log: (line) => console.info(line),
         signal: (m) => bridge.emit({ t: 'signal', key, m }),
         onOpen: () => bridge.emit({ t: 'open', key }),
         onMessage: (s) => bridge.emit({ t: 'message', key, s }),

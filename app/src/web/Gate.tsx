@@ -324,6 +324,7 @@ function connect(rec: KeyRec, h: Hooks): () => void {
       const id = ++rtcId
       const p = createPeer({
         role: 'offer',
+        log: (line) => console.info(line),
         signal: (m) => void (line === l && c.seal({ k: 'rtc', id, ...m }).then(sendSealed, () => {})),
         onOpen: () => {
           if (line !== l || peer !== p) return p.close()

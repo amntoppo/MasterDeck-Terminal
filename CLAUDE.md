@@ -468,7 +468,15 @@ buttons; it does not go through macOS window drag regions.
   to echo (REMOTE "The web terminal", OPERATIONS "Measuring the web terminal").
   Checked: typecheck, vitest, `npm run build`, `build:web`, the web preview in Chrome (WebGL on,
   typing, the redraw after a hidden tab). **Not checked**: a real Mac and browser over the relay,
-  so no before/after figures yet. Open (TODO, P1): the direct browser-to-Mac line.
+  so no before/after figures yet. 
+- **Web terminal, second part (#192)** is built on branch
+  `worktree-MasterDeck-Terminal-192-direct-line`, on top of the first part (draft PR, not merged,
+  not installed, not deployed): the browser and the Mac talk straight to each other over a WebRTC
+  data channel when they can, under the same encrypted channel, with the relay as the fallback
+  (REMOTE "The direct line"). Checked: typecheck, vitest, both builds, and end to end with an
+  isolated app, a local backend and Chrome on one Mac (the connection opens; key to echo p50
+  2.1 ms direct, 3.3 ms on the local relay; the Mac's end killed in the middle of 500 lines: all
+  arrived once, in order). **Not checked**: across the internet, a phone, mobile data (TODO, P1).
 - **Visualize a session (#189)** is built on branch
   `worktree-MasterDeck-Terminal-189-visualize-session` (draft PR, not merged, **not installed**:
   the rebuild of the real app waits for the user's word). A pinned **Visualize** tab per session

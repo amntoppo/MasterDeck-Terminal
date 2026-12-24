@@ -310,6 +310,11 @@ let win: BrowserWindow | null = null;
 let bridge: BrowserBridge | null = null;
 /** Panes the Mac's window shows: their size is the Mac's, not a browser's (spec §4). */
 const macPanes = new MacPanes();
+// Direct connections to browsers (#192): the Mac's end offers its real local addresses, not the
+// `.local` names Chromium hides them behind. A browser on the same network can then reach the Mac
+// without either side having to look such a name up (which needs the system's permission for the
+// local network, and fails without it). They go only to an approved browser, inside its encrypted channel.
+if (process.env.MASTERDECK_NO_DIRECT !== "1") app.commandLine.appendSwitch("disable-features", "WebRtcHideLocalIpsWithMdns");
 const reg = new IpcRegistry(ipcMain);
 /** Send to the window and to any connected browser. */
 function emit(channel: string, ...args: unknown[]): void {
