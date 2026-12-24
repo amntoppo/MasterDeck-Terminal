@@ -119,8 +119,12 @@ import type {
   SetupCheck,
 } from "./types";
 
+import type { StatePart } from "./statePart";
+
 export const CH = {
   state: "state:update",
+  /** To the Mac's window only: the parts of the state that changed (`StatePart`). */
+  statePart: "state:part",
   focusSession: "app:focusSession",
   showNeedsYou: "app:showNeedsYou",
   showInboxItem: "app:showInboxItem",
@@ -416,6 +420,11 @@ export interface DeckApi {
   /** Revoke an approved browser here and on the backend. */
   browserRevoke(id: string): Promise<{ ok: boolean }>;
   onState(cb: (s: AppState) => void): () => void;
+  /**
+   * The Mac's window only: the state's changed parts, instead of `onState`'s whole state each
+   * time. A deck that has it sends nothing on `onState`; the first state comes from `getState`.
+   */
+  onStatePart?(cb: (part: StatePart) => void): () => void;
   onFocusSession(cb: (sessionKey: string) => void): () => void;
   onShowNeedsYou(cb: () => void): () => void;
   /** A notification for a Needs-you item was clicked: show that item. */

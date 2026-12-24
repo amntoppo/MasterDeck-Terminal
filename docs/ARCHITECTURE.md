@@ -101,6 +101,20 @@ that is out, then reads again); `pollMenus(true)` reads every waiting screen now
 the Details panel's polls (workflow status, processes, queue, a shared PR's log) stop while the
 window is hidden or the panel is closed (`useLooking`, `ShownContext` in `renderer/src/deck.ts`).
 
+**The state's way to the window.** A state is megabytes (boards, proposals, past sessions) and
+is built every few seconds while sessions work, but most builds change a few small parts or
+nothing. `emitState` (`index.ts`) therefore sends the Mac's window only the top-level parts whose
+JSON changed since the last one sent (`StateParts` in `shared/statePart.ts`, channel `state:part`,
+`deck.onStatePart`), and nothing when none did; the window reads its first state with `getState`
+and applies each part on top (`applyPart`). In the window, `share` (`shared/shareState.ts`) then
+keeps every object that holds the same data as before, down to a single session, so a view can
+compare by reference, and an unchanged state draws nothing. Two rules follow: a field that moves
+at every build without meaning (a "seen now" time) makes its whole top-level part a changed part
+every time, so keep such fields out of the state or coarse (`Inbox.view` gives `lastSeen` to the
+minute); and a view must not count on a state push to redraw a clock (`useNow`). A browser still
+gets the whole state as patches over the bridge (`CH.state`), unchanged. The shared gh cache's
+status is read at most every 5 s (`ghCacheNow`): the read lists the cache's whole folder.
+
 GitHub rate limits pause every caller for `RATE_LIMIT_PAUSE_MS` (10 min). On start it loads the
 cache (`cache.json`: snapshot, boards, sprints, users, team PRs) so the UI fills before GitHub
 answers.
@@ -1225,6 +1239,15 @@ here (needs `hooks.queue`).
   `builder`, `ticket-builder`, `pr-review`, `gh-login`, `claude-here`, `setup-claude`; command from `shared/paneCommand.ts`). Keeps a 200 KB replay buffer
   and a cumulative `seq` (characters emitted) so a view that mounts later replays and then drops
   data already covered. Output goes out as `pty:data:<id>` / `pty:exit:<id>` through `emit`.
+  To the Mac's window it goes through `PtyBatch` (`main/ptyBatch.ts`): a pane the window shows
+  (`MacPanes.shows`, or typed into from the window in the last 5 s) is sent at once when it was
+  quiet and gathered per 4 ms in a burst; a pane it does not show (and every pane while the window
+  is hidden or minimised) is sent every 300 ms, or at 256 KB, and at once when the window shows it
+  again (`ptyResize` with a size, the window's `show` / `restore`). Each message carries the joined
+  output and the `seq` of its end, so replay handling is unchanged. A browser's output does not go
+  through it (the bridge has its own 50 ms batches). The raw buffer is cut only when it holds twice
+  the 200 KB (a cut copies it); readers take the last 200 KB (`kept`). The window's terminals draw
+  with the WebGL addon while on screen, as the web app's do.
   It also keeps each pane's screen in a terminal with no display (`mirror`: `@xterm/headless`,
   serialize and Unicode 11 addons, resized with the PTY): `snapshot(id)` answers the output that
   draws the screen as it stands and its `seq`, and `attach` (what `pty:open` calls) gives a

@@ -871,8 +871,10 @@ export function App() {
   useEffect(() => {
     const p = pendingFocus.current;
     if (!p || !state) return;
-    const s = state.sessions.find((x) => x.key === p.key);
-    if (s || Date.now() - p.at > 30_000) pendingFocus.current = null;
+    // The age is checked before opening: this runs only when the state changes, which can be minutes apart.
+    const late = Date.now() - p.at > 30_000;
+    const s = late ? undefined : state.sessions.find((x) => x.key === p.key);
+    if (s || late) pendingFocus.current = null;
     if (s) openSession(s);
   }, [state, openSession]);
 
