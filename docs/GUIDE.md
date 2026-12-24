@@ -521,7 +521,21 @@ and after it has finished, read from the session's own conversation file on your
 - **Replay**: press **▶ Replay** or drag the slider to step through the session; the strip, the
   to-do list and the files map show the state at that moment. **Back to live** returns.
 
-The web app has the same tab, read only. Nothing is read while the tab is not on screen.
+- **Rewind to here**: go back to before one of your prompts. Hover the prompt's mark on the Timeline
+  or its row in Flow, or right-click it; on a tool call, a click or right-click offers the prompt it
+  came from (Claude Code goes back to prompts only). Pick **Restore code and conversation**,
+  **Restore conversation** or **Restore code**. The dialog shows how many turns and tool calls leave
+  the conversation, the files that change (click one for its diff) and what is **not** undone:
+  changes made by Bash commands or other editors, commits, pushes and pull requests. A working
+  session: **Interrupt and rewind**, or **Rewind when idle** (keep the dialog open).
+  MasterDeck uses Claude Code's own `/rewind` in the session's terminal. Afterwards your old prompt is
+  back in its prompt box, to edit and send again; until you send or clear it, messages from
+  MasterDeck wait. What was rewound stays on the timeline, greyed, with a **Rewind** mark; Files and
+  the strip leave it out (tokens and cost keep it: they were spent). A `/rewind` you type yourself
+  shows once you send the next prompt. It does not work on a session in another terminal, one waiting for
+  your answer, or one that has ended.
+
+The web app has the same tab, Rewind included. Nothing is read while the tab is not on screen.
 
 ## Keeping many sessions moving
 

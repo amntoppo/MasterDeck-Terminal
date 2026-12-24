@@ -87,6 +87,7 @@ export interface WorkflowStatus extends FlowProgress {
   from: string | null;
 }
 import type { SessionSummary } from "./summary";
+import type { RewindDiff, RewindMode, RewindPreview, RewindResult } from "./rewind";
 import type { VizAnswer, VizDetail } from "./visualize";
 import type { ProcsAll, ProcsAnswer } from "./sessionProcs";
 
@@ -299,6 +300,9 @@ export const CH = {
   diffFile: "diff:file",
   vizRead: "viz:read",
   vizDetail: "viz:detail",
+  rewindPreview: "viz:rewindPreview",
+  rewindDiff: "viz:rewindDiff",
+  rewind: "viz:rewind",
   btwList: "btw:list",
   btwAsk: "btw:ask",
   btwStop: "btw:stop",
@@ -941,6 +945,12 @@ export interface DeckApi {
   vizRead(key: string, since: number, epoch: string): Promise<VizAnswer>;
   /** One step's whole input and output; `around` adds the conversation around it. */
   vizDetail(key: string, id: string, around?: boolean): Promise<VizDetail>;
+  /** Rewind (#200): the files that going back to before prompt `uuid` would restore, from Claude Code's saved copies. Read only. */
+  rewindPreview(key: string, uuid: string): Promise<RewindPreview>;
+  /** What it would do to one of those files, as a patch. */
+  rewindDiff(key: string, uuid: string, path: string): Promise<RewindDiff>;
+  /** Rewind the session with Claude Code's own /rewind, typed into its terminal. `interrupt`: stop its turn first. */
+  rewind(key: string, uuid: string, mode: RewindMode, interrupt: boolean): Promise<RewindResult>;
   procsList(key: string): Promise<ProcsAnswer>;
   /** The last few KB one of them wrote, when its output goes to a file (a background command). */
   procsOutput(key: string, pid: number): Promise<{ ok: true; text: string } | { ok: false; message: string }>;

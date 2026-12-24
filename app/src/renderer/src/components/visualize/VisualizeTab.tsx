@@ -1,6 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { formatCost } from '@shared/format'
 import {
+  canRewind,
+  checkpointAt,
+  checkpointOf,
   formatSpan,
   KIND_INFO,
   MARKER_INFO,
@@ -19,13 +22,17 @@ import {
   type VizModel,
   type VizStats,
   type VizStep,
+  type VizTurn,
 } from '@shared/visualize'
 import type { Session } from '@shared/types'
 import { load, save } from '../../deck'
 import { useViz } from '../../viz'
+import { can } from '../../web'
 import { kindVar, markerVar } from './colors'
 import { FilesMap } from './FilesMap'
 import { FlowTree } from './FlowTree'
+import { PromptPanel, RewindMenu } from './PromptPanel'
+import { RewindDialog } from './RewindDialog'
 import { StepPanel } from './StepPanel'
 import { Timeline } from './Timeline'
 
@@ -45,13 +52,15 @@ const VIEW_KEY = 'md.viz.view'
 const FOLD_KEY = 'md.viz.fold'
 /** Replay's pace: one stop this often. */
 const PLAY_MS = 450
-const EVENT_KEY: MarkerType[] = ['user', 'deck', 'notice', 'error', 'retry', 'permission', 'compact', 'commit', 'push', 'pr']
+const EVENT_KEY: MarkerType[] = ['user', 'deck', 'notice', 'error', 'retry', 'permission', 'compact', 'commit', 'push', 'pr', 'rewind']
 
 const clock = (t: number) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
 
 export function VisualizeTab({ session, visible, contextPct }: { session: Session; visible: boolean; contextPct: number | null }) {
   const live = session.state !== 'done' && session.state !== 'suspended'
-  const { model, loaded, error, asOf } = useViz(session.key, visible, session.state)
+  /** Rewinds done here: each reads the session again at once. */
+  const [rewinds, setRewinds] = useState(0)
+  const { model, loaded, error, asOf } = useViz(session.key, visible, `${session.state}/${rewinds}`)
   const now = live ? asOf : 0
   const [view, setView] = useState<View>(() => {
     const v = load<string>(VIEW_KEY, 'timeline')
@@ -59,6 +68,10 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
   })
   const [filter, setFilter] = useState<VizFilter>(NO_VIZ_FILTER)
   const [selected, setSelected] = useState<string | null>(null)
+  const [prompt, setPrompt] = useState<string | null>(null)
+  const [rewind, setRewind] = useState<{ turn: VizTurn & { uuid: string }; snapped: boolean } | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; of: { step: VizStep } | { turn: VizTurn } } | null>(null)
+  const [note, setNote] = useState<string | null>(null)
   const [cursor, setCursor] = useState<number | null>(null)
   const [playing, setPlaying] = useState(false)
   const [follow, setFollow] = useState(true)
@@ -68,6 +81,10 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
   // Another session in this pane: its own selection and replay.
   useEffect(() => {
     setSelected(null)
+    setPrompt(null)
+    setRewind(null)
+    setMenu(null)
+    setNote(null)
     setCursor(null)
     setPlaying(false)
     setFilter(NO_VIZ_FILTER)
@@ -103,11 +120,11 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
     if (!visible) setPlaying(false)
   }, [visible])
   useEffect(() => {
-    if (!selected) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setSelected(null)
+    if (!selected && !prompt) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && (setSelected(null), setPrompt(null))
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selected])
+  }, [selected, prompt])
 
   const stats = useMemo(() => vizStats(model, now, live, cursor), [model, now, live, cursor])
   const range = useMemo(() => vizRange(model, now, live), [model, now, live])
@@ -115,6 +132,29 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
   const todos = useMemo(() => todosAt(model, cursor), [model, cursor])
   const current = useMemo(() => stepAt(model, cursor), [model, cursor])
   const step: VizStep | null = useMemo(() => (selected ? (model.steps.find((s) => s.id === selected) ?? null) : null), [model, selected])
+  const turn = useMemo(() => (prompt ? (model.turns.find((t) => t.id === prompt) ?? null) : null), [model, prompt])
+  /** The kinds the session used, rewound steps included: they are still drawn. */
+  const kinds = useMemo(() => new Set(model.steps.map((s) => s.kind)), [model.steps])
+  // One panel: a step's or a prompt's.
+  const pickStep = (s: VizStep | null) => (setSelected(s?.id ?? null), setPrompt(null))
+  const pickPrompt = (t: VizTurn) => (setPrompt(t.id), setSelected(null))
+  const canHere = can('rewind')
+  const toTurn = (t: VizTurn) => canRewind(t) && setRewind({ turn: t, snapped: false })
+  /** A step's rewind goes to the prompt it came from; undefined: there is none left. */
+  const fromStep = (s: VizStep): (() => void) | undefined => {
+    const t = canHere ? checkpointOf(model, s) : null
+    return canRewind(t) ? () => setRewind({ turn: t, snapped: true }) : undefined
+  }
+  /** What the right-click menu rewinds to: a prompt itself, else the one before that step or report. */
+  const fromMenu = (of: { step: VizStep } | { turn: VizTurn }): (() => void) | null => {
+    if ('step' in of) return fromStep(of.step) ?? null
+    if (canRewind(of.turn)) return () => toTurn(of.turn)
+    const t = of.turn.rewoundAt === undefined ? checkpointAt(model, of.turn.start) : null
+    return canRewind(t) ? () => setRewind({ turn: t, snapped: true }) : null
+  }
+  const closeRewind = useCallback(() => setRewind(null), [])
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const onMenu = canHere ? (at: { x: number; y: number }, of: { step: VizStep } | { turn: VizTurn }) => setMenu({ ...at, of }) : undefined
   const toggleKind = (k: VizKind) => setFilter((f) => ({ ...f, hidden: f.hidden.includes(k) ? f.hidden.filter((x) => x !== k) : [...f.hidden, k] }))
   const pick = (v: View) => {
     setView(v)
@@ -137,7 +177,7 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
           ))}
         </div>
         <div className="viz-kinds" role="group" aria-label="Show kinds of step">
-          {VIZ_KINDS.filter((k) => stats.byKind[k] > 0 || filter.hidden.includes(k)).map((k) => (
+          {VIZ_KINDS.filter((k) => kinds.has(k) || filter.hidden.includes(k)).map((k) => (
             <button key={k} className={`viz-kind${filter.hidden.includes(k) ? ' off' : ''}`} aria-pressed={!filter.hidden.includes(k)} title={`${KIND_INFO[k].name}: click to ${filter.hidden.includes(k) ? 'show' : 'hide'}`} onClick={() => toggleKind(k)}>
               <i className="viz-dot" style={{ background: kindVar(k) }} />
               {KIND_INFO[k].name} <b>{stats.byKind[k]}</b>
@@ -180,12 +220,20 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
           </>
         )}
       </div>
+      {note && (
+        <div className="viz-note" role="status">
+          ↺ {note}
+          <button className="viz-panel-x" onClick={() => setNote(null)} aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
       {error && <div className="viz-warn">Not up to date: {error}</div>}
       <div className="viz-main">
         <div className="viz-view">
           {view === 'timeline' && (
             <>
-              <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={(s) => setSelected(s?.id ?? null)} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} />
+              <Timeline model={model} filter={filter} now={now} live={live} cursor={cursor} selected={selected} onSelect={pickStep} onPrompt={pickPrompt} onRewind={canHere ? toTurn : undefined} onMenu={onMenu} follow={follow && live} onFollow={setFollow} fold={fold} cwd={session.cwd} />
               <div className="viz-events-key" aria-label="Events key">
                 {EVENT_KEY.filter((t) => model.markers.some((m) => m.type === t)).map((t) => (
                   <span key={t}>
@@ -198,11 +246,37 @@ export function VisualizeTab({ session, visible, contextPct }: { session: Sessio
               </div>
             </>
           )}
-          {view === 'flow' && <FlowTree model={model} filter={filter} current={current?.id ?? null} selected={selected} onSelect={(s) => setSelected(s.id)} live={live && cursor === null} cwd={session.cwd} />}
+          {view === 'flow' && <FlowTree model={model} filter={filter} current={current?.id ?? null} selected={selected} onSelect={pickStep} live={live && cursor === null} cwd={session.cwd} upTo={cursor} onRewind={canHere ? toTurn : undefined} onMenu={onMenu} />}
           {view === 'files' && <FilesMap model={model} filter={filter} session={session} upTo={cursor} />}
         </div>
-        {step && <StepPanel step={step} lane={model.lanes.find((l) => l.id === step.lane)} session={session} live={live} now={now} onClose={() => setSelected(null)} />}
+        {step && <StepPanel step={step} lane={model.lanes.find((l) => l.id === step.lane)} session={session} live={live} now={now} onRewind={fromStep(step)} onClose={() => setSelected(null)} />}
+        {turn && <PromptPanel model={model} turn={turn} onRewind={canHere ? () => toTurn(turn) : undefined} onClose={() => setPrompt(null)} />}
       </div>
+      {menu && (
+        <RewindMenu
+          x={menu.x}
+          y={menu.y}
+          step={!('turn' in menu.of && canRewind(menu.of.turn))}
+          onRewind={fromMenu(menu.of)}
+          onOpen={() => ('step' in menu.of ? pickStep(menu.of.step) : pickPrompt(menu.of.turn))}
+          onClose={closeMenu}
+        />
+      )}
+      {rewind && (
+        <RewindDialog
+          session={session}
+          model={model}
+          turn={rewind.turn}
+          snapped={rewind.snapped}
+          onClose={closeRewind}
+          onDone={(m) => {
+            setRewind(null)
+            setNote(m)
+            setCursor(null)
+            setRewinds((x) => x + 1)
+          }}
+        />
+      )}
       <div className="viz-replay" role="group" aria-label="Replay">
         <button className="btn" onClick={() => goTo(stopIndex - 1)} disabled={stopIndex <= 0} title="One step back" aria-label="One step back">
           ◀
@@ -302,8 +376,9 @@ function StatsStrip({
         <b>
           {stats.steps} <small>tool calls</small>
         </b>
-        <small>
+        <small title={stats.rewound > 0 ? `${stats.rewound} more tool calls were rewound` : undefined}>
           {stats.turns} {stats.turns === 1 ? 'turn' : 'turns'}
+          {stats.rewound > 0 && ` · ${stats.rewound} rewound`}
           {stats.subagents > 0 && ` · ${stats.subagents} subagent${stats.subagents === 1 ? '' : 's'}`}
           {stats.commits > 0 && ` · ${stats.commits} commit${stats.commits === 1 ? '' : 's'}`}
         </small>

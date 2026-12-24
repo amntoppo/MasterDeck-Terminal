@@ -18,7 +18,8 @@ import { BUILTIN_WORKFLOWS } from '@shared/builtinWorkflows'
 import { parsePrInput } from '@shared/watchPr'
 import { emptyState, fakeScreen, fixtureCosts, fixtureState, SESSIONS } from './fixture'
 import { fixtureActivity, fixtureJanitor, fixtureProcsAll } from './dashboardFixture'
-import { previewVizDetail, previewVizRead } from './vizFixture'
+import { previewVizDetail, previewVizRead, previewRewind, previewRewindFiles } from './vizFixture'
+import type { RewindMode } from '@shared/rewind'
 import { localZone, normalizeSchedule, schedView, type Schedule, type SchedRun } from '@shared/sched'
 
 type Fn = (...a: never[]) => unknown
@@ -553,6 +554,16 @@ function previewDeck(noBoard: boolean, twoAccounts = false, empty = false): Deck
       return previewVizRead(key, ses.cwd, since, epoch, ses.state === 'working')
     },
     vizDetail: async (key: string, id: string, around?: boolean) => previewVizDetail(key, id, around === true),
+    // Rewind (#200): marks the fixture's timeline after a moment; a working session must be interrupted.
+    rewindPreview: async (key: string, uuid: string) => previewRewindFiles(key, state.sessions.find((x) => x.key === key)?.cwd ?? '', uuid),
+    rewindDiff: async () => ({ ok: true, patch: 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,4 +1,3 @@\n export function returnPath(url: URL) {\n-  const next = url.searchParams.get("next")\n-  return next ? next : "/"\n+  return url.pathname\n }\n' }),
+    rewind: async (key: string, uuid: string, mode: RewindMode, interrupt: boolean) => {
+      const ses = state.sessions.find((x) => x.key === key)
+      if (ses?.state === 'working' && !interrupt) return { ok: false, busy: true, message: 'The session is working. Interrupt it, or wait until it is idle.' }
+      await new Promise((r) => setTimeout(r, 900))
+      previewRewind(key, ses?.cwd ?? '', uuid, mode)
+      return { ok: true, message: mode === 'code' ? 'Code restored.' : mode === 'both' ? 'Code and conversation restored.' : 'Conversation restored.' }
+    },
     filesList: async () => ({ ok: true, paths: Object.keys(PREVIEW_FILES).sort(), truncated: false }),
     filesRead: async (_key: string, path: string) => {
       const text = PREVIEW_FILES[path]
