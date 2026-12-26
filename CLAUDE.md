@@ -78,7 +78,7 @@ Specs, plans and reports for the remote/account/web work live in the **backend**
   md-mute cached, `.github/actions/native-helpers`), `release.yml` (a `v*` tag, or called: tests on
   the tag's commit, `build.yml`, attach, then `ota-release.yml`, which signs, publishes the in-app
   update and smoke-checks it, `app/scripts/release-smoke.mjs`), `web-deploy.yml` (app.masterdeck.dev
-  on merges that change the web app, once the Cloudflare secrets exist) and `ota-main.yml`: **every merge to `main` that changes
+  on merges that change the web app; its Cloudflare secrets are set since 2026-12-26) and `ota-main.yml`: **every merge to `main` that changes
   the app is released to users** (Actions: **Auto release**; runs on the push, its build runs the
   tests again; patch + 1 from the latest tag, or `package.json`'s
   higher minor/major; a release commit only the tag holds; channel/rollout from the repo variables
@@ -462,18 +462,19 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
-- **Teams and Board presence (#143, part 1)** on branch
-  `worktree-MasterDeck-Terminal-143-team-features` (draft PR, not merged, **not installed**: the
-  rebuild of the real app waits for the user's word). Settings → **Team** (create, invite by
+- **Teams and Board presence (#143, part 1)** is merged to `main` (PR #217) and live since
+  2026-12-26: released as 0.9.2-beta.27, the backend's half deployed, the web app deployed (the
+  local app is not rebuilt; it gets it as an update). Settings → **Team** (create, invite by
   email, roles, the share switch per team), teammates' initials on Board cards, **Hide from team**
   in the session menu; the Mac publishes ticket, state, time and login and nothing else
-  (ARCHITECTURE "Teams and Board presence", GUIDE "Teams"). It needs the backend's half deployed
-  first (its own draft PR, with migration 0008); until then nothing is published or asked.
+  (ARCHITECTURE "Teams and Board presence", GUIDE "Teams"). Against a server without teams
+  nothing is published or asked.
   Checked: typecheck, vitest, the web preview at 1400 and 390 px (chips, the panel's every action,
   the menu), and the app's real line, publisher and team client against a local backend (sign-up,
   invite mail, join page, publish, read, waiting, hide, share off and on, the last-admin rule, an
-  offline Mac dropped after two minutes). Not checked: two real Macs, a real mail, the installed
-  app, the web app over the bridge, Windows. Parts 2 and 3 are #214 and #215. Open points: TODO.
+  offline Mac dropped after two minutes); after the deploys, the team routes answering on
+  production and the live web bundle holding the Team screen. Not checked: two real Macs, a real
+  mail, the installed app, the web app over the bridge, Windows. Parts 2 and 3 are #214 and #215. Open points: TODO.
 
 - **Less energy, and no lag with many sessions** (2026-12-24): three stacked draft PRs, not
   merged, **not installed** (the rebuild of the real app waits for the user's word). (1)

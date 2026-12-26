@@ -12,9 +12,9 @@ fixes it, and move the item here to "Recently done".
 
 - **Not checked on real machines.** Two Macs, two real accounts, a real invite mail, the chips on
   a real Board, the web app over the bridge, a phone, Windows. Checked: the suites, the web preview,
-  and the app's line, publisher and team client against a local backend.
-- **The backend half must be deployed first.** Until then Settings → Team says teams are not
-  available, nothing is published and the Board asks nothing (no `teams` message arrives).
+  and the app's line, publisher and team client against a local backend. Live since 2026-12-26
+  (0.9.2-beta.27, the backend and the web app deployed); on production only the routes and the
+  served bundle were looked at, nobody has signed in with two accounts.
 - **The session row does not show that a session is hidden from the team**; only its menu's tick does.
 - **Nothing tells you when you were added to or removed from a team** (no Needs-you item).
 - **Presence needs Remote on.** With Remote off the Board's chips are not read either, though the
@@ -1289,7 +1289,8 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
   merge's Auto release run.
 - **P2 · Optional secrets** (each part says in a notice while it is missing): `BOARD_TOKEN` + the
   variable `BOARD_PROJECT` (`amntoppo/1`) for tickets to Done, `BACKEND_DEPLOY_KEY` for the drift
-  test (#5), `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` for the web deploy.
+  test (#5). `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` for the web deploy are set
+  (2026-12-26; a run by hand on `main` deployed and passed its smoke check).
 - **P2 · The backend's side** (#4, #137): deploy `masterdeck-backend` (Worker + D1 migrations) on
   merge to `master` once its Cloudflare token works, and its own drift check (#5).
 - **P3 · A Needs you item for a failed release.** CI can only comment and set a status today: the

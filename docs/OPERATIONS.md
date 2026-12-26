@@ -373,8 +373,8 @@ typecheck and vitest on `main` as merged (two PRs green alone can break together
 `build:web` and `wrangler@4.147.0 deploy -c web/wrangler.jsonc` with the secrets `CLOUDFLARE_API_TOKEN`
 and `CLOUDFLARE_ACCOUNT_ID` (table above), then checks that app.masterdeck.dev serves the bundle the
 built `index.html` names. A commit status **Web deploy** on the commit, and a comment on the
-merged PR on failure. One deploy at a time (a newer push waits). Until the secrets are set it does
-nothing but say so in a notice. **Run workflow** deploys `main` by hand. The desktop part of a
+merged PR on failure. One deploy at a time (a newer push waits). Without the secrets (set since
+2026-12-26) it does nothing but say so in a notice. **Run workflow** deploys `main` by hand. The desktop part of a
 merge reaches Macs through Auto release a few minutes later, so the web app must keep working with
 the previous desktop (the protocol stays additive, `PROTOCOL_VERSION`).
 
