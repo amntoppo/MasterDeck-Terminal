@@ -1114,6 +1114,45 @@ web app (it is the user's own approved browser, and the calls go out from the Ma
 preview has a stand-in server (`previewTeams`). The design and the server side are in the backend
 repository (`docs/superpowers/specs/2026-12-24-teams-board-presence-design.md`).
 
+### Share a session read-only with a link (issue #214)
+
+Right-click a session → **Share read-only…** makes a link (`https://app.masterdeck.dev/share/<id>#<key>`)
+that shows the session's terminal live to whoever holds it, with no sign-in and no way to type.
+The server's half and the wire messages are in the backend's docs; the viewer's channel is in
+[REMOTE](REMOTE.md#share-links-the-view-only-channel-214).
+
+- **The link.** The id (22 characters) is the server's name for it; the key (32 random bytes) is
+  in the fragment and in `shares.json` on the Mac (0600, atomic), and nowhere else. The server
+  stores the id, the account, the Mac and two times: nothing about the session. Lifetimes: 1 hour,
+  24 hours (default), 7 days. Limits: 20 open links per account, 5 viewers per link.
+- **`ShareBridge`** (`main/shareBridge.ts`) is the Mac's end, and it is not the browser bridge: it
+  has no `IpcRegistry`, so there is no call a viewer could make. It gets `shareOpen` / `shareFrame`
+  / `shareClose` / `shareRevoked` from `CloudSync` (`onShare`), does the handshake with the link's
+  key (`shareMacHandshake` in `shared/e2e.ts`) and then sends, sealed: `hello`, `details`, `screen`
+  (the pane's mirror, `PtyManager.snapshot`), `data`, `size`, `status`, `bye`. From a viewer it
+  accepts two messages, `visible` and `resync`; anything else is dropped. Its view of terminals is
+  the `SharePanes` interface (`has`, `alive`, `size`, `snapshot`, `attach`, `close`): no write, no
+  resize.
+- **What a viewer is told** is built by one function, `shareDetails` (`shared/shareWire.ts`): the
+  session's name and state, its ticket and its pull requests. Never the folder, the account, the
+  session id or anything else of `AppState`. A new field there is a decision, not a convenience.
+- **The pane.** A session's pane is `s:<Session.key>`. When nobody has it open on the Mac, the
+  bridge opens `claude attach <bgId>` itself (120 x 36) for a running background session and closes
+  it when the last viewer that looks leaves, unless the window shows it by then. A viewer's hidden
+  tab gets no output and is drawn afresh when it shows.
+- **Ending a link.** Revoke (the dialog, Settings → Team → **Shared sessions**, also from the web
+  app), **Revoke all**, the link's time, signing the Mac out, or the account being disabled. A
+  revoke the server could not be told of is kept (`ShareStore.untold`) and sent when the line is
+  back; the Mac stops serving the link at once either way.
+- **State.** `AppState.shares` (`ShareView[]`: id, session key and name, times, viewers now) for
+  the session row's mark, the menu's count, the dialog and Settings. The key is never in the state:
+  `share:link` gives a link back to the Mac's window only (`blocked` for the web, like
+  `share:create`).
+- **The viewer page** is `src/web/share/SharePage.tsx`, routed in `src/web/main.tsx` before the
+  sign-in gate. Its connection is `createShareViewer` (`shared/shareClient.ts`): socket, handshake,
+  reconnects, and why a link is over (`revoked`, `expired`, `full`, `gone`). The terminal is xterm
+  with `disableStdin`, at the session's own size, scaled down to the room there is.
+
 ### Tabs in the session list (issue #146)
 
 Named groups of sessions in the Sessions column; internally "session groups", so they never share

@@ -2017,6 +2017,30 @@ ticket are never shown.
 Teams need a signed-in account with Remote on. You can be in up to 10 teams, each with up to 50
 people. You only see teammates on tickets your own Board shows.
 
+## Share a session read-only
+
+Show someone a session while it works, without giving them a way to touch it.
+
+1. Right-click the session → **Share read-only…**
+2. Pick how long the link lives (1 hour, 24 hours, 7 days) and press **Create link**. Copy it and
+   send it.
+
+Whoever opens the link sees the session's terminal live in a browser, with its name, state, ticket
+and pull requests. They need no MasterDeck account. They cannot type, answer a question or change
+anything: the page has no input and the Mac accepts none from it.
+
+- **Who can see it:** anyone who has the link, so send it as you would a password. Up to five
+  people can watch one link at a time.
+- **What MasterDeck's server sees:** that a link exists and when it ends. The link's key is the
+  part after `#`; it never reaches the server, which passes along what it cannot read.
+- **While it is shared** the session's row shows a mark (green while someone watches), and the
+  dialog and **Settings → Team → Shared sessions** list your links with who is watching now.
+- **End it** with **Revoke** (one link) or **Revoke all**; a link also ends when its time is up or
+  you sign this Mac out. A revoked link shows nothing more, also to people who had it open.
+- The Mac must be on and signed in with Remote on. While it is off, the page says so and picks up
+  again by itself.
+- You can make up to 20 links. Making one needs the Mac's window; the web app can list and revoke.
+
 ## Several GitHub accounts
 
 For people who work for more than one organization with different GitHub accounts. Each account

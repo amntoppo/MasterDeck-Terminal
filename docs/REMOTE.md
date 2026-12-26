@@ -359,6 +359,43 @@ The backend only relays opaque frames; the Mac's store is authoritative.
 | 4008 | closed by the Mac | check `GET /v1/browsers/:id`, then backoff or re-approve |
 | 4009 | open in another tab | "MasterDeck is open in another tab · Use here" |
 
+### Share links: the view-only channel (#214)
+
+A share link's viewer is not a browser of the account: it has no approval, no key in IndexedDB and
+no `window.deck`. Its socket is `/share/socket?id=<share id>` (no credentials), and the server
+relays opaque frames between it and the Mac as `shareFrame {s, d}` (`s` is the server's name for
+that one connection).
+
+Handshake, in the clear, both ends holding the link's key K:
+
+| From | Message | |
+|---|---|---|
+| viewer | `hs1 {e, n}` | an ephemeral P-256 key and a nonce |
+| Mac | `hs2 {e, n, tag}` | its own, and a tag that proves K |
+| viewer | `hs3 {tag}` | the viewer's proof |
+
+The keys are HKDF over ECDH(eV, eM) ‖ K, salted with SHA-256 of `masterdeck-share-v1`, the share
+id, both ephemeral keys and both nonces; then AES-GCM with counter nonces, as the browser channel
+(`Channel` in `shared/e2e.ts`). Without K nothing completes and nothing is shown, not even the
+session's name. Each connection has its own keys.
+
+| Direction | Message | |
+|---|---|---|
+| Mac → viewer | `hello {v, expiresAt}` | first |
+| | `details {d}` | name, state, ticket, PRs (`ShareDetails`), again when they change |
+| | `screen {cols, rows, d}` | the pane's screen, in chunks of 128 K |
+| | `data {d}` | output, batched 50 ms |
+| | `size {cols, rows}` | the pane's size changed |
+| | `status {session}` | `live`, `notRunning`, `ended` |
+| | `bye {why}` | `revoked` or `expired` |
+| viewer → Mac | `visible {on}` | its tab is in front or not |
+| | `resync` | draw the screen again (at most one per second) |
+
+A viewer's frame is at most 4096 characters, 30 messages in 10 s, 15 s for the handshake; breaking
+any closes that connection. Close codes on the viewer's socket: 4003 revoked, 4008 closed by the
+Mac or the limits, 4010 expired, 4011 too many viewers. The page closes its socket on `pagehide`:
+a page kept in the browser's back/forward cache would otherwise hold one of the link's five places.
+
 ## 4. The web app (app.masterdeck.dev)
 
 - Source: `app/src/web/` (`index.html` with a strict CSP; `main.tsx` mounts `Gate`; `web.css`)

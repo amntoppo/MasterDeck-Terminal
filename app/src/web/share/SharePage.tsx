@@ -103,10 +103,20 @@ export function SharePage({ link }: { link: { id: string; key: string } | 'bad' 
     const v = createShareViewer({ url: `${WS}/share/socket`, id: link.id, key: link.key, socket: (url) => new WebSocket(url) as unknown as ShareSocket, on })
     const vis = () => v.visible(document.visibilityState === 'visible')
     document.addEventListener('visibilitychange', vis)
+    // A page that was left can be kept whole by the browser (its back/forward cache), socket and all:
+    // it would hold one of the link's places while nobody looks. Leaving ends the connection; coming back starts afresh.
+    const left = () => v.stop()
+    const back = (e: PageTransitionEvent) => {
+      if (e.persisted) location.reload()
+    }
+    window.addEventListener('pagehide', left)
+    window.addEventListener('pageshow', back)
     const clock = setInterval(() => tickNow((n) => n + 1), 30_000)
     return () => {
       clearInterval(clock)
       document.removeEventListener('visibilitychange', vis)
+      window.removeEventListener('pagehide', left)
+      window.removeEventListener('pageshow', back)
       ro.disconnect()
       offTheme()
       v.stop()
