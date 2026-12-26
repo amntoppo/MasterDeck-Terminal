@@ -233,6 +233,8 @@ export interface AppState {
   teams?: import("./remote").TeamInfo[];
   /** Session keys hidden from the teams (`team-hidden.json`). */
   teamHidden?: string[];
+  /** Open read-only share links of this Mac and who watches now (#214); never a link's key. Absent when there are none. */
+  shares?: import("./shareWire").ShareView[];
   /** The session list's tabs and which session is in which (`session-groups.json`, #146); set in the state callback. */
   sessionGroups?: import("./sessionGroups").SessionGroups;
   /** Shared PRs: a main session and contributor sessions on one PR (`shared-prs.json`); set in the state callback. */

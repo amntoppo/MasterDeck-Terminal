@@ -217,6 +217,10 @@ export const CH = {
   teamAct: "teams:act",
   teamPresence: "teams:presence",
   teamHide: "teams:hide",
+  shareCreate: "share:create",
+  shareLink: "share:link",
+  shareRevoke: "share:revoke",
+  shareRevokeAll: "share:revokeAll",
   sessionGroupsAct: "sessionGroups:act",
   sharedPrAct: "sharedPr:act",
   sharedPrLog: "sharedPr:log",
@@ -934,6 +938,12 @@ export interface DeckApi {
   teamPresence(tickets: import("./teams").TicketRef[]): Promise<import("./teams").TeamAnswer<{ entries: import("./remote").TeamPresence[] }>>;
   /** Session menu → Hide from team: the session is left out of what this Mac tells its teams. */
   teamHide(sessionKey: string, hidden: boolean): Promise<CliResult>;
+  /** Session menu → Share read-only… (#214): a link that shows this session's terminal and details, for `ttl` seconds. The Mac's window only. */
+  shareCreate(sessionKey: string, ttl: number): Promise<{ ok: true; id: string; link: string } | { ok: false; message: string }>;
+  /** An open link again, for copying; null when it is not open. The Mac's window only. */
+  shareLink(id: string): Promise<string | null>;
+  shareRevoke(id: string): Promise<CliResult>;
+  shareRevokeAll(): Promise<CliResult>;
   /** Details → GitHub → Shared PR: make this session a PR's main session or a contributor to it, leave it, or tell it its role again. */
   sharedPrAct(op: import("./sharedPr").SharedPrOp): Promise<CliResult>;
   /** The newest lines of a shared PR's work log (what contributor sessions pushed). */

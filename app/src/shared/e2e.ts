@@ -139,3 +139,49 @@ export async function macHandshake(me: CryptoKeyPair, browserPub: string, hs1: H
     },
   }
 }
+
+// ---- read-only share links (#214) ----
+
+/** A share link's key: 32 random bytes, base64url. It lives in the link's fragment and on the owner's Mac, never on the server. */
+export const SHARE_KEY_RE = /^[A-Za-z0-9_-]{43}$/
+export const randomShareKey = () => toB64u(crypto.getRandomValues(new Uint8Array(32)))
+
+/** Keys of one viewer connection: ECDH(eV, eM) ‖ K, salted with the link's id, both ephemeral keys and both nonces. */
+async function shareKeys(key: string, shareId: string, eV: string, eM: string, nV: string, nM: string, d: Uint8Array<ArrayBuffer>) {
+  const salt = await sha256(cat(enc.encode('masterdeck-share-v1'), enc.encode(shareId), bytes(eV, 65), bytes(eM, 65), bytes(nV, 16), bytes(nM, 16)))
+  return derive(cat(d, bytes(key, 32)), salt)
+}
+
+/**
+ * The viewer's side of a share link's handshake. Only a holder of the link's key completes it (the
+ * tags), and the ephemeral exchange means a recorded connection cannot be opened later with the key alone.
+ */
+export async function shareViewerHandshake(key: string, shareId: string) {
+  const e = await generateStatic(false), ePub = await publicRaw(e.publicKey), n = randomNonce()
+  return {
+    hs1: { k: 'hs1', e: ePub, n } as Hs1,
+    async finish(hs2: Hs2) {
+      try {
+        const k = await shareKeys(key, shareId, ePub, hs2.e, n, hs2.n, await dh(e.privateKey, hs2.e))
+        await check(k.conf, 'mac', hs2.tag)
+        return { hs3: { k: 'hs3', tag: await tag(k.conf, 'viewer') } as Hs3, channel: makeChannel(k.kBM, k.kMB, B2M, M2B) }
+      } catch (err) { throw err instanceof E2EError ? err : new E2EError('handshake failed') }
+    },
+  }
+}
+
+/** The Mac's side: answers `hs1` with `hs2`, and gives the channel once the viewer's `hs3` proves it holds the key. */
+export async function shareMacHandshake(key: string, shareId: string, hs1: Hs1) {
+  const e = await generateStatic(false), ePub = await publicRaw(e.publicKey), n = randomNonce()
+  let k: Awaited<ReturnType<typeof derive>>
+  try {
+    k = await shareKeys(key, shareId, hs1.e, ePub, hs1.n, n, await dh(e.privateKey, hs1.e))
+  } catch { throw new E2EError('handshake failed') }
+  return {
+    hs2: { k: 'hs2', e: ePub, n, tag: await tag(k.conf, 'mac') } as Hs2,
+    async confirm(hs3: Hs3) {
+      try { await check(k.conf, 'viewer', hs3.tag) } catch { throw new E2EError('handshake failed') }
+      return makeChannel(k.kMB, k.kBM, M2B, B2M)
+    },
+  }
+}

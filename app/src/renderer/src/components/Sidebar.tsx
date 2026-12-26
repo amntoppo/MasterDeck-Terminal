@@ -9,6 +9,8 @@ import { pickGroup, usePickedGroup } from "../sessionGroupPick";
 import { NewMenu, type NewAction } from "./NewMenu";
 import { StatusDialog } from "./StatusDialog";
 import { SessionMenu } from "./SessionMenu";
+import { ShareDialog } from "./ShareDialog";
+import { watching } from "@shared/shareWire";
 import { attentionFor, sessionStatus } from "@shared/review";
 import { LANES, laneOf, type Lane } from "@shared/tasks";
 import {
@@ -166,6 +168,7 @@ export function Sidebar({
   const [menu, setMenu] = useState<{ s: Session; x: number; y: number } | null>(
     null,
   );
+  const [shareFor, setShareFor] = useState<Session | null>(null);
   const [statusFor, setStatusFor] = useState<Session | null>(null);
   const assignTab = async (key: string, group: string | null) => {
     const s = everySession.find((x) => x.key === key);
@@ -318,6 +321,8 @@ export function Sidebar({
         loop={rowLoop(state.loops?.[s.sessionId], now)}
         sched={state.schedRuns?.[s.key]?.name ?? null}
         held={(state.held ?? []).filter((m) => m.sessionKey === s.key).length}
+        sharedLinks={(state.shares ?? []).filter((x) => x.sessionKey === s.key).length}
+        sharedViewers={(state.shares ?? []).reduce((n, x) => n + (x.sessionKey === s.key ? x.viewers : 0), 0)}
         onClick={() => onOpenSession(s)}
         {...rowProps(s)}
       />
@@ -649,9 +654,11 @@ export function Sidebar({
             group={groups.of[menu.s.key] ?? null}
             onGroup={(g) => void assignTab(menu.s.key, g)}
             onClone={() => onSessionAction(menu.s, "clone")}
+            onShare={() => setShareFor(menu.s)}
             flash={flash}
           />
         )}
+        {shareFor && <ShareDialog session={shareFor} state={state} onClose={() => setShareFor(null)} />}
         {statusFor && (
           <StatusDialog
             session={statusFor}
@@ -844,6 +851,8 @@ function SessionRowView({
   loop,
   sched,
   held,
+  sharedLinks,
+  sharedViewers,
   dragging,
   dropBefore,
   ...drag
@@ -864,6 +873,9 @@ function SessionRowView({
   sched?: string | null;
   /** MasterDeck messages waiting for its prompt to be empty (#123). */
   held?: number;
+  /** Open read-only share links of the session and who watches now (#214). */
+  sharedLinks?: number;
+  sharedViewers?: number;
   dragging?: boolean;
   dropBefore?: boolean;
   onDragStart?: (e: React.DragEvent) => void;
@@ -915,6 +927,14 @@ function SessionRowView({
             title={loop.line}
           >
             {loop.badge}
+          </span>
+        )}
+        {!!sharedLinks && (
+          <span
+            className={`srow-shared ${sharedViewers ? "on" : ""}`}
+            title={`Shared read-only: ${sharedLinks} ${sharedLinks === 1 ? "link" : "links"} open, ${watching(sharedViewers ?? 0).toLowerCase()}`}
+          >
+            ◉{sharedViewers ? ` ${sharedViewers}` : ""}
           </span>
         )}
         {!!held && (

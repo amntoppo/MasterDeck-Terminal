@@ -16,6 +16,7 @@ import { THEME_PREFS, THEMES, type ThemePref } from '@shared/themes'
 import type { UpdateState } from '@shared/updates'
 import { UpdatesPanel } from './Updates'
 import { TeamPanel } from './TeamPanel'
+import { SharesList } from './ShareDialog'
 
 export type SettingsSection = Section
 type Section = 'account' | 'team' | 'general' | 'notifications' | 'alerts' | 'sessions' | 'meetings' | 'hooks' | 'remote' | 'keys' | 'updates' | 'about'
@@ -107,7 +108,13 @@ export function SettingsView({
   const body: Record<Section, ReactNode> = {
     account: <AccountPanel account={state.account} />,
     // Read from the server only while the section shows.
-    team: section === 'team' && sections.some(([k]) => k === 'team') ? <TeamPanel state={state} onAccount={() => setSection('account')} onRemote={() => setSection('remote')} /> : null,
+    team:
+      section === 'team' && sections.some(([k]) => k === 'team') ? (
+        <>
+          <TeamPanel state={state} onAccount={() => setSection('account')} onRemote={() => setSection('remote')} />
+          <SharesList state={state} />
+        </>
+      ) : null,
     general: (
       <>
         <Field label="Appearance" hint={isWeb() ? 'For this browser. System follows its light or dark mode.' : `System follows ${deck().platform === 'win32' ? 'Windows' : 'macOS'} light or dark mode.`}>

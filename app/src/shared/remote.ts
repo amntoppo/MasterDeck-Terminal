@@ -19,6 +19,19 @@ const text = z.string().max(MAX_TEXT)
 /** An end-to-end encrypted frame between a browser and the Mac: opaque to the server. */
 const frameData = z.string().max(MAX_FRAME)
 const browserId = z.string().min(1).max(100)
+/** A read-only share link's id (2026-12-27): 16 random bytes, base64url. The link's key is never sent to the server. */
+export const SHARE_ID_RE = /^[A-Za-z0-9_-]{22}$/
+const shareId = z.string().regex(SHARE_ID_RE)
+/** One viewer connection of a share: named by the server, so the Mac's frames find it. */
+const viewerId = z.string().min(1).max(40)
+/** A viewer's frame: a handshake step or a small sealed message. It can carry no terminal input: nothing it says is typed. */
+export const MAX_VIEWER_FRAME = 4096
+/** A link lives this long at most, and this long when the owner picks nothing. */
+export const SHARE_TTL_MAX_S = 7 * 86_400
+export const SHARE_TTL_DEFAULT_S = 86_400
+/** Open links per account, and viewers at once per link. */
+export const SHARES_MAX = 20
+export const SHARE_VIEWERS_MAX = 5
 /** A P-256 public key: base64url of the 65-byte uncompressed point. */
 export const PUBKEY_RE = /^B[A-Za-z0-9_-]{86}$/
 /** A 16-byte approval nonce, base64url. */
@@ -300,6 +313,9 @@ export const DesktopMsg = z.discriminatedUnion('t', [
    * nothing else about a session can reach a team.
    */
   z.object({ t: z.literal('presence'), entries: z.array(PresenceEntry).max(PRESENCE_MAX) }),
+  /** Read-only share links (2026-12-27): a sealed frame for one viewer, and the Mac ending one viewer's connection. */
+  z.object({ t: z.literal('shareFrame'), s: viewerId, d: frameData }),
+  z.object({ t: z.literal('shareClose'), s: viewerId }),
 ])
 export type DesktopMsg = z.infer<typeof DesktopMsg>
 
@@ -334,6 +350,14 @@ export type ServerToDesktop =
    * A Mac sends `presence` only after it has had this on the connection: an older server never sends it.
    */
   | { t: 'teams'; teams: TeamInfo[] }
+  /**
+   * Read-only share links (2026-12-27), only for links this account's Mac made: a viewer opened link
+   * `share` (connection `s`), sent a frame, or left; and a link was revoked or ran out (its viewers are closed).
+   */
+  | { t: 'shareOpen'; s: string; share: string }
+  | { t: 'shareFrame'; s: string; d: string }
+  | { t: 'shareClose'; s: string }
+  | { t: 'shareRevoked'; share: string }
 
 export const ClientMsg = z.discriminatedUnion('t', [z.object({ t: z.literal('resync') })])
 export type ClientMsg = z.infer<typeof ClientMsg>
@@ -368,6 +392,20 @@ export type BrowserMsg = z.infer<typeof BrowserMsg>
  * 4008 closed by the Mac (re-check the session and the browser's status, then back off) ·
  * 4009 open in another tab of this browser (terminal; "Use here" reconnects and bumps the other tab).
  */
+/**
+ * A share link's viewer socket (`/share/socket?id=`, no sign-in: the link is the right to connect, its key
+ * the right to read). It gets `ServerToBrowser` messages. Close codes: 4003 revoked · 4008 closed by the Mac ·
+ * 4010 the link ran out · 4011 too many viewers.
+ */
+export const ViewerMsg = z.discriminatedUnion('t', [z.object({ t: z.literal('frame'), d: z.string().max(MAX_VIEWER_FRAME) }), z.object({ t: z.literal('ping') })])
+export type ViewerMsg = z.infer<typeof ViewerMsg>
+export const ShareLinkInput = z.strictObject({ ttl: z.number().int().min(60).max(SHARE_TTL_MAX_S).optional() })
+export interface ShareRow {
+  id: string
+  createdAt: number
+  expiresAt: number
+}
+
 export type ServerToBrowser =
   | { t: 'frame'; d: string }
   | { t: 'desktop'; desktop: DesktopStatus }

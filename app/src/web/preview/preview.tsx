@@ -142,6 +142,17 @@ function previewTeams(get: () => AppState, put: (s: AppState) => void) {
       put({ ...get(), teamHidden: [...set].sort() })
       return { ok: true, message: hidden ? 'Hidden from your teams.' : 'Your teams can see this session’s ticket again.' }
     },
+    // Read-only share links (#214): ending one works from the web; making one is the Mac's.
+    shareRevoke: async (id: string) => {
+      const shares = (get().shares ?? []).filter((x) => x.id !== id)
+      put({ ...get(), shares: shares.length ? shares : undefined })
+      return { ok: true, message: 'The link no longer works.' }
+    },
+    shareRevokeAll: async () => {
+      const n = get().shares?.length ?? 0
+      put({ ...get(), shares: undefined })
+      return { ok: true, message: n ? `${n} links no longer work.` : 'No links are open.' }
+    },
   }
 }
 

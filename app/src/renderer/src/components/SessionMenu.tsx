@@ -29,6 +29,7 @@ export function SessionMenu({
   group,
   onGroup,
   onClone,
+  onShare,
   flash,
 }: {
   s: Session
@@ -48,10 +49,13 @@ export function SessionMenu({
   onGroup: (group: string | null) => void
   /** Clone… (#136); absent: not offered here. */
   onClone?: () => void
+  /** Share read-only… (#214); absent: not offered here. */
+  onShare?: () => void
   flash: (m: string) => void
 }) {
   const [tabsOpen, setTabsOpen] = useState(false)
   const hiddenFromTeam = !!state.teamHidden?.includes(s.key)
+  const shares = (state.shares ?? []).filter((x) => x.sessionKey === s.key).length
   const ref = useRef<HTMLDivElement>(null)
   const [pos, setPos] = useState({ left: x, top: y })
   useLayoutEffect(() => {
@@ -159,6 +163,11 @@ export function SessionMenu({
           })}
         >
           <span className="check">{hiddenFromTeam ? '✓' : ''}</span>Hide from team
+        </button>
+      )}
+      {onShare && (can('shareCreate') || shares > 0) && (
+        <button onClick={run(onShare)} title="A link that shows this session’s terminal live to whoever holds it; they cannot type or change anything">
+          Share read-only…{shares > 0 ? ` (${shares})` : ''}
         </button>
       )}
       {onClone && can('cloneSession') && (

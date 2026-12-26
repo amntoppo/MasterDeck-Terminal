@@ -445,6 +445,26 @@ describe('CloudSync', () => {
     expect(lists[lists.length - 1]).toEqual([])
   })
 
+  it('share links: the server’s share messages go to the share bridge, and its frames go out (#214)', async () => {
+    const srv = await server({
+      onHello: (ws) => {
+        ws.send(JSON.stringify({ t: 'welcome', pending: [] }))
+        for (const m of [{ t: 'shareOpen', s: 'v1', share: 'abcdefghijklmnopqrstuv' }, { t: 'shareFrame', s: 'v1', d: 'x' }, { t: 'shareClose', s: 'v1' }, { t: 'shareRevoked', share: 'abcdefghijklmnopqrstuv' }]) ws.send(JSON.stringify(m))
+      },
+    })
+    const got: any[] = [], browser: any[] = []
+    const { s } = sync(srv.url, { onShare: (m) => got.push(m), onBrowser: (m) => browser.push(m) })
+    expect(s.sendShare({ t: 'shareClose', s: 'v1' })).toBe(false) // not connected yet
+    s.start()
+    await until(() => got.length === 4)
+    expect(got.map((m) => m.t)).toEqual(['shareOpen', 'shareFrame', 'shareClose', 'shareRevoked'])
+    expect(browser).toEqual([]) // never the browser bridge's: that one can call into the app
+    expect(s.sendShare({ t: 'shareFrame', s: 'v1', d: 'sealed' })).toBe(true)
+    await until(() => srv.got.some((m) => m.t === 'shareFrame'))
+    expect(srv.got.find((m) => m.t === 'shareFrame')).toEqual({ t: 'shareFrame', s: 'v1', d: 'sealed' })
+    s.stop()
+  })
+
   it('teams: hands the list over, null when the line drops; presence goes out only on an open line (#143)', async () => {
     const srv = await server({
       onHello: (ws) => {

@@ -1,4 +1,4 @@
-import { parseIdentity, remoteUrl } from "@shared/account";
+import { parseIdentity, remoteUrl, webAppUrl } from "@shared/account";
 import { releaseKey, updateBase } from "@shared/releaseKey";
 import type { UpdateState } from "@shared/updates";
 import { Updater, updatesOffReason } from "./updater";
@@ -115,6 +115,10 @@ import { ModCatalog, ModOff } from "./modOff";
 import { TeamHidden } from "./teamHidden";
 import { TeamPresencePublisher } from "./teamPresence";
 import { TeamClient } from "./teams";
+import { ShareBridge } from "./shareBridge";
+import { ShareStore } from "./shareStore";
+import { ShareClient } from "./shares";
+import { shareDetails } from "@shared/shareWire";
 import { presenceEntries } from "@shared/teamPresence";
 import { primaryRepo } from "@shared/appConfig";
 import type { TeamInfo } from "@shared/remote";
@@ -384,6 +388,12 @@ function emit(channel: string, ...args: unknown[]): void {
     // Never let a browser problem break delivery to the Mac's own window.
     console.error(`browser bridge: ${String(e)}`);
   }
+  try {
+    // Viewers of a shared session get its terminal output (#214).
+    if (channel.startsWith(PTY_DATA) || channel.startsWith(PTY_EXIT)) shareBridge.event(channel, args);
+  } catch (e) {
+    console.error(`share bridge: ${String(e)}`);
+  }
 }
 let latest: AppState | null = null;
 
@@ -429,6 +439,34 @@ let myTeams: TeamInfo[] | null = null;
 const hideCloneNamed = new Map<string, number>();
 const teamPresence = new TeamPresencePublisher({ send: (entries) => cloud?.sendPresence(entries) ?? false });
 const teamClient = new TeamClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) });
+// Read-only share links (#214): the links this Mac made, and a view-only channel per viewer.
+/** The size of an attach opened for viewers only (no tab of the window shows the session). */
+const SHARE_COLS = 120;
+const SHARE_ROWS = 36;
+const shareBridge = new ShareBridge({
+  store: new ShareStore(join(paths.home, "shares.json")),
+  account: () => {
+    const s = account.state();
+    return cloudUser && s.kind === "signedIn" && s.email === cloudUser.email ? { userId: cloudUser.id } : null;
+  },
+  send: (m) => cloud?.sendShare(m) ?? false,
+  remote: new ShareClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) }),
+  sessions: () => (sessionsLoaded && latest ? latest.sessions : null),
+  details: (s) => shareDetails(s, latest ?? { issues: [], prs: [], sessionPrs: {} }, primaryRepo(getConfig()) || null),
+  panes: {
+    has: (id) => ptys.has(id),
+    alive: (id) => ptys.isAlive(id),
+    size: (id) => ptys.size(id),
+    snapshot: (id) => ptys.snapshot(id),
+    // Looking only: the pane's process is `claude attach`, as the window's own tab would start it.
+    attach: (id, bgId) => ptys.open(id, { kind: "attach", bgId }, SHARE_COLS, SHARE_ROWS).ok,
+    close: (id) => ptys.close(id),
+  },
+  paneShown: (id) => macPanes.shows(id),
+  onChange: () => sources.changed(),
+  origin: webAppUrl(process.env),
+  log: (l) => console.log(l),
+});
 /** The session list's tabs (#146). */
 const sessionGroups = new SessionGroupStore(join(paths.home, "session-groups.json"));
 // Shared PRs (Details → GitHub → Shared PR): a main session and contributor sessions on one PR.
@@ -1273,6 +1311,11 @@ const sources = new Sources(
     if (sources.isHealthy("agents") && state.sessions.length) teamHidden.prune(new Set(state.sessions.map((s) => s.key)));
     state.teamHidden = teamHidden.all();
     if (myTeams) state.teams = myTeams;
+    // Read-only share links (#214): the links and who watches now, never a key.
+    const shares = shareBridge.views();
+    if (shares.length) state.shares = shares;
+    // Viewers hear what changed for their session, and links whose time is over end.
+    shareBridge.refresh();
     // Done sessions are still listed, so a stopped one keeps its tab until it is removed. A session
     // started into a tab (#171) is put there before this state goes out.
     if (sources.isHealthy("agents") && state.sessions.length) {
@@ -1823,6 +1866,8 @@ async function revokeBrowserRow(id: string): Promise<boolean> {
 function forgetBrowsers(): void {
   browserStore.wipe();
   bridge?.closeAll();
+  // The links of the account that left go with it (#214).
+  shareBridge.closeAll();
 }
 const account = new Account({
   baseUrl: REMOTE,
@@ -2063,9 +2108,15 @@ function syncRemote(): void {
       if (userChanged(cloudUser, u)) forgetBrowsers();
       cloudUser = u;
       publishBrowsers();
+      // Links ended while the line was down are told to the server now.
+      if (u) void shareBridge.flush().catch(() => undefined);
     },
     // Channels only: approval requests survive a blip and complete after the reconnect.
-    onDisconnect: () => bridge!.dropChannels(),
+    onDisconnect: () => {
+      bridge!.dropChannels();
+      shareBridge.dropChannels();
+    },
+    onShare: (m) => void shareBridge.onServer(m).catch((e) => console.error(`share bridge: ${String(e)}`)),
     onClients: (c) => sources.setRemoteClients(c),
     onTeams: (t) => {
       const was = JSON.stringify(myTeams);
@@ -4424,6 +4475,17 @@ function registerIpc(): void {
   reg.handle(CH.teamGet, (_e, id: unknown) => teamClient.get(id));
   reg.handle(CH.teamAct, (_e, op: unknown) => teamClient.act(op));
   reg.handle(CH.teamPresence, (_e, tickets: unknown) => teamClient.presence(tickets));
+  // Read-only share links (#214). Making a link and reading it again are the Mac window's only (DECK_ACCESS).
+  reg.handle(CH.shareCreate, (_e, key: unknown, ttl: unknown) => shareBridge.create(key, ttl));
+  reg.handle(CH.shareLink, (_e, id: unknown) => shareBridge.link(id));
+  reg.handle(CH.shareRevoke, async (_e, id: unknown) => {
+    const ok = await shareBridge.revoke(id);
+    return ok ? { ok: true, message: "The link no longer works." } : { ok: false, message: "That link is not open." };
+  });
+  reg.handle(CH.shareRevokeAll, async () => {
+    const n = await shareBridge.revokeAll();
+    return { ok: true, message: n ? `${n} ${n === 1 ? "link no longer works" : "links no longer work"}.` : "No links are open." };
+  });
   // Session menu → Hide from team: in effect with the next state, which publishes the set without it.
   reg.handle(CH.teamHide, (_e, key: unknown, hidden: unknown) => {
     if (typeof key !== "string" || typeof hidden !== "boolean" || !(latest?.sessions ?? []).some((s) => s.key === key)) return { ok: false, message: "That session is not listed." };

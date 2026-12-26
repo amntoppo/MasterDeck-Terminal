@@ -5,6 +5,8 @@ import '@fontsource-variable/geist-mono'
 import '@renderer/styles.css'
 import './web.css'
 import { Gate } from './Gate'
+import { SharePage } from './share/SharePage'
+import { parseShareLink } from '@shared/shareWire'
 import { bootTheme } from '@renderer/theme'
 import { lineState, termLatency } from '@shared/latency'
 
@@ -16,4 +18,8 @@ const root = createRoot(document.getElementById('root')!)
 const preview = new URLSearchParams(location.search).get('preview')
 // Dev server only (?preview, ?preview=gate): the app on fixture data, no Mac or sign-in. Dropped from build:web.
 if (import.meta.env.DEV && preview !== null) void import('./preview/preview').then((m) => m.mountPreview(root, preview))
-else root.render(<Gate />)
+else {
+  // A read-only share link (#214) needs no sign-in: it is its own page, before the gate.
+  const share = parseShareLink(location.pathname, location.hash)
+  root.render(share ? <SharePage link={share} /> : <Gate />)
+}
