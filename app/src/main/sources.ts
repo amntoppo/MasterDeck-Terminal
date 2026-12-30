@@ -299,6 +299,12 @@ export class Sources {
   >();
   /** AskUserQuestion menus on the screens of sessions waiting on input, by Session.key. */
   private menus = new Map<string, ScreenMenu>();
+  /** The menus of the state being built: the inbox announces a new item before that state is out. */
+  private menusNow: Record<string, ScreenMenu> = {};
+  /** The menu a session shows now, as the state in the making has it. */
+  menuFor(sessionKey: string): ScreenMenu | undefined {
+    return this.menusNow[sessionKey];
+  }
   private menusRunning = false;
   private reviewRunning = false;
   private lastSessions: Session[] = [];
@@ -369,6 +375,7 @@ export class Sources {
   private externalItems: ExternalItem[] = [];
   private remote: AppState["remote"] = undefined;
   private remoteClients: AppState["remoteClients"] = [];
+  private mobilePush = 0;
   private browsers: Pick<AppState, "browsers" | "browserRequests"> & { warning?: string } = {};
   private account: AppState["account"] = undefined;
   private allStats: AppState["allStats"] = {};
@@ -936,6 +943,13 @@ export class Sources {
     warning: string | null,
   ): void {
     this.browsers = { browsers, browserRequests, warning: warning ?? undefined };
+    this.emit();
+  }
+
+  /** How many of the account's phones take push notifications (#223). */
+  setMobilePush(n: number): void {
+    if (n === this.mobilePush) return;
+    this.mobilePush = n;
     this.emit();
   }
 
@@ -2746,6 +2760,7 @@ export class Sources {
       const s = sessions.find((x) => x.sessionId === r.sessionId);
       if (s) menus[s.key] = requestMenu(r);
     }
+    this.menusNow = menus;
     const failures: Record<
       string,
       { type: string; message: string; at: number }
@@ -2828,6 +2843,7 @@ export class Sources {
           : this.remote,
       browsers: this.browsers.browsers,
       remoteClients: this.remoteClients,
+      mobilePush: this.mobilePush,
       browserRequests: this.browsers.browserRequests,
       account: this.account,
       ghAccounts: this.ghAccounts,

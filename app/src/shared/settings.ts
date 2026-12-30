@@ -13,6 +13,8 @@ export interface Settings {
   notifications: NotifyRoutes
   /** Pause all: no system notification (Needs you still lists everything), the choices above kept. */
   notifyPaused: boolean
+  /** The file was saved since Mobile push can be picked: its mobile cells are the user's (see normalizeRoutes). */
+  notifyMobileSeen: boolean
   /** After the Mac restarts: offer to resume the background sessions it stopped, resume them, or neither. */
   afterRestart: 'ask' | 'resume' | 'off'
   /** A session's open PR is Ready for Review once its automated review is done, or after this many minutes without new comments. */
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dockBadge: true,
   notifications: defaultRoutes(),
   notifyPaused: false,
+  notifyMobileSeen: true,
   afterRestart: 'ask',
   reviewQuietMinutes: 20,
   monitorsBy: 'claude',
@@ -75,8 +78,9 @@ export function normalizeSettings(raw: unknown): Settings {
     autoOpenNeedsInput: typeof r.autoOpenNeedsInput === 'boolean' ? r.autoOpenNeedsInput : DEFAULT_SETTINGS.autoOpenNeedsInput,
     dockBadge: typeof r.dockBadge === 'boolean' ? r.dockBadge : DEFAULT_SETTINGS.dockBadge,
     // A file from before #135 has `notifyNeedsYou` and no `notifications`: it decides the inbox's notifications.
-    notifications: normalizeRoutes(r.notifications, r.notifyNeedsYou),
+    notifications: normalizeRoutes(r.notifications, r.notifyNeedsYou, r.notifyMobileSeen === true),
     notifyPaused: r.notifyPaused === true,
+    notifyMobileSeen: true,
     afterRestart: r.afterRestart === 'resume' || r.afterRestart === 'off' ? r.afterRestart : DEFAULT_SETTINGS.afterRestart,
     reviewQuietMinutes: clamp(r.reviewQuietMinutes, 1, 24 * 60, DEFAULT_SETTINGS.reviewQuietMinutes),
     monitorsBy: r.monitorsBy === 'masterdeck' ? 'masterdeck' : 'claude',

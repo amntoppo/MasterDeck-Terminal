@@ -222,6 +222,9 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   peersSet: invoke(CH.peersSet),
   peersSync: invoke(CH.peersSync),
   modSet: invoke(CH.modSet),
+  // The account's phones are managed from the Mac's window (or the account page), never from a browser tab.
+  phonesList: blocked,
+  phoneRevoke: blocked,
   teamsList: invoke(CH.teamsList),
   teamGet: invoke(CH.teamGet),
   teamAct: invoke(CH.teamAct),

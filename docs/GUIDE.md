@@ -1448,13 +1448,22 @@ Stored in `~/.claude/masterdeck/settings.json`.
 - **Open MasterDeck on** (General): **Last view** (the default) or **Dashboard**. In the web app
   each browser keeps its own choice.
 
+- **Account → Phones:** the phones signed in to your account with the mobile app, each with
+  **Sign out**: it stops showing your sessions and gets no more notifications. (The Mac's window
+  only.)
 - **Notifications:** a table of what MasterDeck tells you about (rows) and where (columns), with a
   checkbox per cell. The kinds: Session finished, Session needs input (a permission prompt, a
   question, a menu), New item in Needs you (everything else there), PR ready for review, PR merged,
   CI failed, Monitor event (monitors MasterDeck runs, at most one a minute each), Update available,
   Workflow notify step, Meetings and Scheduled run. The places: **System notification** (macOS / Windows),
-  **Needs you** (the list in MasterDeck) and **Mobile push** (shown greyed out: it comes with the
-  mobile app). A change applies at once.
+  **Needs you** (the list in MasterDeck) and **Mobile push** (a notification on the phones signed
+  in with the MasterDeck mobile app that allow them; the column's heading says how many do). A
+  change applies at once.
+  - Mobile push is on at first for what waits on you: Session needs input, New item in Needs you
+    and CI failed. Each phone has its own switches on top (a type off, pause, hide details).
+    Updates and Meetings are never sent to a phone. Without **Hide details** on the phone, a
+    notification's title and text pass through MasterDeck's server and Apple's or Google's push
+    service to reach it. A permission prompt can be allowed or denied from the phone's notification.
   - Needs you off for Session needs input or CI failed leaves those items out of the list (and the
     dock badge, and the web app) without closing them: switched on again, they are back as they
     were. New item in Needs you is always listed. Needs you on for an event (Session finished, PR

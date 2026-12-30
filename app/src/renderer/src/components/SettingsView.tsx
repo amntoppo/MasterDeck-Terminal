@@ -178,7 +178,7 @@ export function SettingsView({
         </Field>
       </>
     ),
-    notifications: <NotificationsPanel settings={s} save={put} />,
+    notifications: <NotificationsPanel settings={s} save={put} mobilePush={state?.mobilePush ?? 0} signedIn={state?.account?.kind === 'signedIn'} />,
     alerts: (
       <>
         <Field label="Dock badge" hint="The Needs-you count on the dock icon.">

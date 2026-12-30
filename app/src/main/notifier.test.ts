@@ -35,8 +35,8 @@ describe('Notifier', () => {
 
   it('does not add an inbox item to Needs you again', () => {
     const { notifier, sent } = setup()
-    expect(notifier.dispatch('ci-failed', note({ itemId: 'offer:x' }))).toEqual(['system'])
-    expect(sent.map((s) => s[0])).toEqual(['system'])
+    expect(notifier.dispatch('ci-failed', note({ itemId: 'offer:x' }))).toEqual(['system', 'mobile'])
+    expect(sent.map((s) => s[0])).toEqual(['system', 'mobile'])
   })
 
   it('pause stops the system channel only', () => {
@@ -58,10 +58,11 @@ describe('Notifier', () => {
 
   it('a test goes through every available channel, paused or not', () => {
     const { notifier, sent } = setup({ notifyPaused: true })
-    expect(notifier.test()).toEqual(['system', 'needsYou'])
+    expect(notifier.test()).toEqual(['system', 'needsYou', 'mobile'])
     expect(sent.map((s) => [s[0], s[1]])).toEqual([
       ['system', 'test'],
       ['needsYou', 'test'],
+      ['mobile', 'test'],
     ])
   })
 

@@ -53,6 +53,10 @@ export const clean = (max: number) => z.string().max(max).refine(noControl, NO_C
 /** Text that reaches a session: no slash commands, no shell escapes, no control characters. */
 export const noEscape = text.refine((s) => !/^\s*[/!]/.test(s), { message: 'may not start with / or !' }).refine(noControl, NO_CONTROL)
 
+/** `notify`: the longest title and body of a notification for a phone. */
+export const NOTIFY_TITLE_MAX = 200
+export const NOTIFY_BODY_MAX = 1000
+
 export const INBOX_ACTIONS = ['reply', 'option', 'menu', 'continue', 'compact', 'approve', 'reject', 'send'] as const
 
 /** The shapes MasterDeck's answerMenu takes. */
@@ -355,6 +359,25 @@ export const DesktopMsg = z.discriminatedUnion('t', [
   /** Read-only share links (2026-12-27): a sealed frame for one viewer, and the Mac ending one viewer's connection. */
   z.object({ t: z.literal('shareFrame'), s: viewerId, d: frameData }),
   z.object({ t: z.literal('shareClose'), s: viewerId }),
+  /**
+   * A notification for the account's phones (2026-12-30), sent only when the server said a phone takes them
+   * (`phones`). The Mac decides what is sent; the server applies each phone's own switches and passes it on
+   * through the push service. A repeated `id` is dropped. `type` is the Mac's notification type.
+   */
+  z.object({
+    t: z.literal('notify'),
+    id: z.string().min(1).max(100),
+    type: z.string().regex(/^[a-z][a-z0-9-]{0,39}$/),
+    title: clean(NOTIFY_TITLE_MAX),
+    body: z.string().max(NOTIFY_BODY_MAX),
+    sessionKey: key.optional(),
+    itemId: z.string().min(1).max(100).optional(),
+    url: z.string().max(500).regex(/^https:\/\//).optional(),
+    /** The count of open Needs-you items. */
+    badge: z.number().int().min(0).max(999).optional(),
+    /** A permission prompt: the menu's question as `inbox.act` wants it, and the options that allow and deny. */
+    permission: z.strictObject({ question: z.string().min(1).max(1500), allow: z.number().int().min(0).max(8), deny: z.number().int().min(0).max(8) }).optional(),
+  }),
 ])
 export type DesktopMsg = z.infer<typeof DesktopMsg>
 
@@ -370,6 +393,11 @@ export type LiveClient = z.infer<typeof LiveClient>
 
 export type ServerToDesktop =
   | { t: 'welcome'; pending: Command[]; user?: { id: string; email: string } }
+  /**
+   * Protocol 3 (2026-12-30): how many of the account's phones take push notifications, sent after welcome and on
+   * every change. A Mac sends `notify` only while it is above zero: an older server never sends this.
+   */
+  | { t: 'phones'; push: number }
   | { t: 'command'; cmd: Command }
   | { t: 'items'; items: ExternalItem[] }
   | { t: 'pong' }

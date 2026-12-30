@@ -8,6 +8,21 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Mobile push (#223): open points (2026-12-30)
+
+- **Never sent to a real phone**: the message, CloudSync's gate and the phone client are tested;
+  `sendMobile` (the glue in `main/index.ts`) has no test, and no push went through the real line.
+- **Allow / Deny needs the menu read first**: a permission prompt's note has buttons only when the
+  session's menu is known in the state that adds the item (a prompt MasterDeck's hook holds). A prompt
+  read off the screen starts as a plain item and becomes a menu on the same id, so no second note
+  goes out and the phone opens the item instead. The upgrade: a follow-up note when that happens.
+- **A phone hides details by default**, so the buttons show only after the user turns that off there.
+- **Hide details is applied by the server**, so the text still leaves the Mac: the upgrade is the
+  Mac leaving it out when every phone hides details.
+- **The Phones list and the column's note were not looked at on screen** (the Account panel is the
+  window's only, so the web preview does not show it).
+- **Send test** on the Mac also sends a test to the phones.
+
 ## Reading a session's turns remotely (#222): open points (2026-12-30)
 
 - **Not checked against a real remote client**: the reader was run on a real transcript (read
