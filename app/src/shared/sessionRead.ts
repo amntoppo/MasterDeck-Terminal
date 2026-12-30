@@ -22,7 +22,10 @@ const cutStart = (s: string, max: number): string => (s.length > max ? `…${s.s
 // eslint-disable-next-line no-control-regex
 const oneLine = (s: string): string => s.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/\s+/g, ' ').trim()
 
-/** The field that says most about a call, per tool; else its first text value. */
+/**
+ * The field that says most about a call, per tool. A tool not listed (an MCP tool, say) gives its name only:
+ * its input could be a query or a message's text, which is more than "what it ran".
+ */
 const TOOL_FIELD: Record<string, string> = {
   Bash: 'command', Read: 'file_path', Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path',
   Grep: 'pattern', Glob: 'pattern', WebFetch: 'url', WebSearch: 'query', Agent: 'description', Task: 'description', Skill: 'skill',
@@ -32,7 +35,7 @@ const TOOL_FIELD: Record<string, string> = {
 export function toolLine(name: string, input: unknown): string {
   const i = obj(input)
   const field = TOOL_FIELD[name]
-  const said = str(field ? i[field] : '') || str(Object.values(i).find((v) => typeof v === 'string' && v.trim()))
+  const said = field ? str(i[field]) : ''
   const n = oneLine(name) || 'Tool'
   return cut(said ? `${n}: ${oneLine(said)}` : n, TOOL_LINE_MAX)
 }

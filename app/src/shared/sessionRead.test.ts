@@ -12,7 +12,9 @@ describe('toolLine', () => {
   it('names the tool and what it was run on, in one line', () => {
     expect(toolLine('Bash', { command: 'npm test\n  --run', description: 'Run tests' })).toBe('Bash: npm test --run')
     expect(toolLine('Read', { file_path: '/w/acme/src/app.ts' })).toBe('Read: /w/acme/src/app.ts')
-    expect(toolLine('Custom', { n: 1, q: 'find it' })).toBe('Custom: find it')
+    // An unknown tool's input is not shown, and neither is a known tool's other fields.
+    expect(toolLine('mcp__db__query', { n: 1, sql: 'select secret from t' })).toBe('mcp__db__query')
+    expect(toolLine('Edit', { old_string: 'password = 1' })).toBe('Edit')
     expect(toolLine('TodoWrite', { todos: [] })).toBe('TodoWrite')
     expect(toolLine('Bash', { command: 'x'.repeat(500) })).toHaveLength(TOOL_LINE_MAX)
     expect(toolLine('Bash', { command: 'a\u001b[31mb' })).toBe('Bash: a [31mb')

@@ -75,8 +75,9 @@ export class RemoteCommands {
     const p = this.checked(cmd)
       .catch((e): RemoteOutcome => ({ ok: false, message: `failed: ${String(e)}` }))
       .then((r) => {
-        // What a read returned is a conversation: it goes to the asker and is not kept in this file.
-        if (!r.transient) this.remember(cmd.id, cmd.type === 'session.read' ? { ok: false, status: 'stale', message: 'read again' } : r)
+        // A read is not remembered: what it returned is a conversation, which is not kept in this file, and it may
+        // run twice without harm. Remembering each would also push the run-once records of real commands out.
+        if (!r.transient && cmd.type !== 'session.read') this.remember(cmd.id, r)
         this.running.delete(cmd.id)
         return r
       })
@@ -214,7 +215,9 @@ export class RemoteCommands {
         // A card with no board has columns MasterDeck works out: there is nothing to write.
         if (card.derived || !card.project) return { ok: false, message: 'that ticket is not on a GitHub board, so it cannot be moved' }
         const want = cmd.args.status.trim().toLowerCase()
-        const column = st.board!.columns.find((c) => c.toLowerCase() === want)
+        // The card's own board's columns: two boards may spell a column differently.
+        const columns = st.board!.projects?.find((p) => p.key === card.project)?.columns ?? st.board!.columns
+        const column = columns.find((c) => c.toLowerCase() === want)
         if (!column) return { ok: false, message: `the board has no column "${cmd.args.status.trim()}"` }
         if (card.status === column) return { ok: true, message: `already in ${column}` }
         if (!this.deps.moveCard) return { ok: false, message: 'unsupported: card.move' }
