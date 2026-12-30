@@ -250,6 +250,11 @@ export function fixtureState(noBoard = false): AppState {
       { id: 'team-ops', name: 'acme ops', role: 'member', sharePresence: false },
     ],
     teamHidden: [],
+    // Read-only share links (#214): two open links, one being watched.
+    shares: [
+      { id: 'previewshare0000000001', sessionKey: SESSIONS[0].key, name: SESSIONS[0].name, createdAt: Date.now() - 20 * 60_000, expiresAt: Date.now() + 23 * 3_600_000, viewers: 2 },
+      { id: 'previewshare0000000002', sessionKey: SESSIONS[1].key, name: SESSIONS[1].name, createdAt: Date.now() - 3 * 3_600_000, expiresAt: Date.now() + 40 * 60_000, viewers: 0 },
+    ],
     sessionGroups: {
       groups: [
         { id: 'g00000001', name: 'Web' },

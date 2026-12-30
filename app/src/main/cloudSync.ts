@@ -58,6 +58,8 @@ export interface CloudSyncOpts {
   onTeams?: (t: TeamInfo[] | null) => void
   /** The server stored none of the presence it was sent: send the set again later. */
   onPresenceRetry?: () => void
+  /** shareOpen / shareFrame / shareClose / shareRevoked, for the share bridge (#214). */
+  onShare?: (m: Extract<ServerToDesktop, { t: 'shareOpen' | 'shareFrame' | 'shareClose' | 'shareRevoked' }>) => void
 }
 
 const CLIENTS_MAX = 50
@@ -152,6 +154,11 @@ export class CloudSync {
       this.debounce = null
       this.flush()
     }, this.o.debounceMs ?? 1000)
+  }
+
+  /** A sealed frame for one viewer of a share link, or the end of that viewer's connection (#214). */
+  sendShare(m: Extract<DesktopMsg, { t: 'shareFrame' | 'shareClose' }>): boolean {
+    return this.send(m)
   }
 
   /** This Mac's Board presence, the whole set (#143). False when the line is not up. */
@@ -442,6 +449,12 @@ export class CloudSync {
       case 'browserReveal':
       case 'browserRevoked':
         this.o.onBrowser?.(m)
+        return
+      case 'shareOpen':
+      case 'shareFrame':
+      case 'shareClose':
+      case 'shareRevoked':
+        this.o.onShare?.(m)
         return
       case 'error':
         this.o.log?.(`remote: ${m.code}: ${m.message}`)

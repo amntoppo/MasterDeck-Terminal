@@ -11,6 +11,12 @@ export function remoteUrl(env: Record<string, string | undefined>): string {
   return validBackendUrl(env.MASTERDECK_REMOTE_URL) ?? DEFAULT_REMOTE_URL
 }
 
+export const DEFAULT_WEB_URL = 'https://app.masterdeck.dev'
+/** The web app's address, for links MasterDeck makes to it (share links, #214). `MASTERDECK_WEB_URL` only for a local test. */
+export function webAppUrl(env: Record<string, string | undefined>): string {
+  return validBackendUrl(env.MASTERDECK_WEB_URL) ?? DEFAULT_WEB_URL
+}
+
 /** A backend address MasterDeck may talk to (https, or http on localhost), trailing slashes cut; else null. */
 export function validBackendUrl(raw: string | undefined): string | null {
   const v = (raw ?? '').trim().replace(/\/+$/, '')

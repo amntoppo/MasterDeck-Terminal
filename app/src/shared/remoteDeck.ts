@@ -227,6 +227,11 @@ export const DECK_ACCESS: Record<keyof DeckApi, Access> = {
   teamAct: invoke(CH.teamAct),
   teamPresence: invoke(CH.teamPresence),
   teamHide: invoke(CH.teamHide),
+  // Read-only share links (#214): a link (it holds the key) is made and read on the Mac only; ending one is fine from anywhere.
+  shareCreate: blocked,
+  shareLink: blocked,
+  shareRevoke: invoke(CH.shareRevoke),
+  shareRevokeAll: invoke(CH.shareRevokeAll),
   sharedPrAct: invoke(CH.sharedPrAct),
   sharedPrLog: invoke(CH.sharedPrLog),
   sessionGroupsAct: invoke(CH.sessionGroupsAct),
