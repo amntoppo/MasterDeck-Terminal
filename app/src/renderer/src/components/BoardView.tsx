@@ -108,6 +108,8 @@ import type { ResumeTarget } from "@shared/resumeOpen";
 import { chipKey, type TeamChip } from "@shared/teamPresence";
 import { useTeamChips } from "../teamChips";
 import { TeamChips } from "./TeamChips";
+import { TeamBoard } from "./TeamBoard";
+import type { TeamGroup } from "@shared/teamBoard";
 
 interface Props {
   state: AppState;
@@ -236,6 +238,11 @@ export function BoardView({
   onNote,
 }: Props) {
   const now = useNow(15_000);
+  // The Team view (#143): the teams' work across every board here, in place of the tab's columns.
+  const inTeam = (state.teams?.length ?? 0) > 0 && can("teamPresence");
+  const [teamOn, setTeamOn] = useState<boolean>(() => load<boolean>("boardTeamView", false));
+  const [teamGroup, setTeamGroup] = useState<TeamGroup>(() => (load<string>("boardTeamGroup", "person") === "state" ? "state" : "person"));
+  const teamMode = inTeam && teamOn;
   const [refreshing, setRefreshing] = useState(false);
   // Drag and drop: a card shows in its new column at once; this is dropped when GitHub confirms or fails.
   // By ticketKey: two repos can each have a #12.
@@ -474,7 +481,7 @@ export function BoardView({
     () => (shown?.cards ?? []).map((c) => ({ repo: fullRepo(c.repo).toLowerCase(), number: c.number })).filter((t) => t.repo.includes("/")),
     [shown],
   );
-  const teamChips = useTeamChips((state.teams?.length ?? 0) > 0 && can("teamPresence"), teamTickets);
+  const teamChips = useTeamChips(inTeam && !teamMode, teamTickets);
 
   // A refresh that rejects must not leave the tab on "Loading board…".
   const refresh = () => whileBusy(setRefreshing, () => deck().refresh());
@@ -957,9 +964,11 @@ export function BoardView({
             </select>
           )}
           <span className="muted">
-            {b && shown
-              ? `${shown.cards.length} of ${b.cards.length} issues`
-              : ""}
+            {teamMode
+              ? ""
+              : b && shown
+                ? `${shown.cards.length} of ${b.cards.length} issues`
+                : ""}
           </span>
           {state.boardError && (
             <span className="board-error" title={state.boardError}>
@@ -969,6 +978,19 @@ export function BoardView({
             </span>
           )}
           <span style={{ flex: 1 }} />
+          {inTeam && (
+            <button
+              className={`btn ${teamMode ? "on" : ""}`}
+              aria-pressed={teamMode}
+              onClick={() => {
+                save("boardTeamView", !teamOn);
+                setTeamOn(!teamOn);
+              }}
+              title="Who on your teams is working on what, across your boards"
+            >
+              Team
+            </button>
+          )}
           {moveMsg && <span className="muted">{moveMsg}</span>}
           {!worked && (
             <button
@@ -997,6 +1019,18 @@ export function BoardView({
             {loading ? "Refreshing…" : "Refresh"}
           </button>
         </header>
+        {teamMode ? (
+          <TeamBoard
+            state={state}
+            now={now}
+            group={teamGroup}
+            onGroup={(g) => {
+              save("boardTeamGroup", g);
+              setTeamGroup(g);
+            }}
+            onOpenSession={onOpenSession}
+          />
+        ) : (<>
         <ViewTabs
           tabs={multi ? tabs.map((t) => ({ ...t, badge: tabAccount(t, logins) ?? primary ?? undefined })) : tabs}
           activeId={tab.id}
@@ -1290,6 +1324,7 @@ export function BoardView({
             })}
           </div>
         )}
+        </>)}
         {pendingMove && (
           <div className="move-confirm">
             Move {ticketLabel(pendingMove.card.repo, pendingMove.card.number)}{" "}

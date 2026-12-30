@@ -2022,6 +2022,19 @@ ticket are never shown.
 Teams need a signed-in account with Remote on. You can be in up to 10 teams, each with up to 50
 people. You only see teammates on tickets your own Board shows.
 
+### The Team view
+
+**Team** in the Board's header shows your teams' work in one place instead of the tab's columns:
+
+- **By person:** a column for you and one per teammate, with the tickets each has a session on,
+  whether it is working, waiting for a reply or idle, and since when.
+- **By state:** Working, Waiting for a reply and Idle, each ticket listing everyone on it.
+
+A click on a ticket you have a session on opens that session; on another it opens the issue on
+GitHub. It shows tickets that are on your boards (any tab, any account, and the repositories a
+tab has read); a teammate's ticket that is on none of them is not shown. Teammates appear when
+they share with the team. The button shows only when you are in a team.
+
 ## Share a session read-only
 
 Show someone a session while it works, without giving them a way to touch it.

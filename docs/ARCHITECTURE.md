@@ -1114,6 +1114,28 @@ web app (it is the user's own approved browser, and the calls go out from the Ma
 preview has a stand-in server (`previewTeams`). The design and the server side are in the backend
 repository (`docs/superpowers/specs/2026-12-24-teams-board-presence-design.md`).
 
+#### The Board's Team view
+
+**Team** in the Board's header (shown to someone in a team) replaces the tab's columns with the
+teams' work: a column per person (the user first) or per state (Working, Waiting for a reply,
+Idle), a card per ticket with who is on it, its state and time, and its column on the user's own
+board. The pure part is `shared/teamBoard.ts`: `teamTickets` (what is asked), `myTickets` (the
+user's own running linked sessions, by the same `presenceState` as what is published) and
+`teamBoard` (the columns; a teammate in two of the user's teams is one person). The component is
+`renderer/.../TeamBoard.tsx`; the toggle and the grouping are kept per device (`boardTeamView`,
+`boardTeamGroup` in localStorage).
+
+Nobody publishes anything new for it and the server is unchanged: it asks the same presence read
+(`useTeamPresence`, which also says whether the read is loading or failed) for the user's own
+linked tickets and every ticket this Mac knows (all cards of `state.board` and `state.repoView`)
+instead of the tab's cards on screen. So the read names more tickets than before. One read takes
+500: with more, the user's own go first and finished columns last, and the view says how many
+were not asked about. So a teammate's ticket that
+is on none of the user's boards is not shown, and the view says so: the read answers only for
+tickets the reader names, which is the rule the presence design set. A whole-team read (every
+ticket a teammate is on, known here or not) would be a server change and a change of that rule.
+Read only: a click on a card with the user's own session opens it, another opens the issue.
+
 ### Share a session read-only with a link (issue #214)
 
 Right-click a session → **Share read-only…** makes a link (`https://app.masterdeck.dev/share/<id>#<key>`)

@@ -2534,6 +2534,20 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .team-chip.more { color: var(--muted); padding: 1px 6px; }
 .team-chip-text { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 
+/* The Board's Team view (#143): a column per person or per state. */
+.team-board-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.team-board-bar .seg { flex: none; }
+.team-board-bar .seg button { flex: none; white-space: nowrap; }
+.team-board-bar .muted { color: var(--muted); min-width: 0; }
+.team-board .board-col.you { border-color: var(--accent); }
+.team-board .bcard { cursor: pointer; }
+.team-col-sub { padding: 0 12px 8px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-status { font-size: 10.5px; color: var(--muted); border: 1px solid var(--line-2); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+.team-people { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--line); padding-top: 6px; }
+.team-person { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.team-person-text { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.team-none { font-size: 12px; padding: 4px 4px 0; }
+
 /* Read-only share links (#214): the dialog and Settings → Team → Shared sessions. */
 .share-dialog select { width: 100%; }
 .share-dialog input[readonly] { width: 100%; font-size: 11.5px; }

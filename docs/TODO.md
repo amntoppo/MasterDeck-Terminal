@@ -64,6 +64,23 @@ fixes it, and move the item here to "Recently done".
   of #143 (#215) may want that.
 - No scrollback for a viewer beyond what the Mac's mirror holds, and none from before they joined.
 
+## The Board's Team view: open points (2026-12-30)
+
+- **Not checked:** the loading and failed-read lines on screen (the preview answers at once), the Electron window, real teammates' presence (the web preview's fixture only),
+  the web app over the bridge, a phone, Windows.
+- It shows only tickets this Mac knows (its boards and read repositories). Showing everything a
+  teammate is on needs a whole-team read on the server, which changes the presence rule ("only
+  for tickets the reader names"): a decision first.
+- More than 500 known tickets: the rest are not asked about (the user's own first, finished
+  columns last; the view says how many). A second read would cover them.
+- From the review, not fixed: the sprint picker, Summary and New ticket stay in the header in Team
+  mode and act on the hidden tab; toggling loses the columns' scroll position; after leaving Team
+  mode the cards' chips are the old ones until the next read answers; a session hidden from the
+  team shows in the user's own column with no mark.
+- `shareBridge.test.ts` "never attaches to a session that is not running" failed once in a full
+  run and passed alone (timing).
+- Cards are read only: no Start a session, Assign or hand-over from the view.
+
 ## Teams and Board presence (#143): open points (2026-12-24)
 
 - **Not checked on real machines.** Two Macs, two real accounts, a real invite mail, the chips on
