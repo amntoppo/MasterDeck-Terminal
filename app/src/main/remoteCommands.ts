@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { AssignRequest, QueueEdit } from '@shared/ipc'
 import { MASTER_NAME } from '@shared/derive'
-import { CommandInput, type Command, type CommandResult } from '@shared/remote'
+import { CommandInput, type Command, type CommandResult, type SessionRead } from '@shared/remote'
 import type { Ticket } from '@shared/ticket'
 import { isNotTrusted, remoteTrustMessage } from '@shared/trust'
 import type { AppState, CliResult, DraftAssign, Session } from '@shared/types'
@@ -28,6 +28,8 @@ export interface RemoteDeps {
   isMulti(): boolean
   /** The logins in the config. */
   configLogins(): string[]
+  /** The session's last turns from its transcript; null when it has none to read. Absent: this build cannot read. */
+  readTurns?(s: Session, turns: number): SessionRead | null
 }
 
 /** `transient`: not a final answer (MasterDeck is still loading); the caller runs it again later. */
@@ -71,7 +73,8 @@ export class RemoteCommands {
     const p = this.checked(cmd)
       .catch((e): RemoteOutcome => ({ ok: false, message: `failed: ${String(e)}` }))
       .then((r) => {
-        if (!r.transient) this.remember(cmd.id, r)
+        // What a read returned is a conversation: it goes to the asker and is not kept in this file.
+        if (!r.transient) this.remember(cmd.id, cmd.type === 'session.read' ? { ok: false, status: 'stale', message: 'read again' } : r)
         this.running.delete(cmd.id)
         return r
       })
@@ -202,6 +205,13 @@ export class RemoteCommands {
         if (!s || s.state === 'done') return { ok: false, message: 'session not found' }
         if (s.name === MASTER_NAME) return { ok: false, message: MASTER_MSG }
         return this.deps.setManualStatus(cmd.args.key, cmd.args.status)
+      }
+      case 'session.read': {
+        const s = session(cmd.args.key)
+        if (!s) return { ok: false, message: 'session not found' }
+        const read = this.deps.readTurns?.(s, cmd.args.turns) ?? null
+        if (!read || !read.turns.length) return { ok: false, message: `${s.name} has nothing to read yet` }
+        return { ok: true, message: `${read.turns.length} turn${read.turns.length === 1 ? '' : 's'}`, data: read }
       }
       default:
         return { ok: false, message: `unsupported: ${(cmd as { type: string }).type}` }

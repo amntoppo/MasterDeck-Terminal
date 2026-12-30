@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -269,5 +269,28 @@ describe('RemoteCommands fix round 1', () => {
     expect(await rc.run(cmd({ type: 'session.setStatus', args: { key: 'old', status: 'x' } }))).toEqual({ ok: false, message: 'session not found' })
     expect(d.setManualStatus).not.toHaveBeenCalled()
     expect(await rc.run(cmd({ type: 'session.setStatus', args: { key: 'a', status: 'x' } }))).toMatchObject({ ok: true })
+  })
+
+  it('session.read gives the turns to the asker and keeps none of them', async () => {
+    const read = { key: 'a', turns: [{ role: 'user' as const, at: 1, text: 'Add a limit.', tools: [] }], more: false }
+    const d = deps(st([sess('a', 'working')]), { readTurns: vi.fn(() => read) })
+    const f = file()
+    const rc = new RemoteCommands(d, f)
+    const c = cmd({ type: 'session.read', args: { key: 'a' } })
+    expect(await rc.run(c)).toEqual({ ok: true, message: '1 turn', data: read })
+    expect(d.readTurns).toHaveBeenCalledWith(expect.objectContaining({ key: 'a' }), 20)
+    expect(readFileSync(f, 'utf8')).not.toContain('Add a limit')
+    // Sent again, it is not read again and the stored answer has no turns.
+    expect(await rc.run(c)).toMatchObject({ ok: false, status: 'stale' })
+    expect(d.readTurns).toHaveBeenCalledTimes(1)
+  })
+
+  it('session.read: no session, no transcript, a build that cannot read', async () => {
+    const d = deps(st([sess('a', 'idle')]), { readTurns: vi.fn(() => null) })
+    const rc = new RemoteCommands(d, file())
+    expect(await rc.run(cmd({ type: 'session.read', args: { key: 'gone' } }))).toEqual({ ok: false, message: 'session not found' })
+    expect(await rc.run(cmd({ type: 'session.read', args: { key: 'a' } }))).toEqual({ ok: false, message: 'a has nothing to read yet' })
+    expect(await rc.run(cmd({ type: 'session.read', args: { key: 'a', turns: 500 } }))).toEqual({ ok: false, message: 'bad command' })
+    expect(await new RemoteCommands(deps(st([sess('a', 'idle')])), file()).run(cmd({ type: 'session.read', args: { key: 'a' } }))).toMatchObject({ ok: false })
   })
 })

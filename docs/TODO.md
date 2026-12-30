@@ -8,6 +8,16 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Reading a session's turns remotely (#222): open points (2026-12-30)
+
+- **Not checked against a real remote client**: the reader was run on a real transcript (read
+  only) and through `RemoteCommands` in tests; no command came over the real line.
+- **Only the transcript's last 8 MB is read.** A session whose last turns hold very large tool
+  results gives fewer turns than asked (`more` is true). ponytail: an index like `VizIndex` would
+  page backwards; worth it only if a reader wants older turns.
+- **A turn's images and attachments are left out**, and a question asked with a menu is not in
+  the transcript until it is answered (Needs you shows it).
+
 ## Hand over a session (#215): open points (2026-12-30)
 
 - **Not checked:** two real machines, two Claude accounts (a transcript holds signed thinking

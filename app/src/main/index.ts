@@ -104,6 +104,7 @@ import {
 import { Superseded } from "./superseded";
 import { CloneStore } from "./clones";
 import { readTail } from "./files";
+import { sessionTurns } from "@shared/sessionRead";
 import {
   checkFirstMessage,
   cloneArgs,
@@ -2047,6 +2048,8 @@ bridge = new BrowserBridge({
   ticketAccount: (tab) => folderAccount(paths.home, tab),
   prReviewAccount: (tab) => prReviewFolderAccount(paths.home, tab),
 });
+/** How much of a transcript's end `session.read` looks at. */
+const READ_TAIL_BYTES = 8 * 1024 * 1024;
 const remoteCommands = new RemoteCommands(
   {
     // No state before the first session list: a command is answered "still loading" (retried) while it
@@ -2071,6 +2074,14 @@ const remoteCommands = new RemoteCommands(
     setManualStatus: (key, status) => sources.setManualStatus(key, status),
     isMulti: () => isMulti(getConfig()),
     configLogins: () => getConfig().accounts.map((a) => a.login),
+    // Read when asked, and only the file's end: a long session's transcript is hundreds of megabytes.
+    readTurns: (s, turns) => {
+      const path = sources.transcriptOf(s.sessionId);
+      const tail = path ? readTail(path, READ_TAIL_BYTES) : null;
+      if (!tail) return null;
+      const lines = tail.text.split("\n");
+      return sessionTurns(s.key, tail.fromStart ? lines : lines.slice(1), turns, !tail.fromStart);
+    },
   },
   join(paths.home, "remote-done.json"),
 );
