@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -269,5 +269,61 @@ describe('RemoteCommands fix round 1', () => {
     expect(await rc.run(cmd({ type: 'session.setStatus', args: { key: 'old', status: 'x' } }))).toEqual({ ok: false, message: 'session not found' })
     expect(d.setManualStatus).not.toHaveBeenCalled()
     expect(await rc.run(cmd({ type: 'session.setStatus', args: { key: 'a', status: 'x' } }))).toMatchObject({ ok: true })
+  })
+
+  it('session.read gives the turns to the asker and keeps none of them', async () => {
+    const read = { key: 'a', turns: [{ role: 'user' as const, at: 1, text: 'Add a limit.', tools: [] }], more: false }
+    const d = deps(st([sess('a', 'working')]), { readTurns: vi.fn(() => read) })
+    const f = file()
+    const rc = new RemoteCommands(d, f)
+    const c = cmd({ type: 'session.read', args: { key: 'a' } })
+    expect(await rc.run(c)).toEqual({ ok: true, message: '1 turn', data: read })
+    expect(d.readTurns).toHaveBeenCalledWith(expect.objectContaining({ key: 'a' }), 20)
+    // A read is not remembered at all: the file does not grow, and the same command reads again.
+    const kept = existsSync(f) ? readFileSync(f, 'utf8') : ''
+    expect(kept).not.toContain(c.id)
+    expect(kept).not.toContain('Add a limit')
+    expect(await rc.run(c)).toMatchObject({ ok: true })
+    expect(d.readTurns).toHaveBeenCalledTimes(2)
+  })
+
+  it('session.read: no session, no transcript, a build that cannot read', async () => {
+    const d = deps(st([sess('a', 'idle')]), { readTurns: vi.fn(() => null) })
+    const rc = new RemoteCommands(d, file())
+    expect(await rc.run(cmd({ type: 'session.read', args: { key: 'gone' } }))).toEqual({ ok: false, message: 'session not found' })
+    expect(await rc.run(cmd({ type: 'session.read', args: { key: 'a' } }))).toEqual({ ok: false, message: 'a has nothing to read yet' })
+    expect(await rc.run(cmd({ type: 'session.read', args: { key: 'a', turns: 500 } }))).toEqual({ ok: false, message: 'bad command' })
+    expect(await new RemoteCommands(deps(st([sess('a', 'idle')])), file()).run(cmd({ type: 'session.read', args: { key: 'a' } }))).toMatchObject({ ok: false })
+  })
+
+  it('card.move moves a card of a GitHub board to one of its columns, and nothing else', async () => {
+    const board = { columns: ['Todo', 'In Review', 'Done'], sprint: null, cards: [
+      { number: 42, repo: null, project: 'acme/1', status: 'Todo' },
+      { number: 7, repo: 'acme/api', project: 'acme/1', status: 'Done' },
+      { number: 9, repo: null, project: null, status: 'Todo', derived: true },
+    ] }
+    const state = { ...st([]), board } as unknown as AppState
+    const d = deps(state, { moveCard: vi.fn(async () => ok('moved')) })
+    const rc = new RemoteCommands(d, file())
+    const move = (args: object) => rc.run(cmd({ type: 'card.move', args }))
+    expect(await move({ issue: 42, status: 'in review' })).toEqual({ ok: true, message: 'moved' })
+    expect(d.moveCard).toHaveBeenCalledWith({ repo: null, number: 42, project: 'acme/1' }, 'In Review')
+    expect(await move({ issue: 7, repo: 'acme/api', status: 'Done' })).toEqual({ ok: true, message: 'already in Done' })
+    expect(await move({ issue: 42, status: 'Shipped' })).toEqual({ ok: false, message: 'the board has no column "Shipped"' })
+    expect(await move({ issue: 9, status: 'Done' })).toMatchObject({ ok: false, message: expect.stringContaining('not on a GitHub board') })
+    expect(await move({ issue: 500, status: 'Done' })).toEqual({ ok: false, message: 'that ticket is not on the board' })
+    expect(d.moveCard).toHaveBeenCalledTimes(1)
+  })
+
+  it("card.move matches the column of the card's own board", async () => {
+    const board = { columns: ['In review', 'In Review', 'Done'], sprint: null,
+      projects: [{ key: 'acme/1', title: 'One', columns: ['In review', 'Done'] }, { key: 'acme/2', title: 'Two', columns: ['In Review', 'Done'] }],
+      cards: [{ number: 5, repo: null, project: 'acme/2', status: 'Done' }, { number: 6, repo: null, project: 'acme/2', status: 'In Review' }] }
+    const d = deps({ ...st([]), board } as unknown as AppState, { moveCard: vi.fn(async () => ({ ok: false, message: 'GitHub said no' })) })
+    const rc = new RemoteCommands(d, file())
+    // The other board spells it "In review"; a failed move is passed on as it is.
+    expect(await rc.run(cmd({ type: 'card.move', args: { issue: 5, status: 'in review' } }))).toEqual({ ok: false, message: 'GitHub said no' })
+    expect(d.moveCard).toHaveBeenCalledWith({ repo: null, number: 5, project: 'acme/2' }, 'In Review')
+    expect(await rc.run(cmd({ type: 'card.move', args: { issue: 6, status: 'in review' } }))).toEqual({ ok: true, message: 'already in In Review' })
   })
 })

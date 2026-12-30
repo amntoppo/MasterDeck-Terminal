@@ -2,8 +2,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { AssignRequest, QueueEdit } from '@shared/ipc'
 import { MASTER_NAME } from '@shared/derive'
-import { CommandInput, type Command, type CommandResult } from '@shared/remote'
-import type { Ticket } from '@shared/ticket'
+import { CommandInput, type Command, type CommandResult, type SessionRead } from '@shared/remote'
+import { sameTicket, type Ticket } from '@shared/ticket'
 import { isNotTrusted, remoteTrustMessage } from '@shared/trust'
 import type { AppState, CliResult, DraftAssign, Session } from '@shared/types'
 
@@ -28,6 +28,10 @@ export interface RemoteDeps {
   isMulti(): boolean
   /** The logins in the config. */
   configLogins(): string[]
+  /** The Board's own status move (the `board:setStatus` handler): as the board's account, then the card noted as moved. Absent: this build cannot. */
+  moveCard?(t: Ticket & { project?: string | null }, status: string): Promise<CliResult>
+  /** The session's last turns from its transcript; null when it has none to read. Absent: this build cannot read. */
+  readTurns?(s: Session, turns: number): SessionRead | null
 }
 
 /** `transient`: not a final answer (MasterDeck is still loading); the caller runs it again later. */
@@ -71,7 +75,9 @@ export class RemoteCommands {
     const p = this.checked(cmd)
       .catch((e): RemoteOutcome => ({ ok: false, message: `failed: ${String(e)}` }))
       .then((r) => {
-        if (!r.transient) this.remember(cmd.id, r)
+        // A read is not remembered: what it returned is a conversation, which is not kept in this file, and it may
+        // run twice without harm. Remembering each would also push the run-once records of real commands out.
+        if (!r.transient && cmd.type !== 'session.read') this.remember(cmd.id, r)
         this.running.delete(cmd.id)
         return r
       })
@@ -202,6 +208,28 @@ export class RemoteCommands {
         if (!s || s.state === 'done') return { ok: false, message: 'session not found' }
         if (s.name === MASTER_NAME) return { ok: false, message: MASTER_MSG }
         return this.deps.setManualStatus(cmd.args.key, cmd.args.status)
+      }
+      case 'card.move': {
+        const card = st.board?.cards.find((c) => sameTicket(c, { repo: cmd.args.repo ?? null, number: cmd.args.issue }))
+        if (!card) return { ok: false, message: 'that ticket is not on the board' }
+        // A card with no board has columns MasterDeck works out: there is nothing to write.
+        if (card.derived || !card.project) return { ok: false, message: 'that ticket is not on a GitHub board, so it cannot be moved' }
+        const want = cmd.args.status.trim().toLowerCase()
+        // The card's own board's columns: two boards may spell a column differently.
+        const columns = st.board!.projects?.find((p) => p.key === card.project)?.columns ?? st.board!.columns
+        const column = columns.find((c) => c.toLowerCase() === want)
+        if (!column) return { ok: false, message: `the board has no column "${cmd.args.status.trim()}"` }
+        if (card.status === column) return { ok: true, message: `already in ${column}` }
+        if (!this.deps.moveCard) return { ok: false, message: 'unsupported: card.move' }
+        const r = await this.deps.moveCard({ repo: card.repo ?? null, number: card.number, project: card.project }, column)
+        return { ok: r.ok, message: r.message }
+      }
+      case 'session.read': {
+        const s = session(cmd.args.key)
+        if (!s) return { ok: false, message: 'session not found' }
+        const read = this.deps.readTurns?.(s, cmd.args.turns) ?? null
+        if (!read || !read.turns.length) return { ok: false, message: `${s.name} has nothing to read yet` }
+        return { ok: true, message: `${read.turns.length} turn${read.turns.length === 1 ? '' : 's'}`, data: read }
       }
       default:
         return { ok: false, message: `unsupported: ${(cmd as { type: string }).type}` }
