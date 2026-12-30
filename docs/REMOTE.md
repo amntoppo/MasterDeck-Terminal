@@ -145,7 +145,7 @@ WebSocket `wss://…/v1/desktop` with `Authorization: Bearer <device token>`.
 thing the user wrote (`isUserWords`: nothing a hook, a skill or MasterDeck typed, no compaction summary), or
 everything Claude said and ran until the user wrote again: its text and one line per tool call
 (`toolLine`: the tool and its command, file or pattern), never a tool's output, never a subagent's
-lines. Limits: 4,000 characters a turn (a long reply keeps its end), 30 tool lines of 160
+lines. Limits: 4,000 characters a turn (a long reply keeps its end), the last 30 tool lines, 160
 characters, 150,000 characters in all (older turns go first; `more` says so). The turns are not
 kept: `remote-done.json` stores the command as done without them, and the server passes them on
 once without storing them. master-agent can be read like any session (reading controls nothing).

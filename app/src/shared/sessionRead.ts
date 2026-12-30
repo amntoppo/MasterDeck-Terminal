@@ -81,8 +81,9 @@ export function sessionTurns(key: string, lines: string[], max: number, cutShort
           t.text = cutStart(t.text ? `${t.text}\n\n${str(b.text).trim()}` : str(b.text).trim(), TURN_TEXT_MAX)
         } else if (b.type === 'tool_use') {
           const t = assistant(at)
-          if (t.tools.length < TURN_TOOLS_MAX) t.tools.push(toolLine(str(b.name), b.input))
-          else if (t.tools.length === TURN_TOOLS_MAX) t.tools.push('…')
+          // Like the text, a long run keeps its end: the first line then says earlier calls were left out.
+          t.tools.push(toolLine(str(b.name), b.input))
+          if (t.tools.length > TURN_TOOLS_MAX + 1) t.tools.splice(0, t.tools.length - TURN_TOOLS_MAX, '…')
         }
       })
     }
