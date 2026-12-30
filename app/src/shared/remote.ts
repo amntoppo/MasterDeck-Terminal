@@ -358,6 +358,11 @@ export type ServerToDesktop =
   | { t: 'shareFrame'; s: string; d: string }
   | { t: 'shareClose'; s: string }
   | { t: 'shareRevoked'; share: string }
+  /**
+   * Hand-overs (2026-12-30): something changed in the hand-overs to or from this account (an offer
+   * came, one was accepted, declined, cancelled or ran out). It says nothing more: the Mac reads `GET /v1/handovers`.
+   */
+  | { t: 'handovers' }
 
 export const ClientMsg = z.discriminatedUnion('t', [z.object({ t: z.literal('resync') })])
 export type ClientMsg = z.infer<typeof ClientMsg>
@@ -404,6 +409,66 @@ export interface ShareRow {
   id: string
   createdAt: number
   expiresAt: number
+}
+
+/**
+ * Hand over a session to a teammate (2026-12-30). The conversation travels as one sealed package the
+ * server stores and cannot read: `blob` (AES-256-GCM under a random content key) and a small `card`
+ * (the same key) that says what is offered. The content key is wrapped once for each of the
+ * receiving teammate's Macs, to the hand-over public key that Mac registered.
+ */
+export const HANDOVER_ID_RE = /^[A-Za-z0-9_-]{22}$/
+/** The sealed package at most (bytes), and the sealed card (base64url characters). */
+export const HANDOVER_MAX_BYTES = 32 * 1024 * 1024
+export const HANDOVER_CARD_MAX = 8192
+/** An offer waits this long for its pickup. */
+export const HANDOVER_TTL_S = 7 * 86_400
+/** Offers one account may have waiting, and may make in a day. */
+export const HANDOVERS_OPEN_MAX = 5
+export const HANDOVERS_PER_DAY = 20
+/** Macs of one teammate a package is wrapped for. */
+export const HANDOVER_DEVICES_MAX = 5
+const b64u = (max: number) => z.string().regex(/^[A-Za-z0-9_-]+$/).max(max)
+/** The content key for one Mac: an ephemeral P-256 key and the key sealed under ECDH + HKDF + AES-GCM. */
+export const HandoverWrap = z.strictObject({ deviceId: z.string().min(1).max(100), e: z.string().regex(PUBKEY_RE), w: b64u(200) })
+export type HandoverWrap = z.infer<typeof HandoverWrap>
+export const HandoverKeyInput = z.strictObject({ publicKey: z.string().regex(PUBKEY_RE) })
+export const HandoverInput = z.strictObject({
+  teamId: z.string().min(1).max(100),
+  to: z.string().min(1).max(100),
+  card: b64u(HANDOVER_CARD_MAX),
+  wraps: z.array(HandoverWrap).min(1).max(HANDOVER_DEVICES_MAX),
+  /** The package's size in bytes, as it will be uploaded. */
+  size: z.number().int().min(1).max(HANDOVER_MAX_BYTES),
+})
+export type HandoverInput = z.infer<typeof HandoverInput>
+/** A teammate's Mac that can receive a hand-over. */
+export interface HandoverDevice {
+  deviceId: string
+  name: string
+  publicKey: string
+}
+export type HandoverState = 'offered' | 'accepted' | 'declined' | 'cancelled' | 'expired'
+/** An offer to this account, as the asking Mac gets it: `wrap` is the one for that Mac (null: made before it had a key). */
+export interface HandoverIncoming {
+  id: string
+  from: { userId: string; name: string; email: string }
+  team: { id: string; name: string }
+  card: string
+  wrap: { e: string; w: string } | null
+  size: number
+  createdAt: number
+  expiresAt: number
+}
+/** An offer this account made. Ended ones are listed for a day, so the Mac that made it hears how it ended. */
+export interface HandoverOutgoing {
+  id: string
+  to: { userId: string; name: string }
+  state: HandoverState
+  size: number
+  createdAt: number
+  expiresAt: number
+  endedAt: number | null
 }
 
 export type ServerToBrowser =

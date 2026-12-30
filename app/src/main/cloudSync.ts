@@ -60,6 +60,8 @@ export interface CloudSyncOpts {
   onPresenceRetry?: () => void
   /** shareOpen / shareFrame / shareClose / shareRevoked, for the share bridge (#214). */
   onShare?: (m: Extract<ServerToDesktop, { t: 'shareOpen' | 'shareFrame' | 'shareClose' | 'shareRevoked' }>) => void
+  /** Something changed in the hand-overs to or from this account (#215): read them. */
+  onHandovers?: () => void
 }
 
 const CLIENTS_MAX = 50
@@ -455,6 +457,9 @@ export class CloudSync {
       case 'shareClose':
       case 'shareRevoked':
         this.o.onShare?.(m)
+        return
+      case 'handovers':
+        this.o.onHandovers?.()
         return
       case 'error':
         this.o.log?.(`remote: ${m.code}: ${m.message}`)

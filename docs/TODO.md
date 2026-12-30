@@ -8,6 +8,26 @@ Each open item below is also a GitHub issue with code pointers, approach and acc
 [issues #4–#64](https://github.com/amntoppo/MasterDeck-Terminal/issues). Close the issue in the PR that
 fixes it, and move the item here to "Recently done".
 
+## Hand over a session (#215): open points (2026-12-30)
+
+- **Not checked:** two real machines, two Claude accounts (a transcript holds signed thinking
+  blocks: whether another account's API takes them is unknown), a real `claude --bg --resume
+  --fork-session` of an imported transcript, the dialogs in the Electron window, the GitHub assign.
+- Uncommitted work does not travel (a patch or a WIP commit could), and the receiver checks the
+  branch out by hand.
+- The sender's GitHub assignment is left as it is; only the receiver is assigned.
+- The server hands out the hand-over public keys: a server that lied about a teammate's key could
+  read a package made after the lie. A fingerprint to compare by hand is not built.
+- A conversation over 200 MB raw or 32 MB packed is refused; nothing trims it.
+- Subagents' transcripts, notes, the queue, held messages and PR watches stay on the first Mac.
+- An offer shows in Needs you as a notice that points to Settings → Team; it has no Accept of its own.
+- If the receiver's start succeeded and the sender cancelled in the same moment, both sessions run.
+- From the review (2026-12-30), not fixed: a session resumed before the offer may keep a ticket link
+  under an older id (only the id at the offer and the current one are unlinked); the download's size
+  cap applies after the body is buffered when the server sends no length; reading, deflating and
+  checking a large conversation runs on the main process and can freeze the window for seconds; an
+  offer is not signed by its sender, so the server could forge one "from" a teammate.
+
 ## Share a session read-only (#214): open points (2026-12-27)
 
 - **Not checked:** the installed app (the dialog's Create link and Copy in the Electron window,

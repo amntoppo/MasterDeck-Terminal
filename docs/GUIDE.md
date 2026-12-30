@@ -2041,6 +2041,31 @@ anything: the page has no input and the Mac accepts none from it.
   again by itself.
 - You can make up to 20 links. Making one needs the Mac's window; the web app can list and revoke.
 
+## Hand over a session to a teammate
+
+Right-click a running session → **Hand over…** (on the Mac, when you are in a team). Pick the
+teammate. The dialog says what travels: the conversation, the session's name and model, and its
+ticket. It also says what does not: uncommitted files, and commits you have not pushed. Commit and
+push first if your teammate needs them.
+
+- **The whole conversation travels.** Anything in it (file contents, paths, a token that was
+  printed) will be readable by your teammate. It is sealed for their Macs; MasterDeck's server
+  stores it and cannot read it.
+- **Nothing starts until they accept.** Your teammate sees the offer in Needs you and in Settings →
+  Team → **Hand-overs**: who it is from, the session, the ticket and the size. **Accept…** asks for
+  the folder to start in (the repository's checkout when MasterDeck finds one) and starts a session
+  there that continues your conversation, in the default permission mode. The ticket is linked to
+  it and assigned to them.
+- **Your session keeps running until theirs has started.** Then it is stopped here, its ticket link
+  is dropped, and Needs you says so. If they decline, or do not pick it up within 7 days, nothing
+  happens to your session. **Cancel** in Settings → Team → Hand-overs withdraws an offer.
+- **Accepting:** the conversation was written on someone else's machine and acts with your rights
+  on yours. Accept only from a teammate you trust. The folder must be one Claude Code already
+  trusts (open Claude there once if it is not). Check the branch out yourself: only its name
+  travels.
+- Limits: 32 MB packed, 5 offers waiting, a teammate needs MasterDeck signed in with Remote on on
+  at least one Mac. Not from the web app.
+
 ## Several GitHub accounts
 
 For people who work for more than one organization with different GitHub accounts. Each account

@@ -396,6 +396,17 @@ any closes that connection. Close codes on the viewer's socket: 4003 revoked, 40
 Mac or the limits, 4010 expired, 4011 too many viewers. The page closes its socket on `pagehide`:
 a page kept in the browser's back/forward cache would otherwise hold one of the link's five places.
 
+### Hand-overs (#215)
+
+REST only, as the Mac's account (device token): `PUT /v1/handover/key`, `GET
+/v1/teams/:id/members/:userId/handover-keys`, `POST /v1/handovers`, `PUT` and `GET
+/v1/handovers/:id/blob`, `GET /v1/handovers`, `POST …/accept`, `POST …/decline`, `DELETE
+/v1/handovers/:id` (`HandoverClient` in `main/handovers.ts`). The line carries one message,
+`{t: 'handovers'}`: something changed, read the list (`CloudSync.onHandovers`). The package is
+sealed before it leaves the Mac (ARCHITECTURE "Hand over a session to a teammate"); the server
+cannot read the conversation, the session's name or its ticket. Against a server without
+hand-overs (404 on the list) nothing more is asked until the next connection.
+
 ## 4. The web app (app.masterdeck.dev)
 
 - Source: `app/src/web/` (`index.html` with a strict CSP; `main.tsx` mounts `Gate`; `web.css`)

@@ -17,6 +17,7 @@ import type { UpdateState } from '@shared/updates'
 import { UpdatesPanel } from './Updates'
 import { TeamPanel } from './TeamPanel'
 import { SharesList } from './ShareDialog'
+import { HandoversList } from './HandoverDialog'
 
 export type SettingsSection = Section
 type Section = 'account' | 'team' | 'general' | 'notifications' | 'alerts' | 'sessions' | 'meetings' | 'hooks' | 'remote' | 'keys' | 'updates' | 'about'
@@ -112,6 +113,7 @@ export function SettingsView({
       section === 'team' && sections.some(([k]) => k === 'team') ? (
         <>
           <TeamPanel state={state} onAccount={() => setSection('account')} onRemote={() => setSection('remote')} />
+          <HandoversList state={state} />
           <SharesList state={state} />
         </>
       ) : null,
