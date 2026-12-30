@@ -464,14 +464,14 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
-- **Hand over a session to a teammate (#215, part 3 of #143)** is built on branch
-  `215-handover-session` (draft PR, not merged, **not installed**, nothing deployed; the backend's
-  half is its branch `215-handover`, with migration 0010 and a new R2 bucket). Right-click →
+- **Hand over a session to a teammate (#215, part 3 of #143)** is merged to `main` (PR #226,
+  2026-12-30; the local app is not rebuilt, it gets it as an update); the backend's half is
+  deployed (migration 0010, the R2 bucket for packages). Right-click →
   **Hand over…** offers the session's conversation and ticket to a teammate, sealed for their
   Macs; their MasterDeck starts a session from it once they accept and pick a folder, and only
   then is the original stopped (ARCHITECTURE "Hand over a session to a teammate", REMOTE
-  "Hand-overs", GUIDE). It needs the backend deployed first.
-  Checked: typecheck, vitest (287 files passed, 2 skipped; 3832 tests passed, 5 skipped), and end
+  "Hand-overs", GUIDE).
+  Checked: typecheck, vitest (287 files passed, 2 skipped; 3837 tests passed, 5 skipped), and end
   to end on one Mac: a local backend, three accounts and a team, the real line, `HandoverClient`
   and `Handovers`, a real throwaway haiku conversation offered, accepted into another folder and
   resumed there with `--resume --fork-session` (it knew what the first was told), the ticket
@@ -479,9 +479,8 @@ buttons; it does not go through macOS window drag regions.
   refused the package, a teammate who left refused. Not checked: see TODO.
 
 - **Share a session read-only with a link (#214, part 2 of #143)** is merged to `main` (PR #219,
-  2026-12-30); the backend's half is deployed (migration 0009) and the web app serves the viewer
-  page. **Its release has not published yet**: the Auto release's macOS job found no runner and
-  was re-run. Right-click → **Share read-only…** makes a link anyone can open without signing in:
+  2026-12-30) and released as 0.9.2-beta.28; the backend's half is deployed (migration 0009) and
+  the web app serves the viewer page. Right-click → **Share read-only…** makes a link anyone can open without signing in:
   the session's terminal live, its name, state, ticket and PRs, no input; end-to-end encrypted
   with a key that is only in the link (ARCHITECTURE "Share a session read-only with a link",
   REMOTE "Share links", GUIDE).
