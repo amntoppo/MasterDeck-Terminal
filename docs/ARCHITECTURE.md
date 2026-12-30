@@ -1159,6 +1159,52 @@ The server's half and the wire messages are in the backend's docs; the viewer's 
   reconnects, and why a link is over (`revoked`, `expired`, `full`, `gone`). The terminal is xterm
   with `disableStdin`, at the session's own size, scaled down to the room there is.
 
+### Hand over a session to a teammate (issue #215)
+
+Right-click a session → **Hand over…** offers its conversation and ticket to a member of one of the
+user's teams. The teammate's MasterDeck starts a session from it once they accept and pick a
+folder; only after that is the original stopped. Design:
+`masterdeck-backend/docs/superpowers/specs/2026-12-30-hand-over-session-design.md`.
+
+- **What travels** is one payload (`HandoverPayload`, `shared/handoverWire.ts`): the session's main
+  transcript, its name, model, ticket, repository (`owner/name`), branch name, head commit, whether
+  that commit is on the remote, and the number of uncommitted files. Never the permission mode
+  (the new session starts in the default mode), uncommitted work, notes, the queue or subagents'
+  transcripts. A small `HandoverCard` (the same facts without the conversation) is what an offer
+  shows before it is accepted.
+- **Sealed for the teammate's Macs** (`shared/handoverCrypto.ts`): the deflated payload and the card
+  under a random content key (AES-256-GCM), that key wrapped once per receiving Mac (ephemeral
+  P-256 ECDH + HKDF, bound to both public keys). Each Mac has a hand-over key pair
+  (`<home>/handover-key.json`, 0600) and registers the public key at every connection. The server
+  stores the package and sees who offers to whom and how large it is, nothing else; it hands out
+  the public keys, so it is trusted for those.
+- **`Handovers` (`main/handovers.ts`)** is the whole flow, with everything that touches the machine
+  injected (`HandoverDeps`): `preview` (git facts and size for the dialog), `offer`, `cancel`,
+  `sync` (on the line's `handovers` message and at every connection: reads `GET /v1/handovers`,
+  opens new offers' cards, and acts on how the user's own offers ended), `accept`, `decline`, and
+  `onSessions` (the state callback). `handovers.json` keeps what this Mac offered and what it
+  still has to finish; never a key or conversation text.
+- **Accepting** checks the folder (absolute, exists, trusted by Claude Code: `master trust`),
+  downloads and opens the package (`cleanPayload`: every field checked, the transcript must be
+  JSON lines, the inflated size is capped), writes it to
+  `<Claude Code's projects>/<slug of the folder>/<session id>.jsonl` (never over a file), and
+  starts `claude --bg --resume <id> --fork-session -n <name>` there (the Clone command, #136) with
+  MasterDeck's own first message that says where the session is now. A start that fails removes
+  the file and leaves the offer open. Then the server is told (`accept`). When the new session is
+  listed under its own id, its ticket is linked and assigned to the user, and the imported file is
+  removed (the fork has its own copy). It is not recorded as a clone, so the conversation's
+  `pr-link` records make its PRs the new session's.
+- **The original** is touched in one place, `Handovers.finish`, when the user's own offer reads
+  `accepted`: `claude stop`, `LinkStore.unlink` (`withoutLink`), a notice; once (`done` in the
+  store). Declined, cancelled, never picked up (7 days): a notice and nothing else.
+- **In the window:** `HandoverDialog.tsx` (`HandoverDialog`, `HandoverAccept`, `HandoversList` in
+  Settings → Team), `state.handovers` (names, tickets, sizes, states), the notification type
+  `handover`. Every `handover*` method of `DeckApi` is `blocked` for the web app: it reads and
+  writes this Mac's disk and starts sessions here.
+- **What was probed** (Claude Code 2.1.358): a transcript copied into another folder's project
+  folder resumes there with the original folder gone, and `--fork-session` writes a whole new
+  transcript. Not probed: another machine, another Claude account.
+
 ### Tabs in the session list (issue #146)
 
 Named groups of sessions in the Sessions column; internally "session groups", so they never share

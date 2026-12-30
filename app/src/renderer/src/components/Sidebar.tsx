@@ -10,6 +10,7 @@ import { NewMenu, type NewAction } from "./NewMenu";
 import { StatusDialog } from "./StatusDialog";
 import { SessionMenu } from "./SessionMenu";
 import { ShareDialog } from "./ShareDialog";
+import { HandoverDialog } from "./HandoverDialog";
 import { watching } from "@shared/shareWire";
 import { attentionFor, sessionStatus } from "@shared/review";
 import { LANES, laneOf, type Lane } from "@shared/tasks";
@@ -169,6 +170,7 @@ export function Sidebar({
     null,
   );
   const [shareFor, setShareFor] = useState<Session | null>(null);
+  const [handoverFor, setHandoverFor] = useState<Session | null>(null);
   const [statusFor, setStatusFor] = useState<Session | null>(null);
   const assignTab = async (key: string, group: string | null) => {
     const s = everySession.find((x) => x.key === key);
@@ -655,10 +657,12 @@ export function Sidebar({
             onGroup={(g) => void assignTab(menu.s.key, g)}
             onClone={() => onSessionAction(menu.s, "clone")}
             onShare={() => setShareFor(menu.s)}
+            onHandover={state.teams?.length ? () => setHandoverFor(menu.s) : undefined}
             flash={flash}
           />
         )}
         {shareFor && <ShareDialog session={shareFor} state={state} onClose={() => setShareFor(null)} />}
+        {handoverFor && <HandoverDialog session={handoverFor} state={state} onClose={() => setHandoverFor(null)} />}
         {statusFor && (
           <StatusDialog
             session={statusFor}

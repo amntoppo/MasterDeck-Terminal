@@ -79,6 +79,18 @@ export function withLink(f: LinkFile, sessionId: string, t: Ticket, title: strin
   return { ...f, sessions: { ...f.sessions, [sessionId]: entry }, branches }
 }
 
+/** Without the session's link (a hand-over moved it to a teammate). Its branch entry goes only when it is that ticket's. */
+export function withoutLink(f: LinkFile, sessionId: string): LinkFile {
+  const e = f.sessions[sessionId]
+  if (!e) return f
+  const sessions = { ...f.sessions }
+  delete sessions[sessionId]
+  const branches = { ...f.branches }
+  const mine = e.repo ? `${e.repo}#${e.issue}` : e.issue
+  if (e.branch && branches[e.branch] === mine && !Object.values(sessions).some((o) => o.branch === e.branch)) delete branches[e.branch]
+  return { ...f, sessions, branches }
+}
+
 export function withPr(f: LinkFile, sessionId: string, url: string): LinkFile {
   const e = f.sessions[sessionId]
   if (!e || e.prs.includes(url) || !PR.test(url)) return f

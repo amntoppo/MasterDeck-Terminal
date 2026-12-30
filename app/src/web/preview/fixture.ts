@@ -255,6 +255,16 @@ export function fixtureState(noBoard = false): AppState {
       { id: 'previewshare0000000001', sessionKey: SESSIONS[0].key, name: SESSIONS[0].name, createdAt: Date.now() - 20 * 60_000, expiresAt: Date.now() + 23 * 3_600_000, viewers: 2 },
       { id: 'previewshare0000000002', sessionKey: SESSIONS[1].key, name: SESSIONS[1].name, createdAt: Date.now() - 3 * 3_600_000, expiresAt: Date.now() + 40 * 60_000, viewers: 0 },
     ],
+    // Hand-overs (#215): one offered to you, one you offered.
+    handovers: {
+      incoming: [
+        {
+          id: 'previewhandover0000001', from: 'Dana', fromEmail: 'dana@acme.test', team: 'acme web', size: 2_400_000, createdAt: Date.now() - 3_600_000, expiresAt: Date.now() + 6 * 86_400_000,
+          card: { v: 1, name: 'fix checkout totals', ticket: { repo: 'acme/web', number: 42 }, repo: 'acme/web', branch: '42-checkout-totals', pushed: true, dirty: 2 },
+        },
+      ],
+      outgoing: [{ id: 'previewhandover0000002', to: 'Sam', sessionKey: SESSIONS[1].key, name: SESSIONS[1].name, state: 'offered', createdAt: Date.now() - 600_000, expiresAt: Date.now() + 7 * 86_400_000 }],
+    },
     sessionGroups: {
       groups: [
         { id: 'g00000001', name: 'Web' },

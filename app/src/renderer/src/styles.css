@@ -2542,5 +2542,9 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .share-what { flex: 1 1 160px; min-width: 0; display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
 .share-what b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .share-live { color: var(--green); }
+.handover-facts, .handover-warn { margin: 4px 0 8px; padding-left: 18px; font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+.handover-warn { color: var(--amber); }
+.handover-folder { display: flex; gap: 8px; }
+.handover-folder input { flex: 1; min-width: 0; }
 .share-section { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
 .share-title { margin: 0 0 6px; font-size: 13px; }

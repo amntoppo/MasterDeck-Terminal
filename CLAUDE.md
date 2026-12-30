@@ -208,6 +208,7 @@ web tabs keep working.
 | Links in a terminal (⌘-click opens http/https in the browser, #119) | `shared/termLinks.ts` (`findUrls`, `isWebLink`), `renderer/src/termText.ts` (`logicalLine`, `cellRange`: a wrapped line read through its cells), the link provider and `linkHandler` (OSC 8) in `renderer/.../TerminalView.tsx`, `deck.openLink` (`app:openLink`, `local`: main's `shell.openExternal`, the web's `window.open`, both after `isWebLink`); `openExternal` stays https only |
 | Teams and Board presence (#143: Settings → Team, teammates on Board cards, Hide from team) | `shared/teamPresence.ts` (`presenceEntries`: the only thing that decides what leaves the Mac, `sendPlan`, `chipsByTicket`, `freshChips`, `cleanTeams`), `shared/teams.ts` (`teamRequest`, `teamOpConfirm`, `cleanTickets`), `main/teamPresence.ts` (`TeamPresencePublisher`), `main/teams.ts` (`TeamClient`: REST with the device token), `main/teamHidden.ts` (`team-hidden.json`), `CloudSync.sendPresence` / `onTeams` / `onPresenceRetry`, the state callback and `CH.team*` in `main/index.ts`, `state.teams` / `teamHidden`, `renderer/src/teamChips.ts` (`useTeamChips`, once a minute while the Board shows), `renderer/.../TeamChips.tsx`, `TeamPanel.tsx`, **Hide from team** in `SessionMenu.tsx`. Teammates' presence is never in `AppState`; a new field in a presence entry needs the backend's strict schema changed first |
 | Share a session read-only with a link (#214) | `shared/shareWire.ts` (`shareDetails`: the only thing that decides what a viewer is told, `shareLink`, `parseShareLink`, `cleanDetails`), `shareViewerHandshake` / `shareMacHandshake` in `shared/e2e.ts`, `main/shareBridge.ts` (`ShareBridge`: the Mac's view-only end, `SharePanes`), `main/shareStore.ts` (`shares.json`, the keys), `main/shares.ts` (`ShareClient`), `CloudSync.sendShare` / `onShare`, `CH.share*` in `main/index.ts`, `state.shares`, `renderer/.../ShareDialog.tsx` (`ShareDialog`, `SharesList`), the viewer: `shared/shareClient.ts` (`createShareViewer`), `src/web/share/SharePage.tsx` (before the gate in `src/web/main.tsx`). `ShareBridge` must never get an `IpcRegistry` or a way to write to a pane; a link's key never enters `AppState` or a message to the server |
+| Hand over a session to a teammate (#215) | `shared/handoverWire.ts` (`cleanPayload` / `cleanCard`: the only way a package's fields reach the app, `handoverFirstMessage`, `handoverName`), `shared/handoverCrypto.ts` (`sealPackage`, `openWrap`, `openCard`, `openBlob`), `main/handovers.ts` (`HandoverClient`, `Handovers`: `offer`, `sync`, `accept`, `finish`, `onSessions`; `handovers.json`, `handover-key.json`), `LinkStore.unlink` / `withoutLink`, `CloudSync.onHandovers`, `CH.handover*` in `main/index.ts` (all `blocked` for the web), `state.handovers`, `renderer/.../HandoverDialog.tsx` (`HandoverDialog`, `HandoverAccept`, `HandoversList`). The original is stopped in `Handovers.finish` only, after the server said `accepted`; a package's permission mode, folder or session name is never passed to Claude Code unchecked |
 | Tabs in the session list (#146; "session groups" in code) | `shared/sessionGroups.ts` (`applyGroupOp`, `carryGroup`, `pruneGroups`, `inGroup`, `shownTab`), `main/sessionGroups.ts` (`SessionGroupStore` → `session-groups.json`), `CH.sessionGroupsAct` and the state callback / `resumeDeps().copied` in `main/index.ts`, `state.sessionGroups`, `renderer/.../SessionGroupBar.tsx`, `Sidebar.tsx` (the tab narrows the list before filters), **Move to tab** in `SessionMenu.tsx` |
 | Notes | `shared/notes.ts` (types, limits, checks, `notePreview`, `sessionNotes`, `ticketNote`; the ticket's note written in place in Details → GitHub (#164): `shared/ticketNoteInline.ts`, `renderer/.../TicketNote.tsx`; a note's `link` (the session and/or ticket an `n-` note is about) and `meeting` (set by `NotesStore.addMeetingNote` alone)), `shared/noteEditor.ts` (`NoteEditor`: the editor's saves, switches, conflicts), `shared/noteFilter.ts` (the panel's All · Mine · Tickets · Sessions · Meetings, the Notes tab's meeting dot), `main/notes.ts` (`NotesStore`), `renderer/src/notes.ts` (`useNotes`, `ticketNote`, `noteView`), `renderer/.../NotesPanel.tsx` (the one editor: Write / Preview / Side by side, `MarkdownView` with `html={false}`); Session details → **Notes n**: `renderer/.../SessionNotes.tsx` (read only; Edit and New note open the panel); entry points in `Rail.tsx`, `GitHubDetails.tsx` (Details → GitHub), `SessionDetails.tsx`, `BoardView.tsx` (`Card`); sessions adding to notes: `skills/masterdeck-notes` (`note.sh`), `shared/noteRequest.ts`, `main/noteRequests.ts` (`pumpNoteRequests`, in `pumpWatches`), `NotesStore.append` |
 | Meetings (macOS; record, transcribe on the Mac, match to sessions; issue #102) | IPC and lazy loading: `main/meetingsIpc.ts` (`MeetingsIpc`; the only importer of `main/meetings/`, by dynamic `import()`); `main/meetings/gate.ts` (consent, permissions), `recorder.ts` (capture window, chunks, `audio.webm`), `store.ts` (`MASTERDECK_HOME/meetings`), `transcriber.ts` (queue, crash recovery), `matcher.ts` (the one `claude -p`, meeting notes), `models.ts` + `whisper.ts` (speech models, `whisper-cli`), `apps.ts` (the offer's process check), `muteHelper.ts` (`findMute`, `spawnMute`: the `md-mute` helper, `native/mute/main.swift`, `scripts/mute.sh`; its rules and protocol in `shared/meetingMute.ts`), `mute.ts` (`MuteWatch`: the mic follows the meeting app's mute, `meetingLive.mic`, `meetings:micOff`); `main/meetingMedia.ts` (`masterdeck-media://` audio), `main/meetingNotices.ts` (Needs you), `main/meetingsFixture.ts`, `main/claudeOnce.ts` (`claude -p` from an empty temp folder); `shared/meetings.ts` (types, settings, consent, `systemAudioPath`), `meetingAudio.ts`, `meetingModels.ts`, `meetingMatch.ts` (candidates, answer check, `MATCH_FAILED`), `meetingsPage.ts`, `meetingJanitor.ts`, `meetingApps.ts` (Zoom, Webex); capture window: `renderer/capture.html`, `renderer/src/capture.ts`, `renderer/src/pcmWorklet.ts`, `preload/capture.ts`; UI: `renderer/.../MeetingsSetup.tsx` (Settings → Meetings), `RecordMeeting.tsx`, `MeetingsView.tsx` (the page), Janitor's section in `HygieneViews.tsx`; `scripts/whisper.sh`, `scripts/meeting-fixture.cjs`; ARCHITECTURE "Meetings: …", OPERATIONS "Meetings: …" |
@@ -463,21 +464,32 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
-- **Share a session read-only with a link (#214, part 2 of #143)** is built on branch
-  `214-share-session` (draft PR, not merged, **not installed**, nothing deployed; the backend's
-  half is its branch `214-share-links`, with migration 0009). Right-click → **Share read-only…**
-  makes a link anyone can open without signing in: the session's terminal live, its name, state,
-  ticket and PRs, no input; end-to-end encrypted with a key that is only in the link
-  (ARCHITECTURE "Share a session read-only with a link", REMOTE "Share links", GUIDE). It needs
-  the backend deployed first, then this app, then the web app.
-  Checked: typecheck, vitest (285 files passed, 1 skipped; 3815 tests passed, 4 skipped), and,
-  before the review's fixes to the bridge (its own `share:<key>` pane, frames in order, no hole in
-  the output, a limited re-attach: the suites alone checked those), end to end on one Mac: a
-  local backend, the real `CloudSync`, `PtyManager` and `ShareBridge` with a stand-in `claude`,
-  node viewers and the real page in headless Chrome at 1400 and 390 px (live output in order, a
-  second viewer, no key shows nothing, typing and paste reach nothing, the Mac offline and back,
-  the sixth viewer refused, a tab that left freeing its place, session ended, revoke, sign-out),
-  and the owner's mark, dialog and Settings list in the web preview. Not checked: see TODO.
+- **Hand over a session to a teammate (#215, part 3 of #143)** is built on branch
+  `215-handover-session` (draft PR, not merged, **not installed**, nothing deployed; the backend's
+  half is its branch `215-handover`, with migration 0010 and a new R2 bucket). Right-click →
+  **Hand over…** offers the session's conversation and ticket to a teammate, sealed for their
+  Macs; their MasterDeck starts a session from it once they accept and pick a folder, and only
+  then is the original stopped (ARCHITECTURE "Hand over a session to a teammate", REMOTE
+  "Hand-overs", GUIDE). It needs the backend deployed first.
+  Checked: typecheck, vitest (287 files passed, 2 skipped; 3832 tests passed, 5 skipped), and end
+  to end on one Mac: a local backend, three accounts and a team, the real line, `HandoverClient`
+  and `Handovers`, a real throwaway haiku conversation offered, accepted into another folder and
+  resumed there with `--resume --fork-session` (it knew what the first was told), the ticket
+  linked, the original stopped only after the accept, decline, cancel, a stranger and the sender
+  refused the package, a teammate who left refused. Not checked: see TODO.
+
+- **Share a session read-only with a link (#214, part 2 of #143)** is merged to `main` (PR #219,
+  2026-12-30); the backend's half is deployed (migration 0009) and the web app serves the viewer
+  page. **Its release has not published yet**: the Auto release's macOS job found no runner and
+  was re-run. Right-click → **Share read-only…** makes a link anyone can open without signing in:
+  the session's terminal live, its name, state, ticket and PRs, no input; end-to-end encrypted
+  with a key that is only in the link (ARCHITECTURE "Share a session read-only with a link",
+  REMOTE "Share links", GUIDE).
+  Checked: typecheck, vitest, and end to end on one Mac after the review's fixes (a local
+  backend, the real `CloudSync`, `PtyManager` and `ShareBridge` with a stand-in `claude`, node
+  viewers and the real page in headless Chrome); after the deploys, the share routes answering on
+  production and the live web bundle holding the viewer page. Not checked: the installed app, a
+  real session through a real link, a phone, Windows (TODO).
 
 - **Teams and Board presence (#143, part 1)** is merged to `main` (PR #217) and live since
   2026-12-26: released as 0.9.2-beta.27, the backend's half deployed, the web app deployed (the

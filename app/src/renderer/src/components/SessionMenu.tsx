@@ -30,6 +30,7 @@ export function SessionMenu({
   onGroup,
   onClone,
   onShare,
+  onHandover,
   flash,
 }: {
   s: Session
@@ -51,6 +52,8 @@ export function SessionMenu({
   onClone?: () => void
   /** Share read-only… (#214); absent: not offered here. */
   onShare?: () => void
+  /** Hand over… (#215); absent: not offered here. */
+  onHandover?: () => void
   flash: (m: string) => void
 }) {
   const [tabsOpen, setTabsOpen] = useState(false)
@@ -168,6 +171,11 @@ export function SessionMenu({
       {onShare && (can('shareCreate') || shares > 0) && (
         <button onClick={run(onShare)} title="A link that shows this session’s terminal live to whoever holds it; they cannot type or change anything">
           Share read-only…{shares > 0 ? ` (${shares})` : ''}
+        </button>
+      )}
+      {onHandover && can('handoverOffer') && s.kind === 'background' && s.state !== 'done' && (
+        <button onClick={run(onHandover)} title="Offer this session’s conversation and ticket to a teammate; it is stopped here once they have started it on their Mac">
+          Hand over…
         </button>
       )}
       {onClone && can('cloneSession') && (

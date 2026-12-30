@@ -221,6 +221,14 @@ export const CH = {
   shareLink: "share:link",
   shareRevoke: "share:revoke",
   shareRevokeAll: "share:revokeAll",
+  // Hand over a session to a teammate (#215): the Mac's window only.
+  handoverTargets: "handover:targets",
+  handoverPreview: "handover:preview",
+  handoverOffer: "handover:offer",
+  handoverCancel: "handover:cancel",
+  handoverFolder: "handover:folder",
+  handoverAccept: "handover:accept",
+  handoverDecline: "handover:decline",
   sessionGroupsAct: "sessionGroups:act",
   sharedPrAct: "sharedPr:act",
   sharedPrLog: "sharedPr:log",
@@ -944,6 +952,21 @@ export interface DeckApi {
   shareLink(id: string): Promise<string | null>;
   shareRevoke(id: string): Promise<CliResult>;
   shareRevokeAll(): Promise<CliResult>;
+  /** Hand over a session to a teammate (#215). Teammates a session can be offered to. */
+  handoverTargets(): Promise<{ ok: true; targets: import("./handoverWire").HandoverTarget[] } | { ok: false; message: string }>;
+  /** Where the session's work stands in git and how large its conversation is: what the dialog warns about. */
+  handoverPreview(sessionKey: string): Promise<
+    | { ok: true; branch: string | null; pushed: boolean | null; dirty: number; bytes: number; ticket: { repo: string; number: number } | null }
+    | { ok: false; message: string }
+  >;
+  /** Seal the conversation for the teammate's Macs and offer it. The session goes on untouched until they accept. */
+  handoverOffer(sessionKey: string, target: { teamId: string; userId: string; name: string }): Promise<CliResult>;
+  handoverCancel(id: string): Promise<CliResult>;
+  /** The folder MasterDeck would start an offered session in (the repository's checkout), if it finds one. */
+  handoverFolder(id: string): Promise<{ cwd: string; found: boolean } | null>;
+  /** Start a session here from an offered conversation, in the folder the user picked. */
+  handoverAccept(id: string, folder: string): Promise<CliResult>;
+  handoverDecline(id: string): Promise<CliResult>;
   /** Details → GitHub → Shared PR: make this session a PR's main session or a contributor to it, leave it, or tell it its role again. */
   sharedPrAct(op: import("./sharedPr").SharedPrOp): Promise<CliResult>;
   /** The newest lines of a shared PR's work log (what contributor sessions pushed). */

@@ -115,6 +115,8 @@ import { ModCatalog, ModOff } from "./modOff";
 import { TeamHidden } from "./teamHidden";
 import { TeamPresencePublisher } from "./teamPresence";
 import { TeamClient } from "./teams";
+import { Handovers, HandoverClient } from "./handovers";
+import type { HandoverTarget } from "@shared/handoverWire";
 import { ShareBridge } from "./shareBridge";
 import { ShareStore } from "./shareStore";
 import { ShareClient } from "./shares";
@@ -464,6 +466,61 @@ const shareBridge = new ShareBridge({
   },
   onChange: () => sources.changed(),
   origin: webAppUrl(process.env),
+  log: (l) => console.log(l),
+});
+// Hand over a session to a teammate (#215): sealed for their Macs, held by the server until they accept.
+const handovers = new Handovers({
+  file: join(paths.home, "handovers.json"),
+  keyFile: join(paths.home, "handover-key.json"),
+  client: new HandoverClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) }),
+  account: () => {
+    const s = account.state();
+    return cloudUser && s.kind === "signedIn" && s.email === cloudUser.email ? { userId: cloudUser.id } : null;
+  },
+  sessions: () => (sessionsLoaded && latest ? latest.sessions : null),
+  transcriptOf: (sid) => sources.transcriptOf(sid),
+  ticketOf: (s) => {
+    const t = sessionTicket(s);
+    const repo = t ? (t.repo ?? primaryRepo(getConfig())) : null;
+    return t && repo ? { repo, number: t.number } : null;
+  },
+  git: async (cwd, args) => {
+    const r = await run("git", ["-C", cwd, ...args], { timeoutMs: 15_000 });
+    return r.code === 0 ? r.stdout : null;
+  },
+  projectsDir: paths.projectsDir,
+  trusted: (folder) => cli.trust(folder),
+  start: async (o) => {
+    // As the account of the folder's repository (two or more accounts), like any session started there.
+    const origin = await originNow(o.cwd);
+    const as = await settingsFor(null, async () => accountOfSession({ cwd: o.cwd } as Session, origin));
+    if (!as.ok) return { ok: false, message: as.message };
+    // Never a permission mode from the package: the session starts in the default mode.
+    const r = await run(claudeBin, cloneArgs({ sessionId: o.sessionId, name: o.name, settings: as.args, model: o.model, permissionMode: null, prompt: o.prompt }), { cwd: o.cwd, timeoutMs: 60_000 });
+    if (r.code !== 0) return { ok: false, message: (r.stderr || r.stdout).trim().slice(0, 300) || "Claude Code did not start the session." };
+    const bg = bgIdFromOutput(r.stdout);
+    if (as.account) {
+      if (bg) sessionAccounts.set([bg], as.account);
+      sessionAccounts.expect(o.name, as.account);
+    }
+    void sources.refreshAgents();
+    return { ok: true, bgId: bg ?? null };
+  },
+  stop: (bgId) => stopBg(bgId),
+  unlink: (sid) => {
+    linkStore.unlink(sid);
+    sources.changed();
+  },
+  link: (t, sid, cwd) => linkSession(t, sid, cwd),
+  assignMe: async (t) => {
+    const login = isMulti(getConfig()) ? cardAccount(t.repo, t.number) : (latest?.me ?? null);
+    if (!login) return { ok: false, message: "who you are on GitHub is not known yet" };
+    const r = await forCard(t.repo, t.number).github.assign(t, login, []);
+    if (r.ok) sources.noteAssigned(t, login);
+    return r;
+  },
+  notify: (title, body, sessionKey) => notifier.dispatch("handover", { title, body, target: sessionKey ? { sessionKey } : {} }),
+  onChange: () => sources.changed(),
   log: (l) => console.log(l),
 });
 /** The session list's tabs (#146). */
@@ -1313,6 +1370,10 @@ const sources = new Sources(
     // Read-only share links (#214): the links and who watches now, never a key.
     const shares = shareBridge.views();
     if (shares.length) state.shares = shares;
+    // Hand-overs (#215): offers to and from this account. A session started from one gets its ticket once it is listed.
+    const ho = handovers.views();
+    if (ho.incoming.length || ho.outgoing.length) state.handovers = ho;
+    if (sources.isHealthy("agents")) handovers.onSessions(state.sessions);
     // Viewers hear what changed for their session, and links whose time is over end.
     shareBridge.refresh();
     // Done sessions are still listed, so a stopped one keeps its tab until it is removed. A session
@@ -2109,6 +2170,9 @@ function syncRemote(): void {
       publishBrowsers();
       // Links ended while the line was down are told to the server now.
       if (u) void shareBridge.flush().catch(() => undefined);
+      // Hand-overs: this Mac's key is registered and the offers read at every connection.
+      if (u) void handovers.connected();
+      else handovers.forget();
     },
     // Channels only: approval requests survive a blip and complete after the reconnect.
     onDisconnect: () => {
@@ -2116,6 +2180,7 @@ function syncRemote(): void {
       shareBridge.dropChannels();
     },
     onShare: (m) => void shareBridge.onServer(m).catch((e) => console.error(`share bridge: ${String(e)}`)),
+    onHandovers: () => void handovers.sync(),
     onClients: (c) => sources.setRemoteClients(c),
     onTeams: (t) => {
       const was = JSON.stringify(myTeams);
@@ -4484,6 +4549,43 @@ function registerIpc(): void {
   reg.handle(CH.shareRevokeAll, async () => {
     const n = await shareBridge.revokeAll();
     return { ok: true, message: n ? `${n} ${n === 1 ? "link no longer works" : "links no longer work"}.` : "No links are open." };
+  });
+  // Hand over a session to a teammate (#215): every one of these is the Mac window's only (DECK_ACCESS).
+  reg.handle(CH.handoverTargets, async () => {
+    if (!cloudUser) return { ok: false, message: "Sign in to MasterDeck and turn Remote on to hand a session over." };
+    const me = cloudUser.id;
+    const list = await teamClient.list();
+    if (!list.ok) return list;
+    const targets: HandoverTarget[] = [];
+    for (const t of list.teams.slice(0, 20)) {
+      const d = await teamClient.get(t.id);
+      if (!d.ok) continue;
+      for (const m of d.team.members) if (m.userId !== me) targets.push({ teamId: t.id, team: t.name, userId: m.userId, name: m.name || m.email, email: m.email });
+    }
+    return { ok: true, targets };
+  });
+  reg.handle(CH.handoverPreview, (_e, key: unknown) => handovers.preview(key));
+  reg.handle(CH.handoverOffer, async (_e, key: unknown, target: unknown) => {
+    const r = await handovers.offer(key, target);
+    return r.ok ? { ok: true, message: "Offered. The session keeps running here until your teammate accepts." } : r;
+  });
+  reg.handle(CH.handoverCancel, async (_e, id: unknown) => {
+    const r = await handovers.cancel(id);
+    return r.ok ? { ok: true, message: "The hand-over was cancelled." } : r;
+  });
+  reg.handle(CH.handoverFolder, async (_e, id: unknown) => {
+    const repo = latest?.handovers?.incoming.find((h) => h.id === id)?.card?.repo;
+    if (!repo) return null;
+    const r = await cli.checkout(repo);
+    return r.ok ? { cwd: r.cwd, found: r.found } : null;
+  });
+  reg.handle(CH.handoverAccept, async (_e, id: unknown, folder: unknown) => {
+    const r = await handovers.accept(id, folder);
+    return r.ok ? { ok: true, message: `Started ${r.name}` } : r;
+  });
+  reg.handle(CH.handoverDecline, async (_e, id: unknown) => {
+    const r = await handovers.decline(id);
+    return r.ok ? { ok: true, message: "Declined." } : r;
   });
   // Session menu → Hide from team: in effect with the next state, which publishes the set without it.
   reg.handle(CH.teamHide, (_e, key: unknown, hidden: unknown) => {

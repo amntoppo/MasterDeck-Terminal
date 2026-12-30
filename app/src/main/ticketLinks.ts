@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { emptyLinks, importLinks, parseLinkFile, withLink, withPr, type LinkFile } from '@shared/ticketLinks'
+import { emptyLinks, importLinks, parseLinkFile, withLink, withoutLink, withPr, type LinkFile } from '@shared/ticketLinks'
 import type { Ticket } from '@shared/ticket'
 import type { Runner } from './run'
 
@@ -78,6 +78,12 @@ export class LinkStore {
 
   link(sessionId: string, t: Ticket, title: string, branch: string): void {
     this.save(withLink(this.forWrite().f, sessionId, t, title, branch, new Date()))
+  }
+
+  /** Drop a session's link (its ticket was handed over). */
+  unlink(sessionId: string): void {
+    const { f } = this.forWrite()
+    if (f.sessions[sessionId]) this.save(withoutLink(f, sessionId))
   }
 
   addPr(sessionId: string, url: string): void {

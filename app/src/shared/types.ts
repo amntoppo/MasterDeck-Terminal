@@ -235,6 +235,8 @@ export interface AppState {
   teamHidden?: string[];
   /** Open read-only share links of this Mac and who watches now (#214); never a link's key. Absent when there are none. */
   shares?: import("./shareWire").ShareView[];
+  /** Hand-overs to and from this account (#215): names, tickets, sizes and states; never a key or conversation text. Absent when there are none. */
+  handovers?: import("./handoverWire").HandoversView;
   /** The session list's tabs and which session is in which (`session-groups.json`, #146); set in the state callback. */
   sessionGroups?: import("./sessionGroups").SessionGroups;
   /** Shared PRs: a main session and contributor sessions on one PR (`shared-prs.json`); set in the state callback. */

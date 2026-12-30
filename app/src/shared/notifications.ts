@@ -38,6 +38,7 @@ export type NotifyTypeId =
   | 'meeting'
   | 'auto-review'
   | 'schedule-run'
+  | 'handover'
 
 export interface NotifyTypeDef {
   id: NotifyTypeId
@@ -84,6 +85,13 @@ export const NOTIFY_TYPES: readonly NotifyTypeDef[] = [
     hint: "A schedule's run finished, failed, was stopped or was skipped (each schedule's own switches also apply).",
     source: 'event',
     defaults: on(true, false),
+  },
+  {
+    id: 'handover',
+    label: 'Hand-overs',
+    hint: 'A teammate offers you a session, or took, declined or did not pick up one you offered.',
+    source: 'event',
+    defaults: on(true, true),
   },
 ]
 
