@@ -104,6 +104,7 @@ import {
 import { Superseded } from "./superseded";
 import { CloneStore } from "./clones";
 import { readTail } from "./files";
+import { sessionTurns } from "@shared/sessionRead";
 import {
   checkFirstMessage,
   cloneArgs,
@@ -2047,6 +2048,27 @@ bridge = new BrowserBridge({
   ticketAccount: (tab) => folderAccount(paths.home, tab),
   prReviewAccount: (tab) => prReviewFolderAccount(paths.home, tab),
 });
+/** Move a card to a column of its GitHub board: the Board's drag, the web app's, and the remote `card.move`. */
+async function setCardStatus(issue: unknown, status: string): Promise<CliResult> {
+  const t0 = asTicket(issue);
+  if (!t0) return { ok: false, message: "bad issue" };
+  // The card's board (the Board names it; a selected one only), else the loaded board that holds it.
+  const project =
+    knownProject((issue as { project?: unknown }).project, getConfig()) ?? sources.boardOf(t0.repo, t0.number);
+  const t = { ...t0, project };
+  // No board on its account: the columns are MasterDeck's own, there is nothing to write. Asked
+  // of the card's account (`accountForCard`), never just of the repository's, and only when no
+  // board holds the card: one on another account's board is moved there, as that account.
+  if (!project && cardBoardless(t.repo, null, getConfig()))
+    return { ok: false, message: "this account has no GitHub board; MasterDeck works out its columns" };
+  // Moved as the account whose board holds the card (`forBoard`).
+  const r = await boardOpsByRepo.setStatus(t, status);
+  if (r.ok) sources.noteStatus(t, status);
+  return r;
+}
+
+/** How much of a transcript's end `session.read` looks at. */
+const READ_TAIL_BYTES = 8 * 1024 * 1024;
 const remoteCommands = new RemoteCommands(
   {
     // No state before the first session list: a command is answered "still loading" (retried) while it
@@ -2071,6 +2093,15 @@ const remoteCommands = new RemoteCommands(
     setManualStatus: (key, status) => sources.setManualStatus(key, status),
     isMulti: () => isMulti(getConfig()),
     configLogins: () => getConfig().accounts.map((a) => a.login),
+    moveCard: (t, status) => setCardStatus(t, status),
+    // Read when asked, and only the file's end: a long session's transcript is hundreds of megabytes.
+    readTurns: (s, turns) => {
+      const path = sources.transcriptOf(s.sessionId);
+      const tail = path ? readTail(path, READ_TAIL_BYTES) : null;
+      if (!tail) return null;
+      const lines = tail.text.split("\n");
+      return sessionTurns(s.key, tail.fromStart ? lines : lines.slice(1), turns, !tail.fromStart);
+    },
   },
   join(paths.home, "remote-done.json"),
 );
@@ -3303,23 +3334,7 @@ function registerIpc(): void {
     return sendNextQueued(s);
   });
   reg.handle(CH.getSettings, () => sources.getSettings());
-  reg.handle(CH.setStatus, async (_e, issue: unknown, status: string) => {
-    const t0 = asTicket(issue);
-    if (!t0) return { ok: false, message: "bad issue" };
-    // The card's board (the Board names it; a selected one only), else the loaded board that holds it.
-    const project =
-      knownProject((issue as { project?: unknown }).project, getConfig()) ?? sources.boardOf(t0.repo, t0.number);
-    const t = { ...t0, project };
-    // No board on its account: the columns are MasterDeck's own, there is nothing to write. Asked
-    // of the card's account (`accountForCard`), never just of the repository's, and only when no
-    // board holds the card: one on another account's board is moved there, as that account.
-    if (!project && cardBoardless(t.repo, null, getConfig()))
-      return { ok: false, message: "this account has no GitHub board; MasterDeck works out its columns" };
-    // Moved as the account whose board holds the card (`forBoard`).
-    const r = await boardOpsByRepo.setStatus(t, status);
-    if (r.ok) sources.noteStatus(t, status);
-    return r;
-  });
+  reg.handle(CH.setStatus, (_e, issue: unknown, status: string) => setCardStatus(issue, status));
   reg.handle(
     CH.standupCommits,
     (e, since: number, dirs: string[], until?: number) =>

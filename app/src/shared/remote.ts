@@ -13,6 +13,10 @@ export const MAX_FRAME = 1_400_000
 /** Largest snapshot (JSON bytes) the server stores, and largest patch it takes. */
 export const MAX_SNAPSHOT = 1_000_000
 
+/** `session.read`: the most turns one read returns, and the largest answer (JSON characters) the server passes on. */
+export const READ_TURNS_MAX = 50
+export const MAX_READ = 200_000
+
 const id = z.string().min(1).max(300)
 const key = z.string().min(1).max(200)
 const text = z.string().max(MAX_TEXT)
@@ -102,6 +106,24 @@ export const CommandInput = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('queue.edit'), args: z.strictObject({ key, edit: QueueEdit }) }),
   z.object({ type: z.literal('session.setStatus'), args: z.strictObject({ key, status: z.string().max(40).nullable() }) }),
+  /**
+   * Move a card to another column of its GitHub board. The Mac does it as the board's account, and only for a
+   * card on a board it has loaded and a column that board has. A desktop that does not know it answers with a failed result.
+   */
+  z.object({
+    type: z.literal('card.move'),
+    args: z.strictObject({
+      issue: z.number().int().positive(),
+      repo: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/).nullable().optional(),
+      status: clean(100).min(1),
+    }),
+  }),
+  /**
+   * The session's last turns, read from the Mac. It needs the Mac now, so it is refused while the Mac is offline;
+   * its result's `data` (a `SessionRead`) goes to the account's connected clients once and is never stored.
+   * A desktop that does not know it answers with a failed result.
+   */
+  z.object({ type: z.literal('session.read'), args: z.strictObject({ key, turns: z.number().int().min(1).max(READ_TURNS_MAX).default(20) }) }),
 ])
 export type CommandInput = z.infer<typeof CommandInput>
 export type CommandType = CommandInput['type']
@@ -112,6 +134,23 @@ export interface CommandResult {
   ok: boolean
   message: string
   data?: unknown
+}
+/** One turn of a session as `session.read` gives it: what was said, and each tool call as one line. */
+export interface SessionTurn {
+  role: 'user' | 'assistant'
+  /** When it was written (ms), when the transcript says. */
+  at: number | null
+  text: string
+  /** One line per tool call, in order: "Bash: npm test". */
+  tools: string[]
+}
+/** The `data` of a `session.read` result. */
+export interface SessionRead {
+  key: string
+  /** Oldest first. */
+  turns: SessionTurn[]
+  /** The session has older turns than these. */
+  more: boolean
 }
 export interface CommandRecord {
   cmd: Command

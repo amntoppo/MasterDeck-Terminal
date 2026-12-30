@@ -200,7 +200,7 @@ web tabs keep working.
 | Whether Claude Code may work in a folder (its trust prompt), and a start it refused | `skills/master/lib/master/trust.py` (the one reader of Claude Code's `.claude.json`, read only: `trusted`, `wait`, `not_trusted`; `master trust`, `trusted` in `draft-assign` / `checkout`), `MasterCli.trust`, `shared/trust.ts` (`isNotTrusted`, `trustView`, `startBlocked`, `heldForTrust`, `trustHeldAssign`, `startFlags`, `retryRequest`, `waitForTrust`), `renderer/.../TrustFix.tsx` (`useTrust`, `TrustNote`: Start dialog, `StartRefused` in `App.tsx`, the held `ProposalCard`), **Open Claude there…**: `openClaude` in `main/index.ts`, `claudeFolder` in `main/remoteGuards.ts`, the `claude-here` pane; Try again: `AssignRequest.retry` / `retryHeld` in `main/assign.ts` → `MasterCli.spawnHeld` (`master spawn --held-for-trust`, `held_for` in the ledger); who asked an inbox action: `inboxActCall` in `main/remoteGuards.ts` |
 | GitHub accounts | `main/accountEnv.ts`, `main/sessionAccounts.ts` (also resume: `resumeAs`), `main/superseded.ts` + `shared/superseded.ts` (the old side of a copy, hidden), `main/accountClients.ts` (which account MasterDeck's own calls use), `shared/accounts.ts`, Setup's accounts step: `renderer/.../SetupDialog.tsx`, `renderer/.../setupAccounts.ts`, badges/pickers: `renderer/.../AccountBits.tsx` |
 | Account | `main/account.ts`, `main/loopback.ts`, `shared/account.ts`, `renderer/.../AccountPanel.tsx` |
-| Remote line | `main/cloudSync.ts`, `main/remoteCommands.ts`, `shared/remoteSnapshot.ts`, `shared/remoteGuard.ts`, `shared/remote.ts` |
+| Remote line | `main/cloudSync.ts`, `main/remoteCommands.ts`, `shared/remoteSnapshot.ts`, `shared/remoteGuard.ts`, `shared/remote.ts`, `shared/sessionRead.ts` (`session.read`: a session's last turns, never stored) |
 | Web bridge | `main/browserBridge.ts`, `main/browserStore.ts`, `main/macKey.ts`, `main/ipcRegistry.ts`, `main/remoteGuards.ts`, `shared/{e2e,bridgeWire,remoteDeck}.ts` |
 | Web app | `src/web/*`, `renderer/src/web.ts`, `renderer/src/webConfirm.ts`, `vite.web.config.ts`, `web/wrangler.jsonc` |
 | Instant typing | `renderer/src/predictiveEcho.ts` (+ `.test.ts`, `test/fixtures/claude-echo.json`) |
@@ -463,6 +463,16 @@ buttons; it does not go through macOS window drag regions.
 - Releases: see [OPERATIONS § Release](docs/OPERATIONS.md#release). A merge to `main` that changes the app is released to users automatically (`ota-main.yml`); a release by hand only when the user asks.
 
 ## Current state and next steps (2026-10-18)
+
+- **A remote client can read a session's last turns and move a Board card (#222)** on branch
+  `222-session-read` (draft PR #228, not merged, **not installed**: the rebuild of the real app waits for the user's word). The
+  command `session.read` (protocol copy synced, additive) answers with the user's prompts and
+  Claude's replies from the end of the transcript, a tool call as one line, capped, and stored
+  nowhere (`shared/sessionRead.ts`, `readTurns` in `RemoteCommands`; REMOTE "Reading a session's
+  last turns"). `card.move` moves a card of a loaded GitHub board to one of its columns through
+  `setCardStatus`, the Board's own move. Its backend half must be deployed first; the drift test fails against a backend
+  checkout without it. Checked: typecheck, vitest, and the reader against a real transcript (read
+  only, 8 MB in under 0.1 s). Not checked: a command over the real line, a real card move (a GitHub write). Open points: TODO.
 
 - **Hand over a session to a teammate (#215, part 3 of #143)** is merged to `main` (PR #226,
   2026-12-30; the local app is not rebuilt, it gets it as an update); the backend's half is

@@ -138,6 +138,19 @@ WebSocket `wss://…/v1/desktop` with `Authorization: Bearer <device token>`.
 | `session.send {key, text, via: queue\|now}` | refused when `needs-input` ("answer it from Needs you") or `suspended`; `now` or idle → `sender.send` straight (never via master); `queue` → `editQueue add` (needs the queue hook) |
 | `queue.edit {key, edit}` | `editQueue` |
 | `session.setStatus {key, status}` | `sources.setManualStatus` |
+| `card.move {issue, repo?, status}` | only a card on a loaded GitHub board (never a derived one) and one of that card's board's columns (matched without case); then `setCardStatus`, the Board's own move, as the board's account |
+| `session.read {key, turns}` | `readTurns`: the session's last turns (`shared/sessionRead.ts`), see below |
+
+**Reading a session's last turns (`session.read`, #222).** The answer's `data` is a `SessionRead`:
+`sessionTurns` builds it from the end of the transcript (the last 8 MB, read when asked). A turn is one
+thing the user wrote (`isUserWords`: nothing a hook, a skill or MasterDeck typed, no compaction summary), or
+everything Claude said and ran until the user wrote again: its text and one line per tool call
+(`toolLine`: the tool and its command, file or pattern; a tool it does not know, an MCP tool say, by
+its name only), never a tool's output, never Claude's thinking, never a subagent's lines. Limits: 4,000 characters a turn (a long reply keeps its end), the last 30 tool lines, 160
+characters, 150,000 characters in all (older turns go first; `more` says so). The turns are not
+kept: a read is not written to `remote-done.json` at all (it may run twice without harm), and the
+server passes them on once without storing them. A Bash command is shown as typed, so a secret
+written into one is shown too. master-agent can be read like any session (reading controls nothing).
 
 Safety rules (both ends): text that reaches a session must pass `noEscape` (no leading `/` or `!`
 after whitespace, no C0/C1 control chars except `\n`/`\t`); option keys `/^[A-Za-z0-9]{1,3}$/`
