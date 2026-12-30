@@ -8,6 +8,8 @@ import type { HandoverDevice, HandoverIncoming, HandoverOutgoing, HandoverState 
 import type { Session } from '@shared/types'
 import { Handovers, cleanIncoming, type HandoverDeps } from './handovers'
 
+// Windows has no owner-only file mode to read back: the 0600 checks are for macOS and Linux.
+const WIN = process.platform === 'win32'
 const SID = '35036662-dad1-4dcf-a80e-d791da55ca72'
 const TRANSCRIPT = '{"type":"user","message":{"content":"the code word is PELICAN-42"}}\n{"type":"assistant","requestedModel":"claude-haiku-5-5","message":{"model":"claude-haiku-5-5"}}\n'
 const session = (key: string, over: Partial<Session> = {}): Session => ({
@@ -131,7 +133,7 @@ describe('Handovers', () => {
     expect(sam.calls).toEqual([`start ${folder} ${SID} fix checkout (2) claude-haiku-5-5`, 'file true', 'prompt [MasterDeck]'])
     const imported = join(sam.projects, folder.replace(/[^A-Za-z0-9]/g, '-'), `${SID}.jsonl`)
     expect(readFileSync(imported, 'utf8')).toBe(TRANSCRIPT)
-    expect(statSync(imported).mode & 0o077).toBe(0)
+    if (!WIN) expect(statSync(imported).mode & 0o077).toBe(0)
     expect(srv.rows.get(inc[0].id)).toMatchObject({ state: 'accepted' })
     expect(srv.rows.get(inc[0].id)!.blob).toBeUndefined()
     expect(sam.h.views().incoming).toEqual([])
@@ -154,7 +156,7 @@ describe('Handovers', () => {
     expect(dana.calls).toHaveLength(2)
     // Neither Mac's file holds a key or the conversation.
     for (const m of [dana, sam]) expect(readFileSync(join(m.home, 'handovers.json'), 'utf8')).not.toMatch(/PELICAN|privateKey/)
-    expect(statSync(join(sam.home, 'handover-key.json')).mode & 0o077).toBe(0)
+    if (!WIN) expect(statSync(join(sam.home, 'handover-key.json')).mode & 0o077).toBe(0)
   })
 
   it('declined, cancelled or never picked up: the original is never touched', async () => {
