@@ -1125,9 +1125,12 @@ user's own running linked sessions, by the same `presenceState` as what is publi
 `renderer/.../TeamBoard.tsx`; the toggle and the grouping are kept per device (`boardTeamView`,
 `boardTeamGroup` in localStorage).
 
-It needs nothing new from anyone's Mac or the server: it asks the same presence read
-(`useTeamChips`) for every ticket this Mac knows (all cards of `state.board` and
-`state.repoView`, at most 500), instead of the tab's cards on screen. So a teammate's ticket that
+Nobody publishes anything new for it and the server is unchanged: it asks the same presence read
+(`useTeamPresence`, which also says whether the read is loading or failed) for the user's own
+linked tickets and every ticket this Mac knows (all cards of `state.board` and `state.repoView`)
+instead of the tab's cards on screen. So the read names more tickets than before. One read takes
+500: with more, the user's own go first and finished columns last, and the view says how many
+were not asked about. So a teammate's ticket that
 is on none of the user's boards is not shown, and the view says so: the read answers only for
 tickets the reader names, which is the rule the presence design set. A whole-team read (every
 ticket a teammate is on, known here or not) would be a server change and a change of that rule.

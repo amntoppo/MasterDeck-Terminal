@@ -2,8 +2,10 @@
  * The Board's Team view (#143): who on the user's teams is working on what, as columns per person
  * or per state. Pure. It is built from what the Board already has: the tickets this Mac knows
  * (every board and repository view in the state), the user's own linked sessions, and teammates'
- * presence for those tickets. Nothing new leaves anyone's Mac for it, and a teammate's ticket this
- * Mac does not know is not shown: the presence read answers only for tickets the reader names.
+ * presence for those tickets. Nothing new is published by anyone for it, and a teammate's ticket
+ * this Mac does not know is not shown: the presence read answers only for tickets the reader
+ * names. What is wider than the cards' chips: the read names every ticket this Mac knows (and the
+ * user's own linked ones), not only the tab on screen.
  */
 import { PRESENCE_QUERY_MAX, presenceState, type TeamChip } from './teamPresence'
 import type { PresenceState } from './remote'
@@ -11,7 +13,7 @@ import type { TicketRef } from './teams'
 import type { Session } from './types'
 
 export interface KnownTicket {
-  /** owner/name, lowercased. */
+  /** owner/name, as GitHub writes it (compared without case). */
   repo: string
   number: number
   title: string
@@ -50,6 +52,9 @@ export interface TeamColumn {
   id: string
   title: string
   sub: string
+  /** By person, a teammate's column: their GitHub login and the teams they share with. */
+  login?: string | null
+  teams?: string[]
   you?: true
   cards: TeamCard[]
 }
@@ -59,18 +64,26 @@ const STATE_TITLE: Record<PresenceState, string> = { working: 'Working', waiting
 const key = (repo: string, number: number) => `${repo.toLowerCase()}#${number}`
 const byActive = (a: { state: PresenceState; at: number }, b: { state: PresenceState; at: number }) => RANK[b.state] - RANK[a.state] || b.at - a.at
 
-/** The tickets to ask presence for: every known one once, at most what one read takes. */
-export function teamTickets(known: KnownTicket[]): TicketRef[] {
+const FINISHED = /done|closed|merged|released|shipped/i
+
+/**
+ * The tickets to ask presence for: every known one once. One read takes PRESENCE_QUERY_MAX, so
+ * with more the order decides: the user's own first, then tickets not in a finished column, then
+ * the rest; `cut` says how many were left out, and the view says it too.
+ */
+export function teamTickets(known: KnownTicket[], mine: TicketRef[] = []): { tickets: TicketRef[]; cut: number } {
   const seen = new Set<string>()
-  const out: TicketRef[] = []
-  for (const t of known) {
+  const all: TicketRef[] = []
+  const take = (t: TicketRef) => {
     const k = key(t.repo, t.number)
-    if (seen.has(k) || !t.repo.includes('/')) continue
+    if (seen.has(k) || !t.repo.includes('/')) return
     seen.add(k)
-    out.push({ repo: t.repo.toLowerCase(), number: t.number })
-    if (out.length >= PRESENCE_QUERY_MAX) break
+    all.push({ repo: t.repo.toLowerCase(), number: t.number })
   }
-  return out
+  mine.forEach(take)
+  known.filter((t) => !FINISHED.test(t.status ?? '')).forEach(take)
+  known.forEach(take)
+  return { tickets: all.slice(0, PRESENCE_QUERY_MAX), cut: Math.max(0, all.length - PRESENCE_QUERY_MAX) }
 }
 
 type MineIn = Pick<Session, 'key' | 'sessionId' | 'state' | 'issue' | 'issueRepo' | 'asking' | 'busyWith' | 'account' | 'startedAt' | 'name'>
@@ -103,7 +116,7 @@ export interface TeamBoardInput {
 /** Everyone on every ticket: the user's sessions and teammates' presence, one person once per ticket. */
 function cards(i: TeamBoardInput): TeamCard[] {
   const tickets = new Map<string, KnownTicket>()
-  for (const t of i.known) if (!tickets.has(key(t.repo, t.number))) tickets.set(key(t.repo, t.number), { ...t, repo: t.repo.toLowerCase() })
+  for (const t of i.known) if (!tickets.has(key(t.repo, t.number))) tickets.set(key(t.repo, t.number), t)
   const people = new Map<string, TeamPerson[]>()
   const add = (k: string, p: TeamPerson) => {
     const list = people.get(k) ?? []
@@ -122,7 +135,9 @@ function cards(i: TeamBoardInput): TeamCard[] {
     add(k, { id: 'me', name: i.me, login: null, teams: [], state: m.state, at: m.at, sessionKey: m.sessionKey })
   }
   for (const [k, list] of Object.entries(i.chips)) {
-    if (!tickets.has(k)) continue
+    const t = tickets.get(k)
+    // Asked about, so the user has a session on it or a board holds it; anything else is dropped.
+    if (!t) continue
     for (const c of list) add(k, { id: c.userId, name: c.name, login: c.login, teams: c.team ? [c.team] : [], state: c.state, at: c.at })
   }
   return [...people.entries()].map(([k, list]) => ({ key: k, ticket: tickets.get(k)!, people: list.sort((a, b) => byActive(a, b) || a.name.localeCompare(b.name)) }))
@@ -155,6 +170,7 @@ export function teamBoard(i: TeamBoardInput): TeamColumn[] {
     .sort((a, b) => (a.you ? -1 : b.you ? 1 : a.title.localeCompare(b.title) || a.id.localeCompare(b.id)))
     .map(({ person, ...col }) => ({
       ...col,
+      ...(col.you ? {} : { login: person.login, teams: person.teams }),
       sub: [count(col.cards.length, 'ticket'), ...(col.you ? [] : [person.login, person.teams.join(', ')])].filter(Boolean).join(' · '),
       cards: col.cards.sort((a, b) => byActive(a.people[0], b.people[0]) || a.key.localeCompare(b.key)),
     }))

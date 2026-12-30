@@ -2538,7 +2538,7 @@ button.dash-kpi:hover { background: var(--bg-4); }
 .team-board-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 12px; }
 .team-board-bar .seg { flex: none; }
 .team-board-bar .seg button { flex: none; white-space: nowrap; }
-.team-board-bar .muted { color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-board-bar .muted { color: var(--muted); min-width: 0; }
 .team-board .board-col.you { border-color: var(--accent); }
 .team-board .bcard { cursor: pointer; }
 .team-col-sub { padding: 0 12px 8px; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

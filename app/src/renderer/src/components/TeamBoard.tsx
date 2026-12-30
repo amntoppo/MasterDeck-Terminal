@@ -4,7 +4,7 @@ import { TEAM_GROUPS, myTickets, teamBoard, teamTickets, teammatesShown, type Kn
 import { fullRepo } from '@shared/ticket'
 import type { AppState, Session } from '@shared/types'
 import { deck } from '../deck'
-import { useTeamChips } from '../teamChips'
+import { useTeamPresence } from '../teamChips'
 import { useStable } from '../useStable'
 
 /**
@@ -14,14 +14,11 @@ import { useStable } from '../useStable'
  * while the view shows. Read only: nothing here moves a card.
  */
 export function TeamBoard({ state, now, group, onGroup, onOpenSession }: { state: AppState; now: number; group: TeamGroup; onGroup: (g: TeamGroup) => void; onOpenSession: (s: Session) => void }) {
-  const known = useStable(
-    useMemo<KnownTicket[]>(
-      () => [...(state.board?.cards ?? []), ...(state.repoView?.cards ?? [])].map((c) => ({ repo: fullRepo(c.repo).toLowerCase(), number: c.number, title: c.title, url: c.url, status: c.status })),
-      [state.board, state.repoView],
-    ),
+  // Not through useStable: this is every card of every board, and the state keeps its parts' references.
+  const known = useMemo<KnownTicket[]>(
+    () => [...(state.board?.cards ?? []), ...(state.repoView?.cards ?? [])].map((c) => ({ repo: fullRepo(c.repo), number: c.number, title: c.title, url: c.url, status: c.status })),
+    [state.board, state.repoView],
   )
-  const tickets = useMemo(() => teamTickets(known), [known])
-  const chips = useTeamChips(true, tickets)
   const mine = useStable(
     useMemo(
       () =>
@@ -33,6 +30,8 @@ export function TeamBoard({ state, now, group, onGroup, onOpenSession }: { state
       [state.sessions, state.lastActivity, state.inbox],
     ),
   )
+  const asked = useStable(useMemo(() => teamTickets(known, mine), [known, mine]))
+  const { chips, read } = useTeamPresence(true, asked.tickets)
   const cols = useMemo(() => teamBoard({ known, chips, mine, me: 'You', group }), [known, chips, mine, group])
   const mates = teammatesShown(cols)
   const open = (c: TeamCard) => {
@@ -52,12 +51,21 @@ export function TeamBoard({ state, now, group, onGroup, onOpenSession }: { state
           ))}
         </div>
         <span className="muted">
-          {mates === 0
-            ? 'No teammate has a session on a ticket of your boards right now.'
-            : `${mates} teammate${mates === 1 ? '' : 's'} on your boards’ tickets. Tickets that are on none of your boards are not shown.`}
+          {read === 'loading'
+            ? 'Reading your teams…'
+            : read === 'failed'
+              ? 'Your teammates could not be read just now (offline, or signed out). It is tried again each minute.'
+              : mates === 0
+                ? 'No teammate has a session on a ticket of your boards right now.'
+                : `${mates} teammate${mates === 1 ? '' : 's'} on your boards’ tickets. Tickets that are on none of your boards are not shown.`}
+          {read === 'ok' && asked.cut > 0 ? ` ${asked.cut} more tickets were not asked about (finished ones last).` : ''}
         </span>
       </div>
-      {cols.every((c) => !c.cards.length) ? (
+      {cols.every((c) => !c.cards.length) && read === 'loading' ? (
+        <div className="welcome">
+          <div>Reading your teams…</div>
+        </div>
+      ) : cols.every((c) => !c.cards.length) ? (
         <div className="welcome">
           <h2>Nobody is on a ticket yet</h2>
           <div>A session linked to a ticket shows here, yours and your teammates’. Teammates show when they share with the team (Settings → Team) and the ticket is on one of your boards.</div>
@@ -71,7 +79,7 @@ export function TeamBoard({ state, now, group, onGroup, onOpenSession }: { state
                 <b>{col.title}</b>
                 <span className="count">{col.cards.length}</span>
               </div>
-              {group === 'person' && col.sub && <div className="team-col-sub muted">{col.sub.split(' · ').slice(1).join(' · ')}</div>}
+              {group === 'person' && !col.you && (col.login || col.teams?.length) ? <div className="team-col-sub muted">{[col.login, col.teams?.join(', ')].filter(Boolean).join(' · ')}</div> : null}
               <div className="board-col-body">
                 {col.cards.map((c) => {
                   const mineHere = c.people.some((p) => p.sessionKey)

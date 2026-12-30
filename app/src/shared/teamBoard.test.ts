@@ -14,9 +14,15 @@ const opts = { primaryRepo: 'acme/web', lastActivity: {}, needsYou: new Set<stri
 
 describe('the Team view', () => {
   it('asks for every known ticket once, lowercased, at most 500', () => {
-    expect(teamTickets([...known, known[0]])).toEqual([{ repo: 'acme/web', number: 42 }, { repo: 'acme/web', number: 43 }, { repo: 'acme/api', number: 7 }])
-    expect(teamTickets([{ ...known[0], repo: 'norepo' }])).toEqual([])
-    expect(teamTickets(Array.from({ length: 700 }, (_, n) => ({ ...known[0], number: n + 1 })))).toHaveLength(500)
+    expect(teamTickets([...known, known[0]])).toEqual({ tickets: [{ repo: 'acme/web', number: 42 }, { repo: 'acme/web', number: 43 }, { repo: 'acme/api', number: 7 }], cut: 0 })
+    expect(teamTickets([{ ...known[0], repo: 'norepo' }]).tickets).toEqual([])
+    // Over the cap: the user's own first (also one no board holds), finished columns last, and the cut is counted.
+    const many = [...Array.from({ length: 300 }, (_, n) => ({ ...known[0], number: n + 1, status: 'Done' })), ...Array.from({ length: 400 }, (_, n) => ({ ...known[0], number: n + 1000, status: 'In Dev' }))]
+    const cut = teamTickets(many, [{ repo: 'acme/other', number: 9 }, { repo: 'acme/web', number: 5 }])
+    expect(cut.tickets).toHaveLength(500)
+    expect(cut.cut).toBe(201)
+    expect(cut.tickets.slice(0, 3)).toEqual([{ repo: 'acme/other', number: 9 }, { repo: 'acme/web', number: 5 }, { repo: 'acme/web', number: 1000 }])
+    expect(cut.tickets.filter((t) => t.number >= 1000)).toHaveLength(400)
   })
 
   it('my own tickets: running, linked sessions, one per ticket with the most active state', () => {
@@ -44,6 +50,8 @@ describe('the Team view', () => {
     // Dana on #42 through two teams: the more active state.
     expect(cols[1].cards[0].people[0]).toMatchObject({ state: 'working', at: 1000 })
     expect(cols[1].cards[0].ticket).toMatchObject({ title: 'Checkout totals', status: 'In Dev' })
+    expect(cols[1]).toMatchObject({ login: 'dana-acme', teams: ['acme web', 'acme all'] })
+    expect(cols[0].login).toBeUndefined()
     expect(teammatesShown(cols)).toBe(2)
   })
 
@@ -56,6 +64,14 @@ describe('the Team view', () => {
       ['Idle', '0 tickets', []],
     ])
     expect(cols[0].cards[0].people.map((x) => x.name)).toEqual(['You', 'Dana Cruz'])
+  })
+
+  it('keeps a repository’s name as GitHub writes it, and matches without case', () => {
+    const cols = teamBoard({ known, chips: chipsByTicket([p({ repo: 'acme/api', number: 7 })]), mine: [], me: 'You', group: 'person' })
+    expect(cols[0].cards[0].ticket.repo).toBe('Acme/API')
+    // A teammate on the user's own off-board ticket shows with it.
+    const off = teamBoard({ known, chips: chipsByTicket([p({ number: 99 })]), mine: myTickets([session({ issue: 99 })], opts), me: 'You', group: 'state' })
+    expect(off[0].cards[0].people.map((x) => x.name)).toEqual(['Dana Cruz', 'You'])
   })
 
   it('shows nothing about a ticket this Mac does not know, except the user’s own session on one', () => {
