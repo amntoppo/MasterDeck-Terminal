@@ -198,6 +198,31 @@ replies.
 - Teammates' presence is not on this line: the Board asks with REST (`POST /v1/presence/query`,
   the Mac's device token, the tickets on screen). Details: ARCHITECTURE "Teams and Board presence".
 
+### Mobile push (#223)
+
+The notifier's `mobile` channel (`sendMobile` in `main/index.ts`) turns a note into one `notify`
+message (`mobileNote`, `shared/mobilePush.ts`) and `CloudSync.sendNotify` sends it, only while the
+server's last `phones` message on this connection said a phone takes notifications (an older
+server never says, so nothing is sent; the count is 0 again when the line drops). The server
+applies each phone's own switches and passes the note to the phones through the push service: the
+title and body leave the Mac in the clear, like the snapshot does.
+
+What stays on the Mac, decided in `mobileNote` alone: a meeting's items and notices and the
+Meetings and Update types (also fixed off in the table), and an API item (the server tells the
+phones of those itself, so it also works with the Mac away). A note about an item that is gone
+again is not sent. A permission prompt's note carries what the phone sends back for Allow and
+Deny: the menu's question as `inbox.act` compares it (`permission:` + `permissionKey`), the first
+option to allow and the last to deny; a question over 1,500 characters goes without buttons.
+`badge` is the count of open Needs-you items a phone can see.
+
+`state.mobilePush` is that count of phones (Settings → Notifications shows it over the column).
+Settings → Account → **Phones** lists the account's phones and signs one out (`PhoneClient`,
+`main/phones.ts`: `GET /v1/phones`, `DELETE /v1/phones/:id` with the device token; both channels
+are `blocked` for the web).
+
+A settings file saved before mobile push could be picked has every mobile cell off, which was
+nobody's choice: `normalizeRoutes` gives such a file the defaults (`notifyMobileSeen`).
+
 ### Desktop ↔ backend messages (`/v1/desktop`)
 
 | Direction | `t` | Fields | Notes |
@@ -208,6 +233,7 @@ replies.
 | D→S | `result` | `cmdId, ok, status?: 'stale', message, data?` | one per command |
 | D→S | `itemAnswered` / `itemDismissed` | `itemId, answer, by` / `itemId` | external items |
 | D→S | `presence` | `entries: PresenceEntry[]` (≤ 100, the whole set) | only after `teams`; teams, #143 |
+| D→S | `notify` | `id, type, title, body, sessionKey?, itemId?, url?, badge?, permission?` | a notification for the account's phones, only while `phones.push` > 0; #223 |
 | D→S | `ping` | | every 30 s |
 | D→S | `frame` / `browserClose` | `b, d` / `b` | browser bridge |
 | D→S | `browserDecision` / `browserNonce` | `id, allow` / `id, macPublicKey, nonce` | approval |
@@ -217,6 +243,7 @@ replies.
 | S→D | `snapshotAck` / `snapshotNeeded` | `v` / `reason` | |
 | S→D | `clients` | `clients: LiveClient[]` | protocol 3 |
 | S→D | `teams` | `teams: TeamInfo[]` | protocol 3; after `welcome` and on a change |
+| S→D | `phones` | `push` (a count) | protocol 3; after `welcome` and on a change: how many phones take push notifications |
 | S→D | `open` / `close` / `frame` | `b, name, publicKey` / `b` / `b, d` | browser channel |
 | S→D | `browserRequest` / `browserReveal` / `browserRevoked` | `id, name, email, commit, expiresAt` / `id, publicKey, nonce` / `id` | approval |
 | S→D | `pong`, `error` | `code, message` | `protocol` code → error status |

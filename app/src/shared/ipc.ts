@@ -212,6 +212,8 @@ export const CH = {
   peersSet: "peers:set",
   peersSync: "peers:sync",
   modSet: "mod:set",
+  phonesList: "phones:list",
+  phoneRevoke: "phones:revoke",
   teamsList: "teams:list",
   teamGet: "teams:get",
   teamAct: "teams:act",
@@ -939,6 +941,9 @@ export interface DeckApi {
   /** Tools → Mods: switch one mod (plugin name) on or off in this session (Session.key). */
   modSet(sessionKey: string, mod: string, on: boolean): Promise<CliResult>;
   /** Settings → Team (#143): the account's teams, one team's members and invites, and one change. */
+  /** Settings → Account → Phones (#223): the phones signed in to the account, and signing one out. */
+  phonesList(): Promise<import("./mobilePush").PhoneAnswer<{ phones: import("./mobilePush").PhoneRow[] }>>;
+  phoneRevoke(id: string): Promise<import("./mobilePush").PhoneAnswer>;
   teamsList(): Promise<import("./teams").TeamAnswer<{ teams: import("./teams").TeamRow[] }>>;
   teamGet(id: string): Promise<import("./teams").TeamAnswer<{ team: import("./teams").TeamDetail }>>;
   teamAct(op: import("./teams").TeamOp): Promise<import("./teams").TeamAnswer<{ id?: string; teamDeleted?: boolean }>>;

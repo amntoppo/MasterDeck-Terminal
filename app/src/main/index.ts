@@ -116,6 +116,8 @@ import { ModCatalog, ModOff } from "./modOff";
 import { TeamHidden } from "./teamHidden";
 import { TeamPresencePublisher } from "./teamPresence";
 import { TeamClient } from "./teams";
+import { PhoneClient } from "./phones";
+import { mobileNote } from "@shared/mobilePush";
 import { Handovers, HandoverClient } from "./handovers";
 import type { HandoverTarget } from "@shared/handoverWire";
 import { ShareBridge } from "./shareBridge";
@@ -146,7 +148,7 @@ import { guardSessions, MeetingsIpc } from "./meetingsIpc";
 import { MeetingNotices } from "./meetingNotices";
 import { Notices } from "./notices";
 import { Notifier, type Note } from "./notifier";
-import { CHANNELS, itemTarget, typeOfKind } from "@shared/notifications";
+import { CHANNELS, isMeetingNotice, itemTarget, typeOfKind, type NotifyTypeId } from "@shared/notifications";
 import { serveMeetingAudio } from "./meetingMedia";
 import { copyMeetingsFixture } from "./meetingsFixture";
 import { MEDIA_SCHEME } from "@shared/meetingsPage";
@@ -442,6 +444,7 @@ let myTeams: TeamInfo[] | null = null;
 const hideCloneNamed = new Map<string, number>();
 const teamPresence = new TeamPresencePublisher({ send: (entries) => cloud?.sendPresence(entries) ?? false });
 const teamClient = new TeamClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) });
+const phoneClient = new PhoneClient({ base: remoteUrl(process.env), token: () => readToken(remoteTokenFile(), keychain) });
 // Read-only share links (#214): the links this Mac made, and a view-only channel per viewer.
 /** The size of an attach opened for viewers only (no tab of the window shows the session). */
 const SHARE_COLS = 120;
@@ -1725,6 +1728,33 @@ function showSystem(note: Note): void {
 const notices = new Notices(join(paths.home, "notices.json"), () => sources.changed());
 sources.setNotices(() => notices.list());
 
+/**
+ * Mobile push (#223): the note goes to the server, which passes it to the account's phones. Nothing
+ * is sent while no phone takes notifications (CloudSync knows), and `mobileNote` keeps on the Mac
+ * what a phone may not see.
+ */
+function sendMobile(note: Note, type: NotifyTypeId | "test"): void {
+  const entry = note.itemId ? sources.inbox.get(note.itemId) : undefined;
+  // An item that is gone again by now has nothing to open.
+  if (note.itemId && !entry) return;
+  const item = entry?.item ?? null;
+  const sessionKey = note.target.sessionKey ?? item?.sessionKey ?? undefined;
+  const menu = item?.kind === "menu" && item.sessionKey ? latest?.menus[item.sessionKey] : undefined;
+  const open = latest?.inbox.open ?? [];
+  const m = mobileNote({
+    id: randomUUID(),
+    type,
+    title: note.title,
+    body: note.body,
+    sessionKey,
+    url: note.url,
+    item,
+    permission: menu?.permission ?? null,
+    badge: open.filter((e) => e.item.kind !== "meeting" && !isMeetingNotice(e.item)).length,
+  });
+  if (m) cloud?.sendNotify(m);
+}
+
 /** Every notification goes through here (#135; shared/notifications.ts has the types and channels). */
 const notifier = new Notifier(() => sources.getSettings(), {
   system: showSystem,
@@ -1737,8 +1767,7 @@ const notifier = new Notifier(() => sources.getSettings(), {
       sessionKey: note.target.sessionKey ?? null,
       ...(note.url ? { url: note.url } : {}),
     }),
-  // ponytail: no mobile app yet (#134); the channel is listed but unavailable, so nothing reaches here.
-  mobile: () => {},
+  mobile: sendMobile,
 });
 
 /**
@@ -2213,6 +2242,7 @@ function syncRemote(): void {
     onShare: (m) => void shareBridge.onServer(m).catch((e) => console.error(`share bridge: ${String(e)}`)),
     onHandovers: () => void handovers.sync(),
     onClients: (c) => sources.setRemoteClients(c),
+    onPhones: (n) => sources.setMobilePush(n),
     onTeams: (t) => {
       const was = JSON.stringify(myTeams);
       myTeams = t;
@@ -4550,6 +4580,9 @@ function registerIpc(): void {
     return { ok: true, message: `${mod} is ${on ? "on" : "off"} in this session.` };
   });
   // Settings → Team (#143). The backend decides who may do what; `teamRequest` keeps the calls to a fixed set.
+  // Settings → Account → Phones (#223): the window's only (remoteDeck blocks both for the web).
+  reg.handle(CH.phonesList, () => phoneClient.list());
+  reg.handle(CH.phoneRevoke, (_e, id: unknown) => phoneClient.revoke(id));
   reg.handle(CH.teamsList, () => teamClient.list());
   reg.handle(CH.teamGet, (_e, id: unknown) => teamClient.get(id));
   reg.handle(CH.teamAct, (_e, op: unknown) => teamClient.act(op));

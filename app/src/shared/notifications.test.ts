@@ -34,9 +34,10 @@ describe('the registry', () => {
     expect(routeOf(p, 'pr-merged')).toEqual(['system'])
     expect(routeOf(p, 'workflow')).toEqual(['system'])
     expect(routeOf(p, 'meeting')).toEqual(['system'])
-    expect(routeOf(p, 'session-input')).toEqual(['system', 'needsYou'])
-    expect(routeOf(p, 'needs-you')).toEqual(['system', 'needsYou'])
-    expect(routeOf(p, 'ci-failed')).toEqual(['system', 'needsYou'])
+    // What waits on you also goes to a phone (#223); nothing else does until it is picked.
+    expect(routeOf(p, 'session-input')).toEqual(['system', 'needsYou', 'mobile'])
+    expect(routeOf(p, 'needs-you')).toEqual(['system', 'needsYou', 'mobile'])
+    expect(routeOf(p, 'ci-failed')).toEqual(['system', 'needsYou', 'mobile'])
     expect(routeOf(p, 'monitor')).toEqual([])
     expect(routeOf(p, 'update')).toEqual([])
   })
@@ -91,10 +92,26 @@ describe('routeOf', () => {
     expect(p.notifications['session-finished'].system).toBe(true)
   })
 
-  it('never routes to an unavailable channel', () => {
-    const r = defaultRoutes()
-    r['pr-merged'].mobile = true
-    expect(routeOf(prefs({ notifications: r }), 'pr-merged')).toEqual(['system'])
+  it('mobile push is picked per type, and pause stops it', () => {
+    const r = withCell(defaultRoutes(), 'pr-merged', 'mobile', true)
+    expect(routeOf(prefs({ notifications: r }), 'pr-merged')).toEqual(['system', 'mobile'])
+    expect(routeOf(prefs({ notifications: r, notifyPaused: true }), 'pr-merged')).toEqual([])
+  })
+
+  it('a meeting and an update never go to a phone, whatever was stored', () => {
+    const r = normalizeRoutes({ meeting: { system: true, mobile: true }, update: { mobile: true } })
+    expect(r.meeting.mobile).toBe(false)
+    expect(r.update.mobile).toBe(false)
+    expect(withCell(r, 'meeting', 'mobile', true)).toBe(r)
+    expect(cellOf(prefs(), 'meeting', 'mobile')).toEqual({ checked: false, disabled: true, why: 'Never sent to a phone' })
+  })
+
+  it('a file saved while mobile push could not be picked gets its defaults, a later one keeps its cells', () => {
+    const stored = { 'session-input': { system: true, needsYou: true, mobile: false }, 'pr-merged': { system: true, needsYou: false, mobile: false } }
+    const first = normalizeRoutes(stored, undefined, false)
+    expect(first['session-input'].mobile).toBe(true)
+    expect(first['pr-merged'].mobile).toBe(false)
+    expect(normalizeRoutes(stored, undefined, true)['session-input'].mobile).toBe(false)
   })
 })
 
@@ -139,11 +156,11 @@ describe('a notification\'s click', () => {
 describe('cells', () => {
   it('fixed and unavailable cells cannot change', () => {
     expect(cellOf(prefs(), 'needs-you', 'needsYou')).toMatchObject({ checked: true, disabled: true })
-    expect(cellOf(prefs(), 'pr-merged', 'mobile')).toMatchObject({ checked: false, disabled: true, why: 'Coming with the mobile app' })
+    expect(cellOf(prefs(), 'pr-merged', 'mobile')).toEqual({ checked: false, disabled: false, why: null })
     expect(cellOf(prefs(), 'pr-merged', 'system')).toEqual({ checked: true, disabled: false, why: null })
     const r = defaultRoutes()
     expect(withCell(r, 'needs-you', 'needsYou', false)).toBe(r)
-    expect(withCell(r, 'pr-merged', 'mobile', true)).toBe(r)
+    expect(withCell(r, 'pr-merged', 'mobile', true)['pr-merged'].mobile).toBe(true)
   })
 
   it("Setup's switch sets the inbox types' system cells", () => {

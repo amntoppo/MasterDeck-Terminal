@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { PROVIDERS } from '@shared/account'
+import type { PhoneRow } from '@shared/mobilePush'
 import type { AppState } from '@shared/types'
 import { deck, useNow } from '../deck'
 import { can } from '../web'
@@ -85,6 +86,7 @@ export function AccountPanel({ account }: { account: AppState['account'] }) {
             Manage account
           </button>
         </Field>
+        <Phones />
         <Field label="Sign out" hint="Remote stops until you sign in again.">
           <button
             className="btn danger"
@@ -158,6 +160,57 @@ export function AccountPanel({ account }: { account: AppState['account'] }) {
         </form>
       </Field>
     </>
+  )
+}
+
+/** The phones signed in to the account with the mobile app (#223), each with Sign out. */
+function Phones() {
+  const [rows, setRows] = useState<PhoneRow[] | null>(null)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const load = () =>
+    void deck()
+      .phonesList()
+      .then(
+        (r) => (r.ok ? (setRows(r.phones), setMsg(null)) : (setRows([]), setMsg(r.message))),
+        () => setMsg('Could not read the phones.'),
+      )
+  useEffect(load, [])
+  const out = async (p: PhoneRow) => {
+    if (!window.confirm(`Sign ${p.name} out? It stops showing your sessions and gets no more notifications.`)) return
+    setBusy(p.id)
+    const r = await deck().phoneRevoke(p.id)
+    setBusy(null)
+    if (!r.ok) setMsg(r.message)
+    load()
+  }
+  return (
+    <Field label="Phones" hint="Phones signed in with the MasterDeck mobile app. They see your sessions and can get notifications.">
+      <div className="phone-list">
+        {rows === null && <span className="muted">Loading…</span>}
+        {rows?.length === 0 && !msg && <span className="muted">No phone is signed in.</span>}
+        {rows?.map((p) => (
+          <div key={p.id} className="f-row">
+            <span>
+              {p.name}
+              <span className="muted">
+                {' '}
+                · {p.platform === 'ios' ? 'iPhone' : p.platform === 'android' ? 'Android' : 'Phone'}
+                {p.lastUsedAt ? ` · last used ${new Date(p.lastUsedAt).toLocaleDateString()}` : ''}
+              </span>
+            </span>
+            <button className="btn" disabled={busy === p.id} onClick={() => void out(p)}>
+              Sign out
+            </button>
+          </div>
+        ))}
+        {msg && (
+          <span className="muted" role="status">
+            {msg}
+          </span>
+        )}
+      </div>
+    </Field>
   )
 }
 

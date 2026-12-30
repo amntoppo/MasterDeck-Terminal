@@ -56,6 +56,8 @@ export interface CloudSyncOpts {
    * stops. A server without teams never sends it: Board presence then stays unpublished.
    */
   onTeams?: (t: TeamInfo[] | null) => void
+  /** How many of the account's phones take push notifications; 0 when the line drops or stops, and for a server that never says. */
+  onPhones?: (push: number) => void
   /** The server stored none of the presence it was sent: send the set again later. */
   onPresenceRetry?: () => void
   /** shareOpen / shareFrame / shareClose / shareRevoked, for the share bridge (#214). */
@@ -143,6 +145,7 @@ export class CloudSync {
     this.o.onDisconnect?.()
     this.o.onClients?.([])
     this.o.onTeams?.(null)
+    this.setPhones(0)
   }
 
   sendBrowser(m: Extract<DesktopMsg, { t: 'frame' | 'browserDecision' | 'browserNonce' | 'browserClose' }>): boolean {
@@ -168,12 +171,23 @@ export class CloudSync {
     return this.send({ t: 'presence', entries } satisfies Extract<DesktopMsg, { t: 'presence' }>)
   }
 
+  /** A notification for the account's phones (#223). Sent only when the server said a phone takes them. */
+  sendNotify(m: Extract<DesktopMsg, { t: 'notify' }>): boolean {
+    return this.phonesPush > 0 && this.send(m)
+  }
+
   answerItem(itemId: string, answer: string, by: string): boolean {
     return this.send({ t: 'itemAnswered', itemId, answer, by })
   }
 
   dismissItem(itemId: string): boolean {
     return this.send({ t: 'itemDismissed', itemId })
+  }
+
+  private phonesPush = 0
+  private setPhones(n: number): void {
+    this.phonesPush = n
+    this.o.onPhones?.(n)
   }
 
   private set(p: Partial<RemoteStatus>): void {
@@ -340,6 +354,7 @@ export class CloudSync {
       this.o.onDisconnect?.()
       this.o.onClients?.([])
       this.o.onTeams?.(null)
+      this.setPhones(0)
       if (code === 4003) return this.signedOut(String(reason) === 'account deleted' ? DELETED : undefined)
       if (code === 4005) this.set({ conn: 'error', message: 'Another Mac is connected to this account' })
       else if (code === 4001) this.set({ conn: 'error', message: String(reason) || 'protocol mismatch; update MasterDeck' })
@@ -428,6 +443,11 @@ export class CloudSync {
         if (!Array.isArray(m.clients)) this.o.log?.('remote: malformed clients ignored')
         else this.o.onClients?.(cleanClients(m.clients))
         return
+      case 'phones': {
+        const n = (m as { push?: unknown }).push
+        this.setPhones(typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0)
+        return
+      }
       case 'teams': {
         const teams = cleanTeams(m.teams)
         if (!teams) this.o.log?.('remote: malformed teams ignored')

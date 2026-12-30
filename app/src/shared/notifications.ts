@@ -22,7 +22,7 @@ export interface ChannelDef {
 export const CHANNELS: readonly ChannelDef[] = [
   { id: 'system', label: 'System notification', available: true, pausable: true },
   { id: 'needsYou', label: 'Needs you', available: true, pausable: false },
-  { id: 'mobile', label: 'Mobile push', available: false, pausable: true, note: 'Coming with the mobile app' },
+  { id: 'mobile', label: 'Mobile push', available: true, pausable: true },
 ]
 
 export type NotifyTypeId =
@@ -52,26 +52,28 @@ export interface NotifyTypeDef {
   fixed?: Partial<Record<ChannelId, boolean>>
 }
 
-const on = (system: boolean, needsYou: boolean): Record<ChannelId, boolean> => ({ system, needsYou, mobile: false })
+const on = (system: boolean, needsYou: boolean, mobile = false): Record<ChannelId, boolean> => ({ system, needsYou, mobile })
+/** Never sent to a phone: an update is the Mac's own business, and a meeting's text stays on the Mac. */
+const NO_MOBILE = { mobile: false } as const
 
 export const NOTIFY_TYPES: readonly NotifyTypeDef[] = [
   { id: 'session-finished', label: 'Session finished', hint: 'A working session went idle.', source: 'event', defaults: on(true, false) },
-  { id: 'session-input', label: 'Session needs input', hint: 'A permission prompt, a question or a menu waits on you.', source: 'inbox', defaults: on(true, true) },
+  { id: 'session-input', label: 'Session needs input', hint: 'A permission prompt, a question or a menu waits on you.', source: 'inbox', defaults: on(true, true, true) },
   {
     id: 'needs-you',
     label: 'New item in Needs you',
     hint: 'Proposals, quiet sessions, budgets, context, accounts, loops, meetings and the rest.',
     source: 'inbox',
-    defaults: on(true, true),
+    defaults: on(true, true, true),
     fixed: { needsYou: true },
   },
   { id: 'pr-ready', label: 'PR ready for review', hint: "A session's PR is ready for review.", source: 'event', defaults: on(true, false) },
   { id: 'pr-merged', label: 'PR merged', hint: "A session's PR was merged.", source: 'event', defaults: on(true, false) },
-  { id: 'ci-failed', label: 'CI failed', hint: "One of your PRs' checks is failing.", source: 'inbox', defaults: on(true, true) },
+  { id: 'ci-failed', label: 'CI failed', hint: "One of your PRs' checks is failing.", source: 'inbox', defaults: on(true, true, true) },
   { id: 'monitor', label: 'Monitor event', hint: 'A monitor MasterDeck runs printed something (at most one a minute each).', source: 'event', defaults: on(false, false) },
-  { id: 'update', label: 'Update available', hint: 'A new version of MasterDeck is offered.', source: 'event', defaults: on(false, false) },
+  { id: 'update', label: 'Update available', hint: 'A new version of MasterDeck is offered.', source: 'event', defaults: on(false, false), fixed: NO_MOBILE },
   { id: 'workflow', label: 'Workflow notify step', hint: "A workflow's notify block ran.", source: 'event', defaults: on(true, false) },
-  { id: 'meeting', label: 'Meetings', hint: 'A meeting to record, and what happened to a recording.', source: 'event', defaults: on(true, false) },
+  { id: 'meeting', label: 'Meetings', hint: 'A meeting to record, and what happened to a recording.', source: 'event', defaults: on(true, false), fixed: NO_MOBILE },
   {
     id: 'auto-review',
     label: 'Automated review',
@@ -106,9 +108,11 @@ const channelDef = (id: ChannelId): ChannelDef => CHANNELS.find((c) => c.id === 
 /**
  * Every type × channel, from what was stored (else the default). Without stored routes, the old
  * `notifyNeedsYou` (when it was saved) decides the system cell of the types it switched. Unknown
- * types and channels are dropped; fixed cells keep their value.
+ * types and channels are dropped; fixed cells keep their value. `mobileSeen` false: the file was
+ * saved while Mobile push could not be picked, so its mobile cells (all off) are nobody's choice
+ * and the defaults apply.
  */
-export function normalizeRoutes(raw: unknown, legacyNotifyNeedsYou?: unknown): NotifyRoutes {
+export function normalizeRoutes(raw: unknown, legacyNotifyNeedsYou?: unknown, mobileSeen = true): NotifyRoutes {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null
   const out = {} as NotifyRoutes
   for (const t of NOTIFY_TYPES) {
@@ -116,7 +120,7 @@ export function normalizeRoutes(raw: unknown, legacyNotifyNeedsYou?: unknown): N
     const cells = {} as Record<ChannelId, boolean>
     for (const c of CHANNELS) {
       const legacy = !r && c.id === 'system' && LEGACY_GATED.includes(t.id) && typeof legacyNotifyNeedsYou === 'boolean' ? legacyNotifyNeedsYou : undefined
-      const stored = row[c.id]
+      const stored = c.id === 'mobile' && !mobileSeen ? undefined : row[c.id]
       cells[c.id] = t.fixed?.[c.id] ?? (typeof stored === 'boolean' ? stored : (legacy ?? t.defaults[c.id]))
     }
     out[t.id] = cells
@@ -181,7 +185,7 @@ export function cellOf(p: NotifyPrefs, type: NotifyTypeId, channel: ChannelId): 
   const c = channelDef(channel)
   if (!c.available) return { checked: false, disabled: true, why: c.note ?? 'Not available yet' }
   const fixed = typeDef(type).fixed?.[channel]
-  if (fixed !== undefined) return { checked: fixed, disabled: true, why: 'These items always show in Needs you' }
+  if (fixed !== undefined) return { checked: fixed, disabled: true, why: channel === 'mobile' ? 'Never sent to a phone' : 'These items always show in Needs you' }
   return { checked: p.notifications[type]?.[channel] ?? false, disabled: false, why: null }
 }
 

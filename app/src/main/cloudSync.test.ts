@@ -445,6 +445,37 @@ describe('CloudSync', () => {
     expect(lists[lists.length - 1]).toEqual([])
   })
 
+  it('mobile push: a notification goes out only while the server says a phone takes them (#223)', async () => {
+    let conn: WsSocket | null = null
+    const srv = await server({
+      onHello: (ws) => {
+        conn = ws
+        ws.send(JSON.stringify({ t: 'welcome', pending: [] }))
+      },
+    })
+    const counts: number[] = []
+    const { s } = sync(srv.url, { onPhones: (n) => counts.push(n) })
+    const n = (id: string) => ({ t: 'notify' as const, id, type: 'session-input', title: 'api-42 asks', body: 'Bash: npm test' })
+    s.start()
+    await until(() => conn !== null && srv.got.some((m) => m.t === 'hello'))
+    // An older server never says: nothing is sent.
+    expect(s.sendNotify(n('n0'))).toBe(false)
+    conn!.send(JSON.stringify({ t: 'phones', push: 2 }))
+    await until(() => counts.includes(2))
+    expect(s.sendNotify(n('n1'))).toBe(true)
+    conn!.send(JSON.stringify({ t: 'phones', push: 'many' }))
+    await until(() => counts[counts.length - 1] === 0)
+    expect(s.sendNotify(n('n2'))).toBe(false)
+    conn!.send(JSON.stringify({ t: 'phones', push: 1 }))
+    await until(() => counts[counts.length - 1] === 1)
+    // The line dropped: the count is not trusted across it.
+    srv.conns[0].close(4006)
+    await until(() => counts[counts.length - 1] === 0)
+    s.stop()
+    await until(() => srv.got.some((m) => m.t === 'notify'))
+    expect(srv.got.filter((m) => m.t === 'notify').map((m) => m.id)).toEqual(['n1'])
+  })
+
   it('share links: the server’s share messages go to the share bridge, and its frames go out (#214)', async () => {
     const srv = await server({
       onHello: (ws) => {

@@ -369,6 +369,7 @@ export class Sources {
   private externalItems: ExternalItem[] = [];
   private remote: AppState["remote"] = undefined;
   private remoteClients: AppState["remoteClients"] = [];
+  private mobilePush = 0;
   private browsers: Pick<AppState, "browsers" | "browserRequests"> & { warning?: string } = {};
   private account: AppState["account"] = undefined;
   private allStats: AppState["allStats"] = {};
@@ -936,6 +937,13 @@ export class Sources {
     warning: string | null,
   ): void {
     this.browsers = { browsers, browserRequests, warning: warning ?? undefined };
+    this.emit();
+  }
+
+  /** How many of the account's phones take push notifications (#223). */
+  setMobilePush(n: number): void {
+    if (n === this.mobilePush) return;
+    this.mobilePush = n;
     this.emit();
   }
 
@@ -2828,6 +2836,7 @@ export class Sources {
           : this.remote,
       browsers: this.browsers.browsers,
       remoteClients: this.remoteClients,
+      mobilePush: this.mobilePush,
       browserRequests: this.browsers.browserRequests,
       account: this.account,
       ghAccounts: this.ghAccounts,
