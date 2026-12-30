@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { deflateRawSync } from 'node:zlib'
+import { sealPackage } from '@shared/handoverCrypto'
 import { join } from 'node:path'
 import type { HandoverDevice, HandoverIncoming, HandoverOutgoing, HandoverState } from '@shared/remote'
 import type { Session } from '@shared/types'
@@ -67,7 +69,7 @@ function mac(srv: ReturnType<typeof server>, user: string, over: Partial<Handove
   const calls: string[] = []
   const notes: string[] = []
   let sessions: Session[] = [session('aaaa1111', { cwd: home })]
-  const h = new Handovers({
+  const deps: HandoverDeps = {
     file: join(home, 'handovers.json'),
     keyFile: join(home, 'handover-key.json'),
     client: srv.client(user, user),
@@ -92,9 +94,11 @@ function mac(srv: ReturnType<typeof server>, user: string, over: Partial<Handove
     notify: (title) => void notes.push(title),
     onChange: () => undefined,
     ...over,
-  })
-  return { h, home, projects, calls, notes, setSessions: (s: Session[]) => (sessions = s) }
+  }
+  const h = new Handovers(deps)
+  return { h, deps, home, projects, calls, notes, setSessions: (s: Session[]) => (sessions = s) }
 }
+const depsOf = (m: { deps: HandoverDeps }) => m.deps
 const TARGET = { teamId: 't1', userId: 'sam', name: 'Sam' }
 
 describe('Handovers', () => {
@@ -102,7 +106,7 @@ describe('Handovers', () => {
     const srv = server()
     const dana = mac(srv, 'dana'), sam = mac(srv, 'sam')
     await sam.h.sync() // Sam's Mac registers its key
-    const folder = mkdtempSync(join(tmpdir(), 'md-ho-folder-'))
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'md-ho-folder-')))
 
     expect(await dana.h.preview('aaaa1111')).toMatchObject({ ok: true, branch: '42-fix', pushed: true, dirty: 2, ticket: { repo: 'acme/web', number: 42 } })
     const offered = await dana.h.offer('aaaa1111', TARGET)
@@ -205,7 +209,7 @@ describe('Handovers', () => {
     await dana.h.offer('aaaa1111', TARGET)
     await sam.h.sync()
     const id = sam.h.views().incoming[0].id
-    const folder = mkdtempSync(join(tmpdir(), 'md-ho-f-'))
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), 'md-ho-f-')))
     expect(await sam.h.accept(id, 'relative/path')).toMatchObject({ ok: false, message: 'Pick a folder.' })
     expect(await sam.h.accept(id, join(folder, 'missing'))).toMatchObject({ ok: false, message: 'That folder does not exist.' })
     const untrusted = join(folder, 'untrusted')
@@ -220,7 +224,7 @@ describe('Handovers', () => {
     expect((await sam.h.accept(id, folder) as { message: string }).message).toContain('already in this folder')
     expect(readFileSync(join(dir, `${SID}.jsonl`), 'utf8')).toBe('mine')
     fail = false
-    const other = mkdtempSync(join(tmpdir(), 'md-ho-g-'))
+    const other = realpathSync(mkdtempSync(join(tmpdir(), 'md-ho-g-')))
     expect(await sam.h.accept(id, other)).toMatchObject({ ok: true })
     await dana.h.sync()
     expect(dana.calls).toEqual(['stop aaaa1111', `unlink ${SID}`])
@@ -250,6 +254,135 @@ describe('Handovers', () => {
     const inc = sam.h.views().incoming
     expect(inc).toMatchObject([{ card: null }])
     expect((await sam.h.accept(inc[0].id, tmpdir()) as { message: string }).message).toContain('cannot open it')
+  })
+
+  it('the conversation is put where a session started in the folder looks: the real path, not a link to it', async () => {
+    const srv = server()
+    const dana = mac(srv, 'dana'), sam = mac(srv, 'sam')
+    await sam.h.sync()
+    await dana.h.offer('aaaa1111', TARGET)
+    await sam.h.sync()
+    const real = realpathSync(mkdtempSync(join(tmpdir(), 'md-ho-real-')))
+    const link = join(real, '..', `md-ho-link-${Date.now()}`)
+    symlinkSync(real, link)
+    expect(await sam.h.accept(sam.h.views().incoming[0].id, link + '/')).toMatchObject({ ok: true })
+    expect(sam.calls[0]).toBe(`start ${real} ${SID} fix checkout (2) claude-haiku-5-5`)
+    expect(sam.calls[1]).toBe('file true')
+  })
+
+  it('a package that is not what its card showed is refused: the ticket, name and branch acted on are the ones seen', async () => {
+    const srv = server()
+    const sam = mac(srv, 'sam')
+    await sam.h.sync()
+    const devs = await srv.client('dana', 'dana').devices('t1', 'sam')
+    if (!devs.ok) throw new Error('devices')
+    // Sealed by a sender (or a server holding a sender's Mac): the card names one ticket, the package another.
+    const card = { v: 1 as const, name: 'fix checkout', ticket: { repo: 'acme/web', number: 42 }, repo: 'acme/web', branch: '42-fix', pushed: true, dirty: 0 }
+    const payload = { ...card, ticket: { repo: 'acme/secrets', number: 7 }, sessionId: SID, model: null, head: null, transcript: TRANSCRIPT }
+    const sealed = await sealPackage(deflateRawSync(Buffer.from(JSON.stringify(payload))), card, devs.devices)
+    const made = await srv.client('dana', 'dana').create({ teamId: 't1', to: 'sam', card: sealed.card, wraps: sealed.wraps, size: sealed.blob.length })
+    if (!made.ok) throw new Error('create')
+    await srv.client('dana', 'dana').upload(made.id, sealed.blob)
+    await sam.h.sync()
+    expect(sam.h.views().incoming[0].card?.ticket).toEqual({ repo: 'acme/web', number: 42 })
+    const r = await sam.h.accept(made.id, tmpdir())
+    expect((r as { message: string }).message).toContain('not the one the offer described')
+    expect(sam.calls).toEqual([])
+    expect(existsSync(sam.projects)).toBe(false)
+    // The same package with a matching card is taken.
+    const good = await sealPackage(deflateRawSync(Buffer.from(JSON.stringify({ ...payload, ticket: card.ticket }))), card, devs.devices)
+    const made2 = await srv.client('dana', 'dana').create({ teamId: 't1', to: 'sam', card: good.card, wraps: good.wraps, size: good.blob.length })
+    if (!made2.ok) throw new Error('create')
+    await srv.client('dana', 'dana').upload(made2.id, good.blob)
+    await sam.h.sync()
+    expect(await sam.h.accept(made2.id, realpathSync(mkdtempSync(join(tmpdir(), 'md-ho-k-'))))).toMatchObject({ ok: true })
+  })
+
+  it('an accept heard late still stops the original: an offer the server no longer lists stays waiting, and is never called "not picked up" unheard', async () => {
+    const srv = server()
+    let t = 1_000_000
+    const dana = mac(srv, 'dana', { now: () => t }), sam = mac(srv, 'sam')
+    await sam.h.sync()
+    const o = await dana.h.offer('aaaa1111', TARGET)
+    if (!o.ok) throw new Error(o.message)
+    const row = srv.rows.get(o.id)!
+    // The server stops listing it (an older server, a day after it ended).
+    srv.rows.delete(o.id)
+    await dana.h.sync()
+    expect(dana.h.views().outgoing[0].state).toBe('offered')
+    expect(dana.calls).toEqual([])
+    // Listed again as accepted: stopped now.
+    srv.rows.set(o.id, { ...row, state: 'accepted' })
+    await dana.h.sync()
+    expect(dana.calls).toEqual(['stop aaaa1111', `unlink ${SID}`])
+    // Another one, never heard of again until its time ran out: said as unknown, nothing stopped.
+    dana.setSessions([session('dddd4444', { cwd: dana.home })])
+    const o2 = await dana.h.offer('dddd4444', TARGET)
+    if (!o2.ok) throw new Error(o2.message)
+    srv.rows.delete(o2.id)
+    t = 9e15 + 1
+    await dana.h.sync()
+    expect(dana.notes.at(-1)).toBe('A hand-over ended while this Mac was away')
+    expect(dana.calls).toHaveLength(2)
+  })
+
+  it('an accept read before the session list is there waits for the list; a resumed original loses its link under both ids', async () => {
+    const srv = server()
+    let listed = true
+    const dana = mac(srv, 'dana', {}), sam = mac(srv, 'sam')
+    const all = () => (listed ? [session('aaaa1111', { cwd: dana.home, sessionId: 'ffffffff-2222-3333-4444-555555555555' })] : null)
+    const d2 = mac(srv, 'dana', { sessions: all })
+    await sam.h.sync()
+    // Offered under one id; resumed since, so the session has another now.
+    const first = mac(srv, 'dana')
+    void first
+    listed = true
+    const made = await d2.h.offer('aaaa1111', TARGET)
+    if (!made.ok) throw new Error(made.message)
+    await sam.h.sync()
+    expect(await sam.h.accept(made.id, realpathSync(mkdtempSync(join(tmpdir(), 'md-ho-h-'))))).toMatchObject({ ok: true })
+    listed = false
+    await d2.h.sync()
+    expect(d2.calls).toEqual([])
+    expect(d2.h.views().outgoing[0].state).toBe('offered')
+    listed = true
+    d2.h.onSessions(all()!)
+    await new Promise((res) => setTimeout(res, 10))
+    expect(d2.calls).toEqual(['stop aaaa1111', 'unlink ffffffff-2222-3333-4444-555555555555'])
+    void dana
+  })
+
+  it('an upload a quit cut off is taken back at the next read, so the session can be offered again; the key is registered at every connection', async () => {
+    const srv = server()
+    const sam = mac(srv, 'sam')
+    await sam.h.sync()
+    const dana = mac(srv, 'dana')
+    const o = await dana.h.offer('aaaa1111', TARGET)
+    if (!o.ok) throw new Error(o.message)
+    const file = join(dana.home, 'handovers.json')
+    const st = JSON.parse(readFileSync(file, 'utf8'))
+    st.out[0].state = 'sending'
+    writeFileSync(file, JSON.stringify(st))
+    // The app starts again.
+    let registered = 0
+    const base = srv.client('dana', 'dana')
+    const again = new Handovers({ ...depsOf(dana), client: { ...base, registerKey: async (k) => (registered++, base.registerKey(k)) } })
+    await again.sync()
+    expect(again.views().outgoing).toEqual([])
+    expect(srv.rows.get(o.id)!.state).toBe('cancelled')
+    expect((await again.offer('aaaa1111', TARGET)).ok).toBe(true)
+    await again.sync()
+    expect(registered).toBe(1)
+    await again.connected()
+    await again.connected()
+    expect(registered).toBe(3)
+    // Only a background session can be handed over, and not twice at once.
+    const fg = mac(srv, 'dana')
+    fg.setSessions([session('eeee5555', { cwd: fg.home, kind: 'interactive' as Session['kind'] })])
+    expect(await fg.h.offer('eeee5555', TARGET)).toMatchObject({ ok: false, message: 'Only a background session can be handed over.' })
+    fg.setSessions([session('ffff6666', { cwd: fg.home })])
+    const two = await Promise.all([fg.h.offer('ffff6666', TARGET), fg.h.offer('ffff6666', TARGET)])
+    expect(two.filter((r) => r.ok)).toHaveLength(1)
   })
 
   it('what the server sends about an offer is taken field by field', () => {

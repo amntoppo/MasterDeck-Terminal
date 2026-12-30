@@ -22,6 +22,11 @@ fixes it, and move the item here to "Recently done".
 - Subagents' transcripts, notes, the queue, held messages and PR watches stay on the first Mac.
 - An offer shows in Needs you as a notice that points to Settings → Team; it has no Accept of its own.
 - If the receiver's start succeeded and the sender cancelled in the same moment, both sessions run.
+- From the review (2026-12-30), not fixed: a session resumed before the offer may keep a ticket link
+  under an older id (only the id at the offer and the current one are unlinked); the download's size
+  cap applies after the body is buffered when the server sends no length; reading, deflating and
+  checking a large conversation runs on the main process and can freeze the window for seconds; an
+  offer is not signed by its sender, so the server could forge one "from" a teammate.
 
 ## Share a session read-only (#214): open points (2026-12-27)
 

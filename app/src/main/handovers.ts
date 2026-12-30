@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { cloneBlock, cloneOptions } from '@shared/clone'
@@ -19,7 +19,7 @@ import {
   type HandoverTicket,
   type HandoversView,
 } from '@shared/handoverWire'
-import { HANDOVER_ID_RE, HANDOVER_MAX_BYTES, PUBKEY_RE, type HandoverDevice, type HandoverIncoming, type HandoverOutgoing, type HandoverState } from '@shared/remote'
+import { HANDOVER_ID_RE, HANDOVER_MAX_BYTES, HANDOVER_TTL_S, PUBKEY_RE, type HandoverDevice, type HandoverIncoming, type HandoverOutgoing, type HandoverState } from '@shared/remote'
 import type { CliResult, Session } from '@shared/types'
 
 export type Answer<T = object> = ({ ok: true } & T) | { ok: false; message: string }
@@ -196,7 +196,6 @@ interface Store {
   /** Offers already announced. */
   seen: string[]
   /** The key the server has for this Mac, per account. */
-  registered?: { userId: string; publicKey: string }
 }
 
 const PENDING_MS = 30 * 60_000
@@ -217,6 +216,13 @@ export class Handovers {
   private now: () => number
   /** False once the server said it has no hand-overs: nothing is asked again until the next connection. */
   private available = true
+  /** Whether this connection's device has this Mac's key: asked again at every connection (the server keeps it per sign-in). */
+  private registered = false
+  /** Sessions whose offer is being made right now, and the offers being uploaded: only these may be `sending`. */
+  private offering = new Set<string>()
+  private uploading = new Set<string>()
+  /** An accept was read while the session list was not there yet: read again once it is. */
+  private retry = false
 
   constructor(private d: HandoverDeps) {
     this.now = d.now ?? Date.now
@@ -230,7 +236,6 @@ export class Handovers {
         out: Array.isArray(o.out) ? o.out.filter((r) => !!r && typeof r.id === 'string' && HANDOVER_ID_RE.test(r.id)) : [],
         pending: Array.isArray(o.pending) ? o.pending.filter((p) => !!p && typeof p.file === 'string' && typeof p.name === 'string') : [],
         seen: Array.isArray(o.seen) ? o.seen.filter((s) => typeof s === 'string').slice(-200) : [],
-        ...(o.registered && typeof o.registered.userId === 'string' && typeof o.registered.publicKey === 'string' ? { registered: o.registered } : {}),
       }
     } catch {
       return { out: [], pending: [], seen: [] }
@@ -272,6 +277,7 @@ export class Handovers {
   forget(): void {
     this.incoming.clear()
     this.available = true
+    this.registered = false
     this.d.onChange()
   }
 
@@ -288,6 +294,8 @@ export class Handovers {
   private session(sessionKey: unknown): Answer<{ session: Session; file: string; bytes: number }> {
     const s = typeof sessionKey === 'string' ? this.d.sessions()?.find((x) => x.key === sessionKey) : undefined
     if (!s) return { ok: false, message: 'That session is not in the list.' }
+    // Only a session MasterDeck can stop afterwards.
+    if (s.kind !== 'background' || !s.bgId) return { ok: false, message: 'Only a background session can be handed over.' }
     const blocked = cloneBlock(s)
     if (blocked) return { ok: false, message: blocked.replace('the clone does not copy', 'the hand-over does not carry') }
     const file = this.d.transcriptOf(s.sessionId)
@@ -332,6 +340,17 @@ export class Handovers {
     if (!s.ok) return s
     if (this.store.out.some((r) => r.userId === a.userId && r.sessionKey === s.session.key && (r.state === 'offered' || r.state === 'sending')))
       return { ok: false, message: 'This session is already offered to a teammate. Cancel that first.' }
+    if (this.offering.has(s.session.key)) return { ok: false, message: 'This session is being offered right now.' }
+    this.offering.add(s.session.key)
+    try {
+      return await this.offerTo(a.userId, s, { teamId: t.teamId, userId: t.userId, name: t.name })
+    } finally {
+      this.offering.delete(s.session.key)
+    }
+  }
+
+  private async offerTo(me: string, s: { session: Session; file: string }, t: { teamId: string; userId: string; name?: unknown }): Promise<Answer<{ id: string }>> {
+    const a = { userId: me }
     const devs = await this.d.client.devices(t.teamId, t.userId)
     if (!devs.ok) return devs
     const who = typeof t.name === 'string' && t.name.trim() ? t.name.trim().slice(0, 80) : 'Your teammate'
@@ -358,8 +377,9 @@ export class Handovers {
     if (!made.ok) return made
     const rec: OutRec = { id: made.id, userId: a.userId, sessionKey: s.session.key, sessionId: s.session.sessionId, bgId: s.session.bgId ?? null, name: card.name, to: who, state: 'sending', createdAt: this.now(), expiresAt: made.expiresAt }
     this.store.out.push(rec)
+    this.uploading.add(rec.id)
     this.save()
-    const up = await this.d.client.upload(made.id, sealed.blob)
+    const up = await this.d.client.upload(made.id, sealed.blob).finally(() => this.uploading.delete(rec.id))
     if (!up.ok) {
       void this.d.client.cancel(made.id)
       this.store.out = this.store.out.filter((r) => r !== rec)
@@ -411,6 +431,7 @@ export class Handovers {
   /** The line is up again (a server that had no hand-overs may have them now). */
   connected(): Promise<void> {
     this.available = true
+    this.registered = false
     return this.sync()
   }
 
@@ -418,13 +439,8 @@ export class Handovers {
     const a = this.d.account()
     if (!a || !this.available) return
     const key = await this.myKey()
-    if (this.store.registered?.userId !== a.userId || this.store.registered.publicKey !== key.publicKey) {
-      const r = await this.d.client.registerKey(key.publicKey)
-      if (r.ok) {
-        this.store.registered = { userId: a.userId, publicKey: key.publicKey }
-        this.save()
-      }
-    }
+    // Every connection: a new sign-in is a new device on the server, with no key until this says so.
+    if (!this.registered) this.registered = (await this.d.client.registerKey(key.publicKey)).ok
     const got = await this.d.client.list()
     if (!got.ok) {
       if ('missing' in got && got.missing) this.available = false
@@ -465,18 +481,38 @@ export class Handovers {
 
     // Offers I made.
     const theirs = new Map(got.outgoing.filter((o) => !!o && typeof o.id === 'string').map((o) => [o.id, o]))
+    // An upload that a quit or a crash cut off: nobody was shown it. Taken back, so the session can be offered again.
+    for (const rec of this.store.out.filter((r) => r.userId === a.userId && r.state === 'sending' && !this.uploading.has(r.id))) {
+      void this.d.client.cancel(rec.id)
+      this.store.out = this.store.out.filter((r) => r !== rec)
+      changed = true
+    }
     for (const rec of this.store.out) {
       if (rec.userId !== a.userId || rec.done || rec.state === 'sending') continue
       const o = theirs.get(rec.id)
-      // Not listed any more: it ended more than a day ago, or its time ran out unseen.
+      // Not listed: the server keeps an ended offer for its sender for 30 days, so while this one's time has not
+      // run out nothing is known (an older server lists for a day only), and it stays as it is.
       const state: HandoverState = o ? stateOf(o.state) : rec.expiresAt <= this.now() ? 'expired' : rec.state === 'offered' ? 'offered' : (rec.state as HandoverState)
       if (state === rec.state) continue
+      if (state === 'accepted') {
+        // The one step that stops a session needs the session list: without it, wait for it.
+        if (!this.d.sessions()) {
+          this.retry = true
+          continue
+        }
+        rec.state = state
+        changed = true
+        await this.finish(rec)
+        continue
+      }
       rec.state = state
       changed = true
-      if (state === 'accepted') await this.finish(rec)
-      else if (state === 'declined' || state === 'expired') {
+      if (state === 'declined' || state === 'expired') {
         rec.done = true
-        this.d.notify(state === 'declined' ? `${rec.to} declined the hand-over` : 'A hand-over was not picked up', `${rec.name} keeps running here; nothing was changed.`, rec.sessionKey)
+        if (state === 'declined') this.d.notify(`${rec.to} declined the hand-over`, `${rec.name} keeps running here; nothing was changed.`, rec.sessionKey)
+        else if (o) this.d.notify('A hand-over was not picked up', `${rec.name} keeps running here; nothing was changed.`, rec.sessionKey)
+        // How it ended was never heard (this Mac was away past the server's memory): it may have been taken.
+        else this.d.notify('A hand-over ended while this Mac was away', `Ask ${rec.to} whether they took ${rec.name}: nothing was changed here.`, rec.sessionKey)
       } else if (state === 'cancelled') rec.done = true
     }
     const cut = this.now() - KEEP_ENDED_MS
@@ -500,18 +536,22 @@ export class Handovers {
 
   /** The teammate's session started: now, and only now, the original is stopped and its ticket link dropped. Once. */
   private async finish(rec: OutRec): Promise<void> {
-    rec.done = true
-    this.save()
     const s = this.d.sessions()?.find((x) => x.key === rec.sessionKey)
     let stopped = 'It was not running any more.'
     if (s && s.kind === 'background' && s.bgId && s.state !== 'done') {
       const r = await this.d.stop(s.bgId)
       stopped = r.ok ? 'The session here was stopped.' : `The session here could not be stopped (${r.message.slice(0, 120)}): stop it yourself.`
     }
-    try {
-      this.d.unlink(rec.sessionId)
-    } catch (e) {
-      this.d.log?.(`handovers: unlink: ${String(e)}`)
+    // Done only after the stop was tried: a quit before this line finds the offer `accepted` again and stops then.
+    rec.done = true
+    this.save()
+    // The id at the offer and the one it has now (a resume gives a session a new id, and its link is carried).
+    for (const sid of new Set([rec.sessionId, ...(s ? [s.sessionId] : [])])) {
+      try {
+        this.d.unlink(sid)
+      } catch (e) {
+        this.d.log?.(`handovers: unlink: ${String(e)}`)
+      }
     }
     rec.note = stopped
     this.d.notify(`${rec.to} took over ${rec.name}`, `${stopped} Its ticket link moved to them.`, rec.sessionKey)
@@ -532,15 +572,18 @@ export class Handovers {
   }
 
   /** Start a session here from an offered conversation, in a folder the user picked. */
-  async accept(id: unknown, folder: unknown): Promise<Answer<{ name: string }>> {
+  async accept(id: unknown, picked: unknown): Promise<Answer<{ name: string }>> {
     const a = this.d.account()
     if (!a) return { ok: false, message: SIGNED_OUT }
     const h = typeof id === 'string' ? this.incoming.get(id) : undefined
     if (!h) return { ok: false, message: 'That hand-over is no longer offered.' }
     if (!h.key || !h.card) return { ok: false, message: 'This Mac cannot open it: it was made before this Mac could take hand-overs. Ask for it again.' }
-    if (typeof folder !== 'string' || !isAbsolute(folder) || folder.includes('\0')) return { ok: false, message: 'Pick a folder.' }
+    if (typeof picked !== 'string' || !isAbsolute(picked) || picked.includes('\0')) return { ok: false, message: 'Pick a folder.' }
+    let folder: string
     try {
-      if (!statSync(folder).isDirectory()) return { ok: false, message: 'That is not a folder.' }
+      if (!statSync(picked).isDirectory()) return { ok: false, message: 'That is not a folder.' }
+      // The path as a process started there sees it: Claude Code names the conversation's place after that.
+      folder = realpathSync(picked)
     } catch {
       return { ok: false, message: 'That folder does not exist.' }
     }
@@ -556,6 +599,8 @@ export class Handovers {
       payload = null
     }
     if (!payload) return { ok: false, message: 'The package could not be opened, or what is in it is not a conversation.' }
+    // What was shown is what is acted on: a package whose ticket, name or branch differ from its card is refused.
+    if (JSON.stringify(cleanCard(payload)) !== JSON.stringify(h.card)) return { ok: false, message: 'The package is not the one the offer described. Nothing was started; ask for it again.' }
     const dir = join(this.d.projectsDir, slug(folder))
     const file = join(dir, `${payload.sessionId}.jsonl`)
     if (existsSync(file)) return { ok: false, message: 'That conversation is already in this folder on this Mac. Pick another folder.' }
@@ -581,7 +626,7 @@ export class Handovers {
     if (told.ok) delete p.accept
     else if ('gone' in told && told.gone) {
       delete p.accept
-      note = ' The offer was withdrawn meanwhile, so the session on their Mac keeps running too.'
+      note = ' The offer had ended meanwhile (withdrawn, or taken on another of your Macs): check with them before you both work on it.'
     }
     this.save()
     this.incoming.delete(h.row.id)
@@ -594,6 +639,10 @@ export class Handovers {
    * (linked, and assigned to the user), and the imported file goes: the new session has its own copy.
    */
   onSessions(sessions: Session[]): void {
+    if (this.retry) {
+      this.retry = false
+      void this.sync()
+    }
     if (!this.store.pending.length) return
     const t = this.now()
     let changed = false
@@ -601,7 +650,9 @@ export class Handovers {
       const s = sessions.find((x) => (p.bgId ? x.bgId === p.bgId : x.name === p.name && x.kind === 'background') && /^[0-9a-f-]{36}$/i.test(x.sessionId) && x.sessionId.toLowerCase() !== p.importedId && !x.noConversation)
       const late = t - p.at > PENDING_MS
       if (!s && !late) continue
-      if (p.accept && !late) continue
+      // The server has not heard of the start yet (sync tells it): the entry stays, or the original would never be
+      // stopped. Past the offer's own life there is nothing left to tell.
+      if (p.accept && t - p.at < HANDOVER_TTL_S * 1000) continue
       rm(p.file)
       if (s && p.ticket) {
         const ticket = p.ticket

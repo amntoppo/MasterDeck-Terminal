@@ -38,9 +38,11 @@ export function HandoverDialog({ session: s, state, onClose }: { session: Sessio
         setTargets(r.targets)
         if (r.targets.length) setPick(`${r.targets[0].teamId} ${r.targets[0].userId}`)
       })
+      .catch((e) => live && setError(String(e)))
     void deck()
       .handoverPreview(s.key)
       .then((r) => live && (r.ok ? setFacts(r) : setError(r.message)))
+      .catch((e) => live && setError(String(e)))
     return () => {
       live = false
     }
@@ -56,6 +58,8 @@ export function HandoverDialog({ session: s, state, onClose }: { session: Sessio
       const r = await deck().handoverOffer(s.key, { teamId: target.teamId, userId: target.userId, name: target.name })
       if (r.ok) setDone(`Offered to ${target.name}. This session keeps running here until they accept; then it is stopped and its ticket moves to them.`)
       else setError(r.message)
+    } catch (e) {
+      setError(String(e))
     } finally {
       setBusy(false)
     }
@@ -137,7 +141,8 @@ export function HandoverAccept({ offer: h, onClose }: { offer: HandoverIn; onClo
   const [found, setFound] = useState<boolean | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  useEsc(() => onClose())
+  // While the session is being started the dialog stays: its answer (or error) must be seen.
+  useEsc(() => !busy && onClose())
   useEffect(() => {
     let live = true
     void deck()
@@ -147,6 +152,7 @@ export function HandoverAccept({ offer: h, onClose }: { offer: HandoverIn; onClo
         setFound(r.found)
         if (r.found) setFolder((f) => f || r.cwd)
       })
+      .catch(() => undefined)
     return () => {
       live = false
     }
@@ -159,12 +165,14 @@ export function HandoverAccept({ offer: h, onClose }: { offer: HandoverIn; onClo
       const r = await deck().handoverAccept(h.id, folder)
       if (r.ok) onClose(`${r.message}. It is in your session list.`)
       else setError(r.message)
+    } catch (e) {
+      setError(String(e))
     } finally {
       setBusy(false)
     }
   }
   return createPortal(
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <div className="dialog new-session handover-dialog" role="dialog" aria-label={`Accept ${c?.name ?? 'a session'} from ${h.from}`}>
         <h3>
           Accept {c?.name ?? 'a session'} from {h.from}
@@ -200,7 +208,7 @@ export function HandoverAccept({ offer: h, onClose }: { offer: HandoverIn; onClo
         <label htmlFor="handover-folder">Start in</label>
         <div className="handover-folder">
           <input id="handover-folder" className="mono" value={folder} placeholder="Pick a folder" onChange={(e) => setFolder(e.target.value)} />
-          <button className="btn" onClick={() => void deck().pickFolder(folder || undefined).then((f) => f && setFolder(f))}>
+          <button className="btn" onClick={() => void deck().pickFolder(folder || undefined).then((f) => f && setFolder(f)).catch(() => undefined)}>
             Choose folder…
           </button>
         </div>
@@ -244,6 +252,7 @@ export function HandoversList({ state }: { state: AppState }) {
     setBusy(id)
     void f()
       .then((r) => setNote(r.message))
+      .catch((e) => setNote(String(e)))
       .finally(() => setBusy(null))
   }
   return (

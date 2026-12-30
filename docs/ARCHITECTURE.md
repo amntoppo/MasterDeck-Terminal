@@ -1192,11 +1192,18 @@ folder; only after that is the original stopped. Design:
   MasterDeck's own first message that says where the session is now. A start that fails removes
   the file and leaves the offer open. Then the server is told (`accept`). When the new session is
   listed under its own id, its ticket is linked and assigned to the user, and the imported file is
-  removed (the fork has its own copy). It is not recorded as a clone, so the conversation's
+  removed (the fork has its own copy). The folder is taken as its real path (links resolved), as a
+  process started there sees it. A package whose name, ticket or branch differ from the card the
+  user was shown is refused (`cleanCard(payload)` must equal the card). It is not recorded as a clone, so the conversation's
   `pr-link` records make its PRs the new session's.
 - **The original** is touched in one place, `Handovers.finish`, when the user's own offer reads
-  `accepted`: `claude stop`, `LinkStore.unlink` (`withoutLink`), a notice; once (`done` in the
-  store). Declined, cancelled, never picked up (7 days): a notice and nothing else.
+  `accepted`: `claude stop`, `LinkStore.unlink` (`withoutLink`, for the id at the offer and the
+  session's id now), a notice; `done` is stored after the stop was tried, so a quit in between
+  stops at the next read. It waits for the session list (`retry`, `onSessions`). The server lists
+  an ended offer to its sender for 30 days; one it does not list stays `offered` until its own
+  time is over, and is then reported as ended unheard, never as "not picked up". Declined,
+  cancelled, never picked up (7 days): a notice and nothing else. An offer left `sending` by a
+  quit is taken back at the next read.
 - **In the window:** `HandoverDialog.tsx` (`HandoverDialog`, `HandoverAccept`, `HandoversList` in
   Settings → Team), `state.handovers` (names, tickets, sizes, states), the notification type
   `handover`. Every `handover*` method of `DeckApi` is `blocked` for the web app: it reads and
