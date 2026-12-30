@@ -103,6 +103,7 @@ export function SharePage({ link }: { link: { id: string; key: string } | 'bad' 
     const v = createShareViewer({ url: `${WS}/share/socket`, id: link.id, key: link.key, socket: (url) => new WebSocket(url) as unknown as ShareSocket, on })
     const vis = () => v.visible(document.visibilityState === 'visible')
     document.addEventListener('visibilitychange', vis)
+    vis() // a link opened in a background tab is not sent output until it is looked at
     // A page that was left can be kept whole by the browser (its back/forward cache), socket and all:
     // it would hold one of the link's places while nobody looks. Leaving ends the connection; coming back starts afresh.
     const left = () => v.stop()

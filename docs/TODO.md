@@ -13,6 +13,12 @@ fixes it, and move the item here to "Recently done".
 - **Not checked:** the installed app (the dialog's Create link and Copy in the Electron window,
   the mark on a real session), a real Claude session's screen through `claude attach`, the
   deployed server and web app, a phone, Windows, two machines across the internet.
+- The link's key is all that proves the Mac to a viewer: someone who holds the link and controls
+  the relay could show other viewers a made-up terminal. Inherent in "the link is the right".
+- A Mac that was never online since its launch lists no links and cannot revoke one (the account
+  is known from the line's welcome); a revoke the server did not hear is sent at the next connection.
+- **Revoke all** ends every link of the account on the server, also another Mac's; the count shown
+  is this Mac's.
 - A viewer's page that is frozen without a `pagehide` (a suspended phone tab) can hold one of the
   link's five places until its socket dies; the server has no idle limit for viewers.
 - The viewer's terminal is the session's size scaled down: on a phone a 120-column session is small

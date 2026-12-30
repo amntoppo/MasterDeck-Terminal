@@ -462,7 +462,6 @@ const shareBridge = new ShareBridge({
     attach: (id, bgId) => ptys.open(id, { kind: "attach", bgId }, SHARE_COLS, SHARE_ROWS).ok,
     close: (id) => ptys.close(id),
   },
-  paneShown: (id) => macPanes.shows(id),
   onChange: () => sources.changed(),
   origin: webAppUrl(process.env),
   log: (l) => console.log(l),
@@ -4785,6 +4784,8 @@ function registerIpc(): void {
       // Spec §4: a browser's size never resizes a pane the Mac's window shows.
       if (!isRemote(e)) macPanes.local(id, cols, rows);
       else [cols, rows] = macPanes.remoteSize(id, cols, rows) ?? [0, 0];
+      // A shared session's viewers look at its tab while it is open: they move to it now.
+      if (id.startsWith("s:")) setImmediate(() => shareBridge.refresh());
       // A browser gets the pane's screen as it stands, not its raw output (#192).
       return ptys.attach(id, spec, cols, rows, isRemote(e));
     },
@@ -4815,6 +4816,8 @@ function registerIpc(): void {
     winPty.drop(id);
     paneTypedAt.delete(id);
     ptys.close(id);
+    // The tab of a shared session closed: its viewers go on with an attach of the share's own.
+    if (id.startsWith("s:")) shareBridge.refresh();
   });
 }
 

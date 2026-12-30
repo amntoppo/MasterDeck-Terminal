@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { shareViewerHandshake, type Channel } from '@shared/e2e'
 import { parseShareLink, type MacToViewer, type ViewerToMac } from '@shared/shareWire'
 import type { Session } from '@shared/types'
-import { ShareBridge, paneOf, type ShareDeps } from './shareBridge'
+import { ShareBridge, paneOf, windowPane, type ShareDeps } from './shareBridge'
 import { ShareStore } from './shareStore'
 
 const session = (key: string, over: Partial<Session> = {}): Session => ({
@@ -44,7 +44,6 @@ function rig(over: Partial<ShareDeps> = {}) {
       attach: (id, bgId) => (calls.push(`attach ${id} ${bgId}`), panes.set(id, { alive: true, cols: 120, rows: 36, screen: 'SCREEN', seq: 6 }), true),
       close: (id) => (calls.push(`close ${id}`), void panes.delete(id)),
     },
-    paneShown: () => false,
     onChange: () => void changes.n++,
     origin: 'https://app.masterdeck.dev',
     now: () => now,
@@ -174,7 +173,7 @@ describe('ShareBridge: making and ending links', () => {
 describe('ShareBridge: what a viewer gets', () => {
   it('hello, details, the session status, the screen, then live output from where the screen stood', async () => {
     const r = rig()
-    r.panes.set(paneOf('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'SCREEN', seq: 6 })
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'SCREEN', seq: 6 })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
     const v = await r.viewer(made.link)
@@ -187,8 +186,8 @@ describe('ShareBridge: what a viewer gets', () => {
     expect(r.calls).toEqual([]) // the window's pane: nothing opened, nothing resized
     expect(r.bridge.views()[0].viewers).toBe(1)
     // Output the screen already holds is not sent again; a piece that straddles it is cut.
-    r.bridge.event(`pty:data:${paneOf('aaaa1111')}`, ['EN', 6])
-    r.bridge.event(`pty:data:${paneOf('aaaa1111')}`, ['ENnew', 9])
+    r.bridge.event(`pty:data:${windowPane('aaaa1111')}`, ['EN', 6])
+    r.bridge.event(`pty:data:${windowPane('aaaa1111')}`, ['ENnew', 9])
     r.bridge.event('pty:data:s:other', ['secret', 99])
     expect((await v.read()).slice(4)).toEqual([{ k: 'data', d: 'new' }])
   })
@@ -199,22 +198,130 @@ describe('ShareBridge: what a viewer gets', () => {
     if (!made.ok) throw new Error('no link')
     const a = await r.viewer(made.link, 'v1')
     const b = await r.viewer(made.link, 'v2')
-    expect(r.calls).toEqual(['attach s:aaaa1111 aaaa1111'])
+    expect(r.calls).toEqual(['attach share:aaaa1111 aaaa1111'])
     expect(a.got.at(-1)).toEqual({ k: 'screen', cols: 120, rows: 36, d: 'SCREEN' })
     expect(b.got.at(-1)).toEqual({ k: 'screen', cols: 120, rows: 36, d: 'SCREEN' })
     await r.bridge.onServer({ t: 'shareClose', s: 'v1' })
     expect(r.calls).toHaveLength(1)
     await r.bridge.onServer({ t: 'shareClose', s: 'v2' })
-    expect(r.calls).toEqual(['attach s:aaaa1111 aaaa1111', 'close s:aaaa1111'])
+    expect(r.calls).toEqual(['attach share:aaaa1111 aaaa1111', 'close share:aaaa1111'])
   })
 
-  it('the window took the pane over: it is not the bridge’s to close', async () => {
-    const r = rig({ paneShown: () => true })
+  it('the tab opens while the share’s attach is watched: viewers move to it, and the window’s pane is never closed', async () => {
+    const r = rig()
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
-    await r.viewer(made.link)
+    const v = await r.viewer(made.link)
+    const n = v.got.length
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 90, rows: 20, screen: 'TAB', seq: 3 })
+    r.bridge.refresh()
+    expect((await v.read()).slice(n)).toEqual([{ k: 'screen', cols: 90, rows: 20, d: 'TAB' }])
+    expect(r.calls).toEqual(['attach share:aaaa1111 aaaa1111', 'close share:aaaa1111'])
+    // The old pane's output is nobody's now; the tab's follows its screen.
+    r.bridge.event(`pty:data:${paneOf('aaaa1111')}`, ['old', 99])
+    r.bridge.event(`pty:data:${windowPane('aaaa1111')}`, ['x', 4])
+    expect((await v.read()).slice(n + 1)).toEqual([{ k: 'data', d: 'x' }])
+    // Hidden, left: nothing of the window's is closed.
+    await v.say({ k: 'visible', on: false } satisfies ViewerToMac)
     await r.bridge.onServer({ t: 'shareClose', s: 'v1' })
-    expect(r.calls).toEqual(['attach s:aaaa1111 aaaa1111'])
+    expect(r.calls).toHaveLength(2)
+    expect(r.panes.has(windowPane('aaaa1111'))).toBe(true)
+  })
+
+  it('the tab closes under a viewer: an attach of the share’s own, and its screen', async () => {
+    const r = rig()
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'TAB', seq: 500 })
+    const made = await r.bridge.create('aaaa1111', 3600)
+    if (!made.ok) throw new Error('no link')
+    const v = await r.viewer(made.link)
+    const n = v.got.length
+    r.panes.delete(windowPane('aaaa1111'))
+    r.bridge.refresh()
+    expect((await v.read()).slice(n)).toEqual([{ k: 'screen', cols: 120, rows: 36, d: 'SCREEN' }])
+    r.bridge.event(`pty:data:${paneOf('aaaa1111')}`, ['y', 7])
+    expect((await v.read()).at(-1)).toEqual({ k: 'data', d: 'y' })
+  })
+
+  it('output with a hole in it draws the screen again', async () => {
+    const r = rig()
+    const pane = windowPane('aaaa1111')
+    r.panes.set(pane, { alive: true, cols: 100, rows: 30, screen: 'OLD', seq: 500 })
+    const made = await r.bridge.create('aaaa1111', 3600)
+    if (!made.ok) throw new Error('no link')
+    const v = await r.viewer(made.link)
+    const n = v.got.length
+    // Ten characters came, four of them never seen here.
+    Object.assign(r.panes.get(pane)!, { screen: 'WHOLE', seq: 510 })
+    r.bridge.event(`pty:data:${pane}`, ['123456', 510])
+    expect((await v.read()).slice(n)).toEqual([{ k: 'screen', cols: 100, rows: 30, d: 'WHOLE' }])
+  })
+
+  it('output that arrives while a long screen goes out follows it, none lost', async () => {
+    const r = rig()
+    const pane = windowPane('aaaa1111')
+    const p0 = { alive: true, cols: 100, rows: 30, screen: 'x'.repeat(300_000), seq: 300_000 }
+    r.panes.set(pane, p0)
+    const made = await r.bridge.create('aaaa1111', 3600)
+    if (!made.ok) throw new Error('no link')
+    const v = await r.viewer(made.link)
+    await v.say({ k: 'visible', on: false } satisfies ViewerToMac)
+    const shown = v.say({ k: 'visible', on: true } satisfies ViewerToMac)
+    // The session goes on writing while the screen's pieces are sealed and sent.
+    for (let i = 10; i < 70; i++) {
+      await new Promise((res) => setImmediate(res))
+      p0.screen += `<${i}>`
+      p0.seq += 4
+      r.bridge.event(`pty:data:${pane}`, [`<${i}>`, p0.seq])
+    }
+    await shown
+    const got = await v.read()
+    const from = got.map((m) => m.k).lastIndexOf('screen')
+    const text = got.slice(from).filter((m) => m.k === 'screen' || m.k === 'data').map((m) => (m as { d: string }).d).join('')
+    expect(text.length).toBe(p0.screen.length)
+    expect(text).toBe(p0.screen)
+  })
+
+  it('a message that follows the handshake’s last at once is taken in its turn, not as a broken handshake', async () => {
+    const r = rig()
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'S', seq: 1 })
+    const made = await r.bridge.create('aaaa1111', 3600)
+    if (!made.ok) throw new Error('no link')
+    const p = parseShareLink(new URL(made.link).pathname, new URL(made.link).hash) as { id: string; key: string }
+    await r.bridge.onServer({ t: 'shareOpen', s: 'v1', share: p.id })
+    const hs = await shareViewerHandshake(p.key, p.id)
+    await r.bridge.onServer({ t: 'shareFrame', s: 'v1', d: JSON.stringify(hs.hs1) })
+    const { hs3, channel } = await hs.finish(JSON.parse(r.sent.find((m) => m.t === 'shareFrame')!.d!))
+    const hidden = await (channel as Channel).seal({ k: 'visible', on: false })
+    // Both in the same tick, as a socket hands over frames that came together.
+    await Promise.all([r.bridge.onServer({ t: 'shareFrame', s: 'v1', d: JSON.stringify(hs3) }), r.bridge.onServer({ t: 'shareFrame', s: 'v1', d: hidden })])
+    await tick()
+    expect(r.sent.filter((m) => m.t === 'shareClose')).toEqual([])
+    expect(r.bridge.views()[0].viewers).toBe(1)
+    expect(r.bridge.watched()).toBe(false)
+  })
+
+  it('a link never lives longer here than was asked for, whatever the server answers', async () => {
+    const r = rig()
+    r.remote.create.mockResolvedValueOnce({ ok: true, id: ID(9), createdAt: r.now(), expiresAt: r.now() + 400 * 86_400_000 } as never)
+    await r.bridge.create('aaaa1111', 3600)
+    expect(r.bridge.views()[0].expiresAt).toBe(r.now() + 3_600_000)
+  })
+
+  it('an attach that ends is not opened again at once, only after a few seconds', async () => {
+    const r = rig()
+    const made = await r.bridge.create('aaaa1111', 3600)
+    if (!made.ok) throw new Error('no link')
+    const v = await r.viewer(made.link)
+    const own = paneOf('aaaa1111')
+    r.panes.get(own)!.alive = false
+    for (let i = 0; i < 5; i++) r.bridge.event(`pty:exit:${own}`, [0])
+    r.bridge.refresh()
+    expect((await v.read()).at(-1)).toEqual({ k: 'status', session: 'notRunning' })
+    expect(r.calls).toEqual(['attach share:aaaa1111 aaaa1111'])
+    r.setNow(r.now() + 6000)
+    r.bridge.refresh()
+    expect((await v.read()).slice(-2)).toEqual([{ k: 'status', session: 'live' }, { k: 'screen', cols: 120, rows: 36, d: 'SCREEN' }])
+    expect(r.calls).toEqual(['attach share:aaaa1111 aaaa1111', 'close share:aaaa1111', 'attach share:aaaa1111 aaaa1111'])
   })
 
   it('never attaches to a session that is not running, and says what it is', async () => {
@@ -237,7 +344,7 @@ describe('ShareBridge: what a viewer gets', () => {
 
   it('a resize of the pane is told before the output drawn for it; details go again only when they change', async () => {
     const r = rig()
-    const pane = paneOf('aaaa1111')
+    const pane = windowPane('aaaa1111')
     r.panes.set(pane, { alive: true, cols: 100, rows: 30, screen: 'S', seq: 1 })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
@@ -254,7 +361,7 @@ describe('ShareBridge: what a viewer gets', () => {
 
   it('a hidden viewer gets no output and is drawn afresh when it shows', async () => {
     const r = rig()
-    const pane = paneOf('aaaa1111')
+    const pane = windowPane('aaaa1111')
     r.panes.set(pane, { alive: true, cols: 100, rows: 30, screen: 'S1', seq: 2 })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
@@ -271,7 +378,7 @@ describe('ShareBridge: what a viewer gets', () => {
   it('a long screen travels in pieces that each fit a frame', async () => {
     const r = rig()
     const big = 'x'.repeat(300_000)
-    r.panes.set(paneOf('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: big, seq: big.length })
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: big, seq: big.length })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
     const v = await r.viewer(made.link)
@@ -284,7 +391,7 @@ describe('ShareBridge: what a viewer gets', () => {
 describe('ShareBridge: a viewer can do nothing', () => {
   it('there is no message that types, opens, resizes or calls: everything but visible and resync is dropped', async () => {
     const r = rig()
-    const pane = paneOf('aaaa1111')
+    const pane = windowPane('aaaa1111')
     r.panes.set(pane, { alive: true, cols: 100, rows: 30, screen: 'S', seq: 1 })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
@@ -314,7 +421,7 @@ describe('ShareBridge: a viewer can do nothing', () => {
 
   it('without the link’s key the handshake fails and nothing is sent', async () => {
     const r = rig()
-    r.panes.set(paneOf('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'SECRET', seq: 6 })
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'SECRET', seq: 6 })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
     const wrong = made.link.replace(/#.*/, '#' + 'A'.repeat(43))
@@ -343,7 +450,7 @@ describe('ShareBridge: a viewer can do nothing', () => {
 
   it('a damaged frame on an open channel closes it', async () => {
     const r = rig()
-    r.panes.set(paneOf('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'S', seq: 1 })
+    r.panes.set(windowPane('aaaa1111'), { alive: true, cols: 100, rows: 30, screen: 'S', seq: 1 })
     const made = await r.bridge.create('aaaa1111', 3600)
     if (!made.ok) throw new Error('no link')
     await r.viewer(made.link)
@@ -359,6 +466,6 @@ describe('ShareBridge: a viewer can do nothing', () => {
     await r.viewer(made.link)
     r.bridge.dropChannels()
     expect(r.bridge.views()).toMatchObject([{ id: ID(1), viewers: 0 }])
-    expect(r.calls.at(-1)).toBe('close s:aaaa1111')
+    expect(r.calls.at(-1)).toBe('close share:aaaa1111')
   })
 })

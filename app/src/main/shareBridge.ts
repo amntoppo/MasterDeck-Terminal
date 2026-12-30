@@ -8,7 +8,11 @@ import type { ShareRecord, ShareStore } from './shareStore'
 type ShareOut = Extract<DesktopMsg, { t: 'shareFrame' | 'shareClose' }>
 type ShareIn = Extract<ServerToDesktop, { t: 'shareOpen' | 'shareFrame' | 'shareClose' | 'shareRevoked' }>
 
-/** The session's terminal, as far as a share may touch it: look, open an attach of its own, close that one. Never write, never resize. */
+/**
+ * The session's terminal, as far as a share may touch it: look at the window's pane (`s:<key>`) while
+ * that runs, else open an attach of its own (`share:<key>`) and close that one again. Never write,
+ * never resize, and never close or replace the window's pane: MasterDeck's own typing goes through it.
+ */
 export interface SharePanes {
   /** A pane with this id exists (running or exited). */
   has(id: string): boolean
@@ -32,8 +36,6 @@ export interface ShareDeps {
   /** What a viewer is told about a session besides its terminal (`shareDetails`). */
   details: (s: Session) => ShareDetails
   panes: SharePanes
-  /** The Mac's window has this pane (a tab of it): then it is not the share's to close. */
-  paneShown: (id: string) => boolean
   /** The links or the number watching changed. */
   onChange: () => void
   /** The web app's address, for the link. */
@@ -49,8 +51,13 @@ const HANDSHAKE_MS = 15_000
 /** Terminal output per frame: even all-escaped JSON (6x) stays under MAX_FRAME after GCM + base64. */
 const CHUNK = 128 * 1024
 const RESYNC_MS = 1000
+/** An attach that ended is opened again at most this often, however fast it ends. */
+const ATTACH_EVERY_MS = 5000
 const RUNNING = new Set(['working', 'idle', 'needs-input'])
-export const paneOf = (sessionKey: string) => `s:${sessionKey}`
+/** The bridge's own attach of a session. */
+export const paneOf = (sessionKey: string) => `share:${sessionKey}`
+/** The session's tab in the window (and the web app). */
+export const windowPane = (sessionKey: string) => `s:${sessionKey}`
 const PTY_DATA = 'pty:data:', PTY_EXIT = 'pty:exit:'
 
 interface Conn {
@@ -61,6 +68,8 @@ interface Conn {
   ch?: Channel
   timer?: NodeJS.Timeout
   visible: boolean
+  /** The pane this viewer is shown: the window's while it runs, else the bridge's own. */
+  pane?: string
   /** What the viewer was last told the session is. */
   told?: ShareSession
   /** The details last sent, as JSON. */
@@ -80,6 +89,8 @@ interface Conn {
   resyncAt: number
   /** Raised by `stop`: a screen read that began before it is not sent. */
   gen: number
+  /** The viewer's frames are handled one at a time, in the order they came. */
+  turn: Promise<void>
 }
 
 /**
@@ -90,8 +101,8 @@ interface Conn {
  */
 export class ShareBridge {
   private conns = new Map<string, Conn>()
-  /** Panes this bridge opened itself: closed when their last viewer leaves, unless the window took them over. */
-  private own = new Set<string>()
+  /** When each pane was last attached (`ATTACH_EVERY_MS`). */
+  private attachedAt = new Map<string, number>()
   private now: () => number
   private expiry?: NodeJS.Timeout
 
@@ -110,8 +121,9 @@ export class ShareBridge {
     const made = await this.d.remote.create(shareTtl(ttl))
     if (!made.ok) return made
     const key = randomShareKey()
-    // The Mac's own clock never lets a link live longer than the server said.
-    this.d.store.add(a.userId, { id: made.id, key, sessionKey: s.key, name: s.name, createdAt: made.createdAt, expiresAt: made.expiresAt })
+    // Never longer than was asked for by this Mac's clock, whatever the server answered.
+    const expiresAt = Math.min(Number(made.expiresAt) || 0, this.now() + shareTtl(ttl) * 1000)
+    this.d.store.add(a.userId, { id: made.id, key, sessionKey: s.key, name: s.name, createdAt: made.createdAt, expiresAt })
     this.arm()
     this.d.onChange()
     return { ok: true, id: made.id, link: shareLink(this.d.origin, made.id, key) }
@@ -220,7 +232,7 @@ export class ShareBridge {
     if (typeof s !== 'string' || !s || s.length > 40 || !r) return refuse()
     const of = [...this.conns.values()].filter((c) => c.share.id === r.id).length
     if (of >= SHARE_VIEWERS_MAX || this.conns.size >= MAX_CONNS) return refuse()
-    const c: Conn = { s, share: r, state: 'hs1', visible: true, live: false, seq: 0, snapping: false, waiting: [], buf: '', flushedAt: -Infinity, cols: 0, rows: 0, msgs: [], resyncAt: -Infinity, gen: 0 }
+    const c: Conn = { s, share: r, state: 'hs1', visible: true, live: false, seq: 0, snapping: false, waiting: [], buf: '', flushedAt: -Infinity, cols: 0, rows: 0, msgs: [], resyncAt: -Infinity, gen: 0, turn: Promise.resolve() }
     // A viewer that never finishes the handshake does not hold a place.
     c.timer = setTimeout(() => c.state !== 'open' && this.close(c), HANDSHAKE_MS)
     c.timer.unref?.()
@@ -235,6 +247,13 @@ export class ShareBridge {
     c.msgs = c.msgs.filter((x) => x > t - 10_000)
     c.msgs.push(t)
     if (c.msgs.length > MAX_MSGS_PER_10S) return this.fail(c, 'too many messages')
+    // One at a time: a frame that follows the handshake's last at once waits for the channel it needs.
+    c.turn = c.turn.then(() => this.handle(c, d, t)).catch(() => undefined)
+    return c.turn
+  }
+
+  private async handle(c: Conn, d: string, t: number): Promise<void> {
+    if (c.state === 'closed') return
     if (c.state === 'hs1' || c.state === 'hs3') return this.handshake(c, d)
     if (c.state !== 'open') return this.fail(c, 'frame during handshake')
     let msg: ViewerToMac
@@ -308,23 +327,40 @@ export class ShareBridge {
         await this.out(c, { k: 'details', d: JSON.parse(json) as ShareDetails })
       }
     }
-    const pane = paneOf(c.share.sessionKey)
     let status: ShareSession = !s ? (this.d.sessions() === null ? 'notRunning' : 'ended') : 'notRunning'
+    let pane: string | undefined
     if (s) {
-      // An attach of ours that ended is ours to replace; the window's own pane is left as it is.
-      if (this.own.has(pane) && !this.d.panes.alive(pane)) {
-        this.d.panes.close(pane)
-        this.own.delete(pane)
+      const key = c.share.sessionKey
+      const win = windowPane(key), own = paneOf(key)
+      if (this.d.panes.alive(win)) {
+        // The session's tab is open: that is what is looked at, and one attach is enough.
+        if (this.d.panes.has(own)) this.d.panes.close(own)
+        pane = win
+      } else {
+        const t = this.now()
+        // An attach that ended is opened again, but not in a loop: one that ends at once is tried every few seconds.
+        if (!this.d.panes.alive(own) && s.kind === 'background' && s.bgId && RUNNING.has(s.state) && t - (this.attachedAt.get(own) ?? -Infinity) >= ATTACH_EVERY_MS) {
+          if (this.d.panes.has(own)) this.d.panes.close(own)
+          this.attachedAt.set(own, t)
+          // A new pane counts its output from nothing: everyone who watched the old one gets the screen afresh.
+          if (this.d.panes.attach(own, s.bgId)) for (const o of this.conns.values()) if (o.pane === own) this.stop(o)
+        }
+        if (this.d.panes.alive(own)) pane = own
       }
-      if (!this.d.panes.has(pane) && s.kind === 'background' && s.bgId && RUNNING.has(s.state) && this.d.panes.attach(pane, s.bgId)) this.own.add(pane)
-      if (this.d.panes.alive(pane)) status = 'live'
+      if (pane) status = 'live'
+    }
+    if (pane !== c.pane) {
+      // Another pane (the tab opened or closed): what follows is that one's, from its own screen.
+      this.stop(c)
+      c.pane = pane
+      for (const o of this.conns.values()) if (o !== c && o.share.sessionKey === c.share.sessionKey && o.pane !== pane) void this.show(o)
     }
     if (status !== c.told) {
       c.told = status
       await this.out(c, { k: 'status', session: status })
       if (status !== 'live') this.stop(c)
     }
-    if (status === 'live' && !c.live && !c.snapping) await this.screen(c, pane)
+    if (pane && !c.live && !c.snapping) await this.screen(c, pane)
   }
 
   private async screen(c: Conn, pane: string): Promise<void> {
@@ -333,20 +369,25 @@ export class ShareBridge {
     const gen = c.gen
     const snap = await this.d.panes.snapshot(pane).catch(() => null)
     if (c.gen !== gen) return // stopped meanwhile (hidden, resync, closed): a newer read draws the screen
-    c.snapping = false
-    if (c.state !== 'open' || !c.visible || c.told !== 'live') return
     const size = this.d.panes.size(pane)
-    if (!snap || !size) return
+    if (c.state !== 'open' || !c.visible || c.told !== 'live' || !snap || !size) {
+      c.snapping = false
+      return
+    }
     c.cols = size.cols
     c.rows = size.rows
     const d = snap.replay
     const first = cut(d, 0)
+    // Output that arrives while the screen goes out still waits (`snapping`), so none falls between the two.
     await this.out(c, { k: 'screen', cols: size.cols, rows: size.rows, d: d.slice(0, first) })
     for (let at = first; at < d.length; ) {
+      if (c.gen !== gen) return
       const end = cut(d, at)
       await this.out(c, { k: 'data', d: d.slice(at, end) })
       at = end
     }
+    if (c.gen !== gen) return
+    c.snapping = false
     c.live = true
     c.seq = snap.seq
     // Output that came while the screen was read: only what the screen does not hold already.
@@ -362,7 +403,7 @@ export class ShareBridge {
     if (!data && !ch.startsWith(PTY_EXIT)) return
     const pane = ch.slice(data ? PTY_DATA.length : PTY_EXIT.length)
     for (const c of this.conns.values()) {
-      if (c.state !== 'open' || paneOf(c.share.sessionKey) !== pane) continue
+      if (c.state !== 'open' || c.pane !== pane) continue
       if (!data) {
         this.send(c)
         void this.show(c)
@@ -373,8 +414,14 @@ export class ShareBridge {
 
   /** Output up to `seq` (characters so far): what the viewer does not have yet is queued. */
   private take(c: Conn, d: string, seq: number): void {
-    if (!Number.isFinite(seq) || seq <= c.seq) return
+    if (!Number.isFinite(seq) || seq <= c.seq) return // the screen has it already
     const fresh = seq - c.seq
+    if (fresh > d.length) {
+      // Output is missing between what the viewer has and this: draw the screen again rather than go on with a hole.
+      this.stop(c)
+      void this.show(c)
+      return
+    }
     c.buf += fresh < d.length ? d.slice(d.length - fresh) : d
     c.seq = seq
     // The first output after a quiet moment goes at once; what follows within batchMs goes together.
@@ -387,7 +434,7 @@ export class ShareBridge {
     clearTimeout(c.flush)
     c.flush = undefined
     if (c.state !== 'open' || !c.live) return
-    const size = this.d.panes.size(paneOf(c.share.sessionKey))
+    const size = c.pane ? this.d.panes.size(c.pane) : null
     if (size && (size.cols !== c.cols || size.rows !== c.rows)) {
       c.cols = size.cols
       c.rows = size.rows
@@ -434,8 +481,8 @@ export class ShareBridge {
     const t = this.now()
     const next = Math.min(...this.d.store.open(a.userId, t).map((r) => r.expiresAt))
     if (!Number.isFinite(next)) return
-    // setTimeout holds 24.8 days at most; a link lives 7.
-    this.expiry = setTimeout(() => this.expire(), Math.max(0, next - t) + 50)
+    // setTimeout holds 24.8 days at most (a longer wait fires at once, for ever): capped, and looked at again then.
+    this.expiry = setTimeout(() => this.expire(), Math.min(Math.max(0, next - t) + 50, 2_000_000_000))
     this.expiry.unref?.()
   }
 
@@ -498,13 +545,12 @@ export class ShareBridge {
     if (wasOpen) this.d.onChange()
   }
 
-  /** An attach this bridge opened is closed once nobody watches it, unless the window shows the pane now. */
+  /** The share's attach is closed once nobody watches it. */
   private release(sessionKey: string): void {
     const pane = paneOf(sessionKey)
-    if (!this.own.has(pane)) return
     for (const c of this.conns.values()) if (c.share.sessionKey === sessionKey && c.state !== 'closed' && c.visible) return
-    this.own.delete(pane)
-    if (!this.d.paneShown(pane)) this.d.panes.close(pane)
+    if (this.d.panes.has(pane)) this.d.panes.close(pane)
+    this.attachedAt.delete(pane)
   }
 }
 

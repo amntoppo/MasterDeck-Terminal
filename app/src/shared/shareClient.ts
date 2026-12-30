@@ -116,7 +116,6 @@ export function createShareViewer(o: ShareViewerOpts): { visible(on: boolean): v
         sock.send(JSON.stringify({ t: 'frame', d: JSON.stringify(done.hs3) }))
         ch = done.channel
         finish = null
-        tries = 0
         o.on({ t: 'phase', phase: 'open' })
         if (!visible) say({ k: 'visible', on: false })
       } catch {
@@ -137,6 +136,8 @@ export function createShareViewer(o: ShareViewerOpts): { visible(on: boolean): v
       case 'hello': {
         const at = Number(m.expiresAt)
         if (!Number.isFinite(at)) return
+        // Only now is the connection known to work: a Mac that closes right after the handshake is not retried at full speed.
+        tries = 0
         clearTimeout(expiry)
         // setTimeout holds 24.8 days at most; a link lives 7.
         expiry = setTimeout(() => end('expired'), Math.max(0, Math.min(at - Date.now(), 2_000_000_000)))

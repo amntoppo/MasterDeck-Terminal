@@ -1136,10 +1136,16 @@ The server's half and the wire messages are in the backend's docs; the viewer's 
 - **What a viewer is told** is built by one function, `shareDetails` (`shared/shareWire.ts`): the
   session's name and state, its ticket and its pull requests. Never the folder, the account, the
   session id or anything else of `AppState`. A new field there is a decision, not a convenience.
-- **The pane.** A session's pane is `s:<Session.key>`. When nobody has it open on the Mac, the
-  bridge opens `claude attach <bgId>` itself (120 x 36) for a running background session and closes
-  it when the last viewer that looks leaves, unless the window shows it by then. A viewer's hidden
-  tab gets no output and is drawn afresh when it shows.
+- **The pane.** While the session's tab is open (`s:<Session.key>`, the window's or a web tab's),
+  viewers are shown that pane, and the bridge never closes or replaces it: MasterDeck's own typing
+  goes through it. Otherwise the bridge opens `claude attach <bgId>` as a pane of its own
+  (`share:<Session.key>`, 120 x 36) for a running background session and closes it when the last
+  viewer that looks leaves. When the tab opens or closes (`pty:open` / `pty:close` call
+  `refresh()`), viewers move to the other pane and get its screen. An attach that ended is opened
+  again at most every 5 s. A viewer's hidden tab gets no output and is drawn afresh when it shows;
+  output that does not join up with what a viewer has (a hole) draws the screen again.
+- **A viewer's frames are handled one at a time** (`Conn.turn`), so a message sent right behind the
+  handshake's last waits for the channel instead of breaking it.
 - **Ending a link.** Revoke (the dialog, Settings → Team → **Shared sessions**, also from the web
   app), **Revoke all**, the link's time, signing the Mac out, or the account being disabled. A
   revoke the server could not be told of is kept (`ShareStore.untold`) and sent when the line is

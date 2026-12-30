@@ -470,8 +470,9 @@ buttons; it does not go through macOS window drag regions.
   ticket and PRs, no input; end-to-end encrypted with a key that is only in the link
   (ARCHITECTURE "Share a session read-only with a link", REMOTE "Share links", GUIDE). It needs
   the backend deployed first, then this app, then the web app.
-  Checked: typecheck, vitest (285 files passed, 1 skipped; 3809 tests passed, 4 skipped, before the
-  page's last change, which typecheck and the browser run covered), and end to end on one Mac: a
+  Checked: typecheck, vitest (285 files passed, 1 skipped; 3815 tests passed, 4 skipped), and,
+  before the review's fixes to the bridge (its own `share:<key>` pane, frames in order, no hole in
+  the output, a limited re-attach: the suites alone checked those), end to end on one Mac: a
   local backend, the real `CloudSync`, `PtyManager` and `ShareBridge` with a stand-in `claude`,
   node viewers and the real page in headless Chrome at 1400 and 390 px (live output in order, a
   second viewer, no key shows nothing, typing and paste reach nothing, the Mac offline and back,
