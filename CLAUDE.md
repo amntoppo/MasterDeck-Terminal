@@ -464,14 +464,15 @@ buttons; it does not go through macOS window drag regions.
 
 ## Current state and next steps (2026-10-18)
 
-- **A remote client can read a session's last turns (#222)** on branch `222-session-read` (draft
-  PR, not merged, **not installed**: the rebuild of the real app waits for the user's word). The
+- **A remote client can read a session's last turns and move a Board card (#222)** on branch
+  `222-session-read` (draft PR #228, not merged, **not installed**: the rebuild of the real app waits for the user's word). The
   command `session.read` (protocol copy synced, additive) answers with the user's prompts and
   Claude's replies from the end of the transcript, a tool call as one line, capped, and stored
   nowhere (`shared/sessionRead.ts`, `readTurns` in `RemoteCommands`; REMOTE "Reading a session's
-  last turns"). Its backend half must be deployed first; the drift test fails against a backend
+  last turns"). `card.move` moves a card of a loaded GitHub board to one of its columns through
+  `setCardStatus`, the Board's own move. Its backend half must be deployed first; the drift test fails against a backend
   checkout without it. Checked: typecheck, vitest, and the reader against a real transcript (read
-  only, 8 MB in under 0.1 s). Not checked: a command over the real line. Open points: TODO.
+  only, 8 MB in under 0.1 s). Not checked: a command over the real line, a real card move (a GitHub write). Open points: TODO.
 
 - **Hand over a session to a teammate (#215, part 3 of #143)** is merged to `main` (PR #226,
   2026-12-30; the local app is not rebuilt, it gets it as an update); the backend's half is

@@ -138,6 +138,7 @@ WebSocket `wss://…/v1/desktop` with `Authorization: Bearer <device token>`.
 | `session.send {key, text, via: queue\|now}` | refused when `needs-input` ("answer it from Needs you") or `suspended`; `now` or idle → `sender.send` straight (never via master); `queue` → `editQueue add` (needs the queue hook) |
 | `queue.edit {key, edit}` | `editQueue` |
 | `session.setStatus {key, status}` | `sources.setManualStatus` |
+| `card.move {issue, repo?, status}` | only a card on a loaded GitHub board (never a derived one) and one of the board's columns (matched without case); then `setCardStatus`, the Board's own move, as the board's account |
 | `session.read {key, turns}` | `readTurns`: the session's last turns (`shared/sessionRead.ts`), see below |
 
 **Reading a session's last turns (`session.read`, #222).** The answer's `data` is a `SessionRead`:

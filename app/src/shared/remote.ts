@@ -107,6 +107,18 @@ export const CommandInput = z.discriminatedUnion('type', [
   z.object({ type: z.literal('queue.edit'), args: z.strictObject({ key, edit: QueueEdit }) }),
   z.object({ type: z.literal('session.setStatus'), args: z.strictObject({ key, status: z.string().max(40).nullable() }) }),
   /**
+   * Move a card to another column of its GitHub board. The Mac does it as the board's account, and only for a
+   * card on a board it has loaded and a column that board has. A desktop that does not know it answers with a failed result.
+   */
+  z.object({
+    type: z.literal('card.move'),
+    args: z.strictObject({
+      issue: z.number().int().positive(),
+      repo: z.string().regex(/^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/).nullable().optional(),
+      status: clean(100).min(1),
+    }),
+  }),
+  /**
    * The session's last turns, read from the Mac. It needs the Mac now, so it is refused while the Mac is offline;
    * its result's `data` (a `SessionRead`) goes to the account's connected clients once and is never stored.
    * A desktop that does not know it answers with a failed result.

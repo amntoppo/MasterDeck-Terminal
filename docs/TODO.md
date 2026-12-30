@@ -12,6 +12,8 @@ fixes it, and move the item here to "Recently done".
 
 - **Not checked against a real remote client**: the reader was run on a real transcript (read
   only) and through `RemoteCommands` in tests; no command came over the real line.
+- **`card.move` was never run against GitHub** (tests use a stand-in): the first real move is the
+  user's. It moves only cards in `state.board`, so not an issue shown by the repository view alone.
 - **Only the transcript's last 8 MB is read.** A session whose last turns hold very large tool
   results gives fewer turns than asked (`more` is true). ponytail: an index like `VizIndex` would
   page backwards; worth it only if a reader wants older turns.

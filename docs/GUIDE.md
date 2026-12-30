@@ -1822,8 +1822,9 @@ phone, curl or CI can see your sessions and act on them while you're away from t
 - **What can be done remotely:** answer, snooze or dismiss a Needs-you item (`inbox.act`,
   `inbox.snooze`, `inbox.dismiss`); start a session from a board issue (`session.start`); stop or
   resume a background session (`session.stop`, `session.resume`); message a session
-  (`session.send`); edit its queue (`queue.edit`); set its status (`session.setStatus`); read a
-  session's last turns (`session.read`). Anything else is refused as unsupported.
+  (`session.send`); edit its queue (`queue.edit`); set its status (`session.setStatus`); move a
+  card to another column of its GitHub board (`card.move`); read a session's last turns
+  (`session.read`). Anything else is refused as unsupported.
   - `session.read` gives what you wrote and what Claude answered, with each tool call as one line
     ("Bash: npm test"), never a tool's output. It is read from the Mac when asked, so the Mac must
     be online, and the service passes it on without keeping it.

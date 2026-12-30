@@ -293,4 +293,23 @@ describe('RemoteCommands fix round 1', () => {
     expect(await rc.run(cmd({ type: 'session.read', args: { key: 'a', turns: 500 } }))).toEqual({ ok: false, message: 'bad command' })
     expect(await new RemoteCommands(deps(st([sess('a', 'idle')])), file()).run(cmd({ type: 'session.read', args: { key: 'a' } }))).toMatchObject({ ok: false })
   })
+
+  it('card.move moves a card of a GitHub board to one of its columns, and nothing else', async () => {
+    const board = { columns: ['Todo', 'In Review', 'Done'], sprint: null, cards: [
+      { number: 42, repo: null, project: 'acme/1', status: 'Todo' },
+      { number: 7, repo: 'acme/api', project: 'acme/1', status: 'Done' },
+      { number: 9, repo: null, project: null, status: 'Todo', derived: true },
+    ] }
+    const state = { ...st([]), board } as unknown as AppState
+    const d = deps(state, { moveCard: vi.fn(async () => ok('moved')) })
+    const rc = new RemoteCommands(d, file())
+    const move = (args: object) => rc.run(cmd({ type: 'card.move', args }))
+    expect(await move({ issue: 42, status: 'in review' })).toEqual({ ok: true, message: 'moved' })
+    expect(d.moveCard).toHaveBeenCalledWith({ repo: null, number: 42, project: 'acme/1' }, 'In Review')
+    expect(await move({ issue: 7, repo: 'acme/api', status: 'Done' })).toEqual({ ok: true, message: 'already in Done' })
+    expect(await move({ issue: 42, status: 'Shipped' })).toEqual({ ok: false, message: 'the board has no column "Shipped"' })
+    expect(await move({ issue: 9, status: 'Done' })).toMatchObject({ ok: false, message: expect.stringContaining('not on a GitHub board') })
+    expect(await move({ issue: 500, status: 'Done' })).toEqual({ ok: false, message: 'that ticket is not on the board' })
+    expect(d.moveCard).toHaveBeenCalledTimes(1)
+  })
 })
