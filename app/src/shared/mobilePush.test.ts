@@ -40,6 +40,14 @@ describe('mobileNote', () => {
     expect(mobileNote({ ...base, item: item('menu'), permission: { ...perm, options: ['OK'] } as never })!.permission).toBeUndefined()
     // The note itself still goes.
     expect(mobileNote({ ...base, item: item('menu'), permission: { ...perm, options: ['OK'] } as never })).not.toBeNull()
+    // A menu read off the screen whose choices are not Yes … No gets no buttons: which is Allow would be a guess.
+    expect(mobileNote({ ...base, item: item('menu'), permission: { ...perm, options: ['Keep going', 'Start over', 'Stop'] } as never })!.permission).toBeUndefined()
+    expect(mobileNote({ ...base, item: item('menu'), permission: { ...perm, options: ['No', 'Yes'] } as never })!.permission).toBeUndefined()
+    expect(mobileNote({ ...base, item: item('menu'), permission: { ...perm, options: ['Yes', 'Yes, and don’t ask again', 'No, and tell Claude what to do differently'] } as never })!.permission).toMatchObject({ allow: 0, deny: 2 })
+    // An id the server would refuse goes without, and so do the buttons: the note itself still goes.
+    const long = mobileNote({ ...base, item: { id: 'x'.repeat(101), kind: 'menu', detail: { type: 'none' } } as never, permission: perm as never })!
+    expect(long.itemId).toBeUndefined()
+    expect(long.permission).toBeUndefined()
   })
 })
 

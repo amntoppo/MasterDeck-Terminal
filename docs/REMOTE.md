@@ -212,7 +212,10 @@ Meetings and Update types (also fixed off in the table), and an API item (the se
 phones of those itself, so it also works with the Mac away). A note about an item that is gone
 again is not sent. A permission prompt's note carries what the phone sends back for Allow and
 Deny: the menu's question as `inbox.act` compares it (`permission:` + `permissionKey`), the first
-option to allow and the last to deny; a question over 1,500 characters goes without buttons.
+option to allow and the last to deny, given only when their words say so ("Yes…" first, "No…"
+last: a menu read off the screen can be any question); a question over 1,500 characters, or an
+item id over 100, goes without buttons. The menu is read from the state being built
+(`Sources.menuFor`), since the inbox announces an item before that state is out.
 `badge` is the count of open Needs-you items a phone can see.
 
 `state.mobilePush` is that count of phones (Settings → Notifications shows it over the column).

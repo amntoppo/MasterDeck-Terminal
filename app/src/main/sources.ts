@@ -299,6 +299,12 @@ export class Sources {
   >();
   /** AskUserQuestion menus on the screens of sessions waiting on input, by Session.key. */
   private menus = new Map<string, ScreenMenu>();
+  /** The menus of the state being built: the inbox announces a new item before that state is out. */
+  private menusNow: Record<string, ScreenMenu> = {};
+  /** The menu a session shows now, as the state in the making has it. */
+  menuFor(sessionKey: string): ScreenMenu | undefined {
+    return this.menusNow[sessionKey];
+  }
   private menusRunning = false;
   private reviewRunning = false;
   private lastSessions: Session[] = [];
@@ -2754,6 +2760,7 @@ export class Sources {
       const s = sessions.find((x) => x.sessionId === r.sessionId);
       if (s) menus[s.key] = requestMenu(r);
     }
+    this.menusNow = menus;
     const failures: Record<
       string,
       { type: string; message: string; at: number }

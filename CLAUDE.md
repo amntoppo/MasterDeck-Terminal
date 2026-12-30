@@ -478,8 +478,8 @@ buttons; it does not go through macOS window drag regions.
   column works: a note goes to the server as `notify` (protocol copy synced, additive) while a
   phone takes notifications (`phones`), with Allow / Deny data for a permission prompt; meetings,
   updates and API items stay on the Mac (`shared/mobilePush.ts`, REMOTE "Mobile push"). Settings →
-  Account → **Phones** lists the account's phones with Sign out. Its backend half must be
-  deployed first. Checked: typecheck, vitest (292 files passed, 1 skipped; 3866 tests passed, 4
+  Account → **Phones** lists the account's phones with Sign out. Its backend half is deployed
+  (2026-12-31). Checked: typecheck, vitest (292 files passed, 1 skipped; 3866 tests passed, 4
   skipped). Not checked: a real push, the panels on screen. Open points: TODO.
 
 - **A remote client can read a session's last turns and move a Board card (#222)** is merged to

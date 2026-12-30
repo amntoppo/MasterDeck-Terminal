@@ -13,6 +13,7 @@ export type NotifyMsg = Extract<DesktopMsg, { t: 'notify' }>
 
 /** The longest permission question a notification carries: past it the phone has no Allow / Deny. */
 const QUESTION_MAX = 1500
+const ITEM_ID_MAX = 100
 
 // eslint-disable-next-line no-control-regex
 const oneLine = (s: string): string => s.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/\s+/g, ' ').trim()
@@ -44,7 +45,13 @@ export function mobileNote(n: MobileNoteIn): NotifyMsg | null {
   const title = cut(oneLine(n.title), NOTIFY_TITLE_MAX)
   if (!title) return null
   const question = n.permission ? `permission:${permissionKey(n.permission)}` : ''
-  const options = n.permission?.options.length ?? 0
+  const opts = n.permission?.options ?? []
+  const options = opts.length
+  // Allow is the prompt's first option ("Yes"), Deny its last ("No"): Claude Code's order. A prompt read off
+  // the screen can be any "Do you want to …?" menu, so the buttons are given only when the words say so.
+  const yesNo = options >= 2 && options <= 9 && /^yes\b/i.test(opts[0]!.trim()) && /^no\b/i.test(opts[options - 1]!.trim())
+  // The server takes ids up to 100 characters; a longer one would cost the whole note, so it goes without.
+  const itemId = n.item && n.item.id.length <= ITEM_ID_MAX ? n.item.id : undefined
   return {
     t: 'notify',
     id: n.id,
@@ -52,11 +59,10 @@ export function mobileNote(n: MobileNoteIn): NotifyMsg | null {
     title,
     body: cut(n.body, NOTIFY_BODY_MAX),
     ...(n.sessionKey ? { sessionKey: n.sessionKey } : {}),
-    ...(n.item ? { itemId: n.item.id } : {}),
+    ...(itemId ? { itemId } : {}),
     ...(n.url && /^https:\/\//.test(n.url) && n.url.length <= 500 ? { url: n.url } : {}),
     ...(n.badge === undefined ? {} : { badge: Math.max(0, Math.min(999, Math.floor(n.badge))) }),
-    // Allow is the prompt's first option ("Yes"), Deny its last ("No"): Claude Code's order.
-    ...(n.item && n.permission && options >= 2 && options <= 9 && question.length <= QUESTION_MAX ? { permission: { question, allow: 0, deny: options - 1 } } : {}),
+    ...(itemId && n.permission && yesNo && question.length <= QUESTION_MAX ? { permission: { question, allow: 0, deny: options - 1 } } : {}),
   }
 }
 

@@ -1739,8 +1739,9 @@ function sendMobile(note: Note, type: NotifyTypeId | "test"): void {
   if (note.itemId && !entry) return;
   const item = entry?.item ?? null;
   const sessionKey = note.target.sessionKey ?? item?.sessionKey ?? undefined;
-  const menu = item?.kind === "menu" && item.sessionKey ? latest?.menus[item.sessionKey] : undefined;
-  const open = latest?.inbox.open ?? [];
+  // From Sources, not the last state: a new item is announced while its state is still being built.
+  const menu = item?.kind === "menu" && item.sessionKey ? sources.menuFor(item.sessionKey) : undefined;
+  const open = sources.inbox.view().open;
   const m = mobileNote({
     id: randomUUID(),
     type,
