@@ -32,6 +32,14 @@ describe('instant typing', () => {
   })
 })
 
+describe('always allow worktree', () => {
+  it('is off unless it was turned on', () => {
+    expect(normalizeSettings({}).alwaysAllowWorktree).toBe(false)
+    expect(normalizeSettings({ alwaysAllowWorktree: true }).alwaysAllowWorktree).toBe(true)
+    expect(normalizeSettings({ alwaysAllowWorktree: 'yes' }).alwaysAllowWorktree).toBe(false)
+  })
+})
+
 describe('watch new PRs', () => {
   it('defaults on and keeps a boolean', () => {
     expect(normalizeSettings({}).watchPrs).toBe(true)

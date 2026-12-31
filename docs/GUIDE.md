@@ -966,6 +966,8 @@ after a restart.
 
 - **Permissions:** answered from Needs you or Tasks (above). While MasterDeck is closed the hook
   returns at once and the terminal prompt works as always.
+- **Entering a worktree:** with Settings → Sessions → **Always allow worktree** on, the hook says yes
+  to that one prompt by itself, also while MasterDeck is closed.
 - **Exact status:** a session waiting on a permission shows Needs Input at once; one Claude Code
   reports idle shows Idle.
 - **API errors:** a turn that ends on an API error (rate limit, overload…) becomes a Needs-you
@@ -1496,6 +1498,12 @@ Stored in `~/.claude/masterdeck/settings.json`.
   copies. A skill you edited, your own copy, or a symlink
   is left alone; **Replace with bundled** swaps it (the old folder goes to
   `~/.claude/skills/.masterdeck-backup/`).
+- **Always allow worktree** (Sessions, off by default; macOS and Linux): sessions enter a git worktree
+  without asking you first. Claude Code asks when the worktree is outside the repository's
+  `.claude/worktrees` folder, because the session's working folder and write access move there and
+  it loads that folder's settings and hooks; turn this on if you always want that. It covers every
+  session on this Mac that has MasterDeck's hook, running ones too, on every GitHub account. Every
+  other prompt stays: commands, edits, leaving or removing a worktree, trusting a new folder.
 - **Watch new PRs** (Sessions, on by default): MasterDeck follows each open PR a session makes (only
   for sessions whose workflow keeps the PR watch step). Once a minute it checks GitHub; new review
   threads, comments, changes requested, a merge conflict, a stalled automated Claude review and the

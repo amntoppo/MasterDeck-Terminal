@@ -200,6 +200,12 @@ export function SettingsView({
         <Field label="Budget per ticket" hint="USD; 0 turns it off. Over budget shows in Needs you.">
           {num('budgetPerTicketUsd', 0)} <span className="muted">USD</span>
         </Field>
+        {/* The deck hook answers the prompt, and it is not installed on Windows. */}
+        {deck().platform !== 'win32' && (
+          <Field label="Always allow worktree" hint="Sessions enter a git worktree without asking you first. Every other permission prompt stays.">
+            {toggle('alwaysAllowWorktree', 'Always allow worktree')}
+          </Field>
+        )}
         <Field label="Watch new PRs" hint="MasterDeck follows each open PR a session makes: new review threads, comments, changes requested, merge conflicts, a stalled automated review, and the merge reach the session as messages once its turn is over.">
           {toggle('watchPrs', 'Watch new PRs')}
         </Field>

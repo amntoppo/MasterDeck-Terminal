@@ -1391,6 +1391,10 @@ ARCHITECTURE "Meetings: …" (MuteWatch, md-mute).
 
 ## Recently done
 
+- **Always allow worktree** (#232): a toggle in Settings → Sessions; the deck hook answers
+  `EnterWorktree`'s permission prompt. Not on Windows (no deck hook there).
+  (branch `worktree-232-always-allow-worktree`)
+
 - **A timing race in the bridge's direct-connection test**: after the connection closed, the test
   gave the batched pty frame a fixed 30 ms, and on Windows (coarse timers, async sealing) it could
   land later, failing the release of #212 and #213. It now waits for the frames themselves

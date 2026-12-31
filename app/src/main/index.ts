@@ -5580,8 +5580,10 @@ app.whenReady().then(async () => {
     try {
       deckHooks.setup();
       deckHooks.setMonitorsBy(sources.getSettings().monitorsBy);
+      deckHooks.setAllowWorktree(sources.getSettings().alwaysAllowWorktree);
       sources.onSettings = (st) => {
         deckHooks.setMonitorsBy(st.monitorsBy);
+        deckHooks.setAllowWorktree(st.alwaysAllowWorktree);
         applyNativeTheme(st.theme);
       };
       watches.load();

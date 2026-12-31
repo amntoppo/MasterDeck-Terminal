@@ -348,7 +348,15 @@ Setters other modules call: `setExternalItems` (API items from the backend), `se
   reads what it leaves: `pending/<id>.json` + `answers/<id>.json` (PermissionRequest and
   AskUserQuestion held while MasterDeck runs, given up after ~9 min), `context/<session>.json`
   (printed on SessionStart: ticket and linked sessions), `peers/<session>.delta.json` (printed and deleted by the next UserPromptSubmit), `watch-requests/` + `watch-answers/` (Monitor takeover),
-  `events.jsonl` (the rest; emptied at launch past 4 MB), `alive`, `monitors-by`.
+  `events.jsonl` (the rest; emptied at launch past 4 MB), `alive`, `monitors-by`,
+  `allow-worktree`.
+  `allow-worktree` exists while Settings → **Always allow worktree** (`Settings.alwaysAllowWorktree`)
+  is on (`DeckHooks.setAllowWorktree`, at launch and on every settings save): the PermissionRequest
+  branch then allows a request whose `tool_name` is exactly `EnterWorktree` at once, without
+  `pending/` (so nothing shows in Needs you) and whether or not MasterDeck runs. It is one file read
+  on every request, so running sessions follow a change, on every account. Claude Code (2.1.358) asks
+  only for a worktree outside the repository's `.claude/worktrees`, and for that prompt it ignores a
+  `permissions.allow` rule and a PreToolUse `allow`: only a PermissionRequest answer works.
   A `/queue` prompt is handled first and leaves a pending linked-sessions delta on disk; any other
   prompt prints (and deletes) the delta.
   It also handles `/queue`: UserPromptSubmit stores `/queue <prompt>` (any other prompt returns at
