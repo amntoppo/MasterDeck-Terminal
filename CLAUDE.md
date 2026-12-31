@@ -176,7 +176,7 @@ web tabs keep working.
 | Messages that never mix with the user's draft (#123): the core mod first, typing only into an empty prompt, else held | `main/modDeliver.ts` (`ModDelivery`, `deck/deliver/<sid>/`) + `mods/masterdeck/hooks/deliver.ts`, `shared/heldMessages.ts` (`promptDraft`, `isTyping`, `heldAnswer`), `promptLines` in `main/screen.ts`, `main/held.ts` (`HeldStore`), `Sender.pumpHeld` / `sendHeld` / `takeHeldFor`, `DeckHooks.setHeldMarks` + `pumpQueue(…, held)`, `renderer/.../HeldBar.tsx`, `srow-held` in `Sidebar.tsx` |
 | Terminals | `main/ptys.ts` (`PtyManager`), `shared/paneCommand.ts`, `renderer/.../TerminalView.tsx` |
 | Hooks | `main/hooks.ts` (settings.json installs, `hookStatus`, one-time `migrateLegacyHooks` of the old skill hooks), `main/deckHooks.ts` (MasterDeck's hook script, incl. the master reports guard on `SendMessage`), `shared/deckHooks.ts` |
-| Always allow worktree (#232) | `Settings.alwaysAllowWorktree`, `DeckHooks.setAllowWorktree` and the PermissionRequest branch of `hookScript` in `main/deckHooks.ts` |
+| Always allow worktree (#232) | `Settings.alwaysAllowWorktree` (the Mac's window only: `remoteSettings`), read from `<home>/settings.json` by the PermissionRequest branch of `hookScript` in `main/deckHooks.ts` |
 | Monitors / schedules | `main/watches.ts`, `shared/watches.ts`, `shared/schedules.ts` |
 | Schedules (#140: sessions started on a timer) | `shared/sched.ts` (pure: `normalizeSchedule`, `whenCron`, `nextSlot` in a time zone, `planTick`, `runProgress`, `runCost`), `main/sched.ts` (`Scheduler`: `schedules.json`, `tick`, `runNow`), `startSession` in `main/index.ts` (also `CH.startClaude`), `CH.sched*`, `renderer/.../SchedulesView.tsx`, `AppState.schedRuns` (the session row's chip). Not `shared/schedules.ts` (a session's own CronCreate jobs) |
 | PR watch (also the user's own, #182: the eye, Watched PRs) | `main/prWatch.ts`, `shared/prWatch.ts`, `shared/watchPr.ts` (input, rows, the review-session line), `AutoReview.say` / `rereview` / `watchNotice` in `main/autoReview.ts`, `renderer/.../WatchEye.tsx`, `WatchedPrs` in `AutoReviewWidget.tsx` |
@@ -468,12 +468,12 @@ buttons; it does not go through macOS window drag regions.
 
 - **Always allow worktree (#232)** on branch `worktree-232-always-allow-worktree` (draft PR, not
   merged, **not installed**). Settings → Sessions, off by default: MasterDeck's hook allows
-  `EnterWorktree` by itself (ARCHITECTURE, `allow-worktree`). An allow rule or a PreToolUse allow
+  `EnterWorktree` by itself (ARCHITECTURE, `main/deckHooks.ts`). An allow rule or a PreToolUse allow
   does not stop that prompt (probed on Claude Code 2.1.358). Checked: typecheck, vitest, two
   throwaway haiku background sessions with the generated hook (on: entered an outside worktree and
   never showed as waiting; off: stopped on the permission prompt), and the isolated app (the toggle
-  writes and removes the file, kept after a restart). Not checked: the installed app, a session as
-  a second GitHub account, the web app. Windows has no deck hook, so the toggle is hidden there.
+  on, off, kept after a restart). Not checked: the installed app, a session as
+  a second GitHub account. Windows has no deck hook, so the toggle is hidden there.
 
 - **The Board's Team view** is merged to `main` (PR #229, 2026-12-30; **not installed**, it
   comes as an update). **Team** in the Board's header shows the teams' work across every ticket this Mac

@@ -200,9 +200,9 @@ export function SettingsView({
         <Field label="Budget per ticket" hint="USD; 0 turns it off. Over budget shows in Needs you.">
           {num('budgetPerTicketUsd', 0)} <span className="muted">USD</span>
         </Field>
-        {/* The deck hook answers the prompt, and it is not installed on Windows. */}
-        {deck().platform !== 'win32' && (
-          <Field label="Always allow worktree" hint="Sessions enter a git worktree without asking you first. Every other permission prompt stays.">
+        {/* The Mac's own window only (remoteSettings), and not on Windows: the deck hook that answers is not installed there. */}
+        {!isWeb() && deck().platform !== 'win32' && (
+          <Field label="Always allow worktree" hint="Sessions enter a git worktree without asking you first; their working folder and write access move there. Applies to every Claude session on this computer, also ones started outside MasterDeck or while it is closed. Every other permission prompt stays.">
             {toggle('alwaysAllowWorktree', 'Always allow worktree')}
           </Field>
         )}

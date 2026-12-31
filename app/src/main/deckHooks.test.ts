@@ -68,10 +68,14 @@ describe.skipIf(process.platform === 'win32')('the hook script', () => {
       clearInterval(tick)
       return { out, held }
     }
-    // Off: as every other request.
-    d.setAllowWorktree(false)
+    const save = (v: unknown) => writeFileSync(join(home, 'settings.json'), JSON.stringify({ watchPrs: true, alwaysAllowWorktree: v }))
+    // No settings saved yet, off, or not a boolean: as every other request.
     expect(await ask(enter)).toEqual({ out: '', held: true })
-    d.setAllowWorktree(true)
+    save('true')
+    expect(await ask(enter)).toEqual({ out: '', held: true })
+    save(false)
+    expect(await ask(enter)).toEqual({ out: '', held: true })
+    save(true)
     const on = await ask(enter)
     expect(on.held).toBe(false)
     expect(JSON.parse(on.out)).toEqual({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } })
@@ -87,7 +91,7 @@ describe.skipIf(process.platform === 'win32')('the hook script', () => {
     expect(JSON.parse((await ask(enter)).out).hookSpecificOutput.decision.behavior).toBe('allow')
     // Turned off again: back to the prompt.
     d.touch()
-    d.setAllowWorktree(false)
+    save(false)
     expect(await ask(enter)).toEqual({ out: '', held: true })
   }, 30_000)
   it('lets the terminal answer alone when MasterDeck is not running', () => {

@@ -1203,8 +1203,10 @@ export class Sources {
   onSettings: (s: Settings) => void = () => {};
 
   setSettings(raw: unknown): Settings {
-    this.settings = normalizeSettings(raw);
-    writeJsonAtomic(this.settingsPath, this.settings);
+    // Saved first: a failed write throws and changes nothing, so the window never shows what the file (and the hook) does not have.
+    const next = normalizeSettings(raw);
+    writeJsonAtomic(this.settingsPath, next);
+    this.settings = next;
     this.onSettings(this.settings);
     this.emit();
     return this.settings;

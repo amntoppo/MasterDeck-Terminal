@@ -11,6 +11,9 @@ it('remote save keeps current remoteEnabled and theme and passes other keys', ()
   expect(remoteSettings({ theme: 'light' }, { remoteEnabled: true, theme: 'system' })).toEqual({ remoteEnabled: true, theme: 'system' })
   // Open on is the Mac's; a browser keeps its own (md.startView).
   expect(remoteSettings({ startView: 'dashboard' }, { remoteEnabled: true, theme: 'dark', startView: 'last' })).toMatchObject({ startView: 'last' })
+  // Always allow worktree is a standing permission on the Mac: a browser can neither give nor take it.
+  for (const on of [true, false])
+    expect(remoteSettings({ alwaysAllowWorktree: !on }, { remoteEnabled: true, theme: 'dark', alwaysAllowWorktree: on })).toMatchObject({ alwaysAllowWorktree: on })
   // The rail's order is shared: a browser's desktop layout may change it (#170).
   expect(remoteSettings({ railOrder: ['settings'] }, { remoteEnabled: true, theme: 'dark', railOrder: [] })).toMatchObject({ railOrder: ['settings'] })
   // Nor how the Mac updates.

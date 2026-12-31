@@ -1502,8 +1502,12 @@ Stored in `~/.claude/masterdeck/settings.json`.
   without asking you first. Claude Code asks when the worktree is outside the repository's
   `.claude/worktrees` folder, because the session's working folder and write access move there and
   it loads that folder's settings and hooks; turn this on if you always want that. It covers every
-  session on this Mac that has MasterDeck's hook, running ones too, on every GitHub account. Every
-  other prompt stays: commands, edits, leaving or removing a worktree, trusting a new folder.
+  Claude session on this computer, on every GitHub account: running ones, ones you start outside
+  MasterDeck, and also while MasterDeck is closed. Every other prompt stays: commands, edits, leaving
+  or removing a worktree, trusting a new folder. To keep some sessions out, add `EnterWorktree` to
+  `permissions.deny` in that project's Claude Code settings (or deny it in a PreToolUse hook): that
+  still holds. An `ask` rule or another PermissionRequest hook's deny may not. The web app does not
+  show this setting.
 - **Watch new PRs** (Sessions, on by default): MasterDeck follows each open PR a session makes (only
   for sessions whose workflow keeps the PR watch step). Once a minute it checks GitHub; new review
   threads, comments, changes requested, a merge conflict, a stalled automated Claude review and the
