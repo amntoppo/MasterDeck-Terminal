@@ -10,6 +10,13 @@ fixes it, and move the item here to "Recently done".
 
 ## Mobile push (#223): open points (2026-12-30)
 
+- **A phone's terminal is one more approved browser** (2026-12-31): the phone app asks for approval
+  with the three words and then uses the browser bridge unchanged, so nothing changed here. The
+  approval question shows the name the phone sent (it ends in "(MasterDeck app)") but has no mark
+  of its own for a phone, and Settings → Account lists it among the browsers. The upgrade: the
+  server telling the Mac a request is a phone's, and the question saying so.
+- **The release after the merge**: the automatic release of #231's merge did not finish (the macOS
+  test job got no runner, twice); until a release goes out, installed copies do not send to phones.
 - **Never sent to a real phone**: the message, CloudSync's gate and the phone client are tested;
   `sendMobile` (the glue in `main/index.ts`) has no test, and no push went through the real line.
 - **Allow / Deny needs the menu read first**: a permission prompt's note has buttons only when the

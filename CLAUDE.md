@@ -473,8 +473,8 @@ buttons; it does not go through macOS window drag regions.
   toggle back to the columns). Not checked: the Electron window, real teammates, the web app
   over the bridge.
 
-- **Mobile push (#223)** on branch `223-mobile-push` (draft PR, not merged, **not installed**: the
-  rebuild of the real app waits for the user's word). Settings → Notifications' **Mobile push**
+- **Mobile push (#223)** is merged to `main` (PR #231, 2026-12-30; the local app is not rebuilt,
+  it gets it as an update). Settings → Notifications' **Mobile push**
   column works: a note goes to the server as `notify` (protocol copy synced, additive) while a
   phone takes notifications (`phones`), with Allow / Deny data for a permission prompt; meetings,
   updates and API items stay on the Mac (`shared/mobilePush.ts`, REMOTE "Mobile push"). Settings →
