@@ -353,7 +353,9 @@ Setters other modules call: `setExternalItems` (API items from the backend), `se
   `tool_name` is exactly `EnterWorktree` at once, without `pending/` (so nothing shows in Needs you)
   and whether or not MasterDeck runs. It reads `alwaysAllowWorktree` from `<home>/settings.json` on
   every request, so there is no copy to go stale and running sessions follow a change, on every
-  account. Only the Mac's window changes it (`remoteSettings`). Claude Code (2.1.358) asks only for a
+  account. Only the Mac's window changes it (`remoteSettings`). A settings save that
+  can't be written changes nothing: `Sources.setSettings` answers with the settings still in force,
+  and Settings shows them with "Not saved" (`saveFailed`). Claude Code (2.1.358) asks only for a
   worktree outside the repository's `.claude/worktrees`, and for that prompt it ignores a
   `permissions.allow` rule and a PreToolUse `allow`: only a PermissionRequest answer works. Such
   hooks run in parallel and the first answer wins, so this one can beat another PermissionRequest

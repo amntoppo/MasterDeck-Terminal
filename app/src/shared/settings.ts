@@ -68,6 +68,12 @@ export const DEFAULT_SETTINGS: Settings = {
   startView: 'last',
 }
 
+/** The Mac could not save: it answered with the settings it had (`before`), though `asked` differs from them. */
+export function saveFailed(before: Settings, asked: Settings, answer: Settings): boolean {
+  const same = (a: Settings, b: Settings) => JSON.stringify(a) === JSON.stringify(b)
+  return !same(asked, before) && same(answer, before)
+}
+
 const clamp = (v: unknown, lo: number, hi: number, dflt: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : dflt
 

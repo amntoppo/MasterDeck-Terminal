@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { Settings } from '@shared/settings'
+import { saveFailed, type Settings } from '@shared/settings'
 import { SHORTCUTS, showKeys } from '@shared/shortcuts'
 import type { AppState } from '@shared/types'
 import { formatAgo } from '@shared/format'
@@ -65,14 +65,16 @@ export function SettingsView({
   const [s, setS] = useState<Settings>(settings)
   const [note, setNote] = useState<string | null>(null)
   useEffect(() => setS(settings), [settings])
-  const flash = (t: string) => {
+  const flash = (t: string, ms = 1800) => {
     setNote(t)
-    setTimeout(() => setNote((cur) => (cur === t ? null : cur)), 1800)
+    setTimeout(() => setNote((cur) => (cur === t ? null : cur)), ms)
   }
   const put = async (next: Settings) => {
     setS(next)
-    setS(await deck().setSettings(next))
-    flash('Saved')
+    const saved = await deck().setSettings(next)
+    setS(saved)
+    if (saveFailed(settings, next, saved)) flash('Not saved: MasterDeck could not write its settings file', 8000)
+    else flash('Saved')
   }
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => void put({ ...s, [k]: v })
   const num = (k: keyof Settings, min: number, max?: number) => (
