@@ -473,6 +473,11 @@ buttons; it does not go through macOS window drag regions.
   toggle back to the columns). Not checked: the Electron window, real teammates, the web app
   over the bridge.
 
+- **The approval question names the phone app** (branch `phone-request-mark`, draft PR, not
+  merged, not installed): `browserRequest.phone` (protocol copy synced, additive) changes the
+  question's wording for a request from the phone app. Its backend half must be deployed first.
+  Checked: typecheck, vitest. Not checked: the dialog on screen.
+
 - **Mobile push (#223)** is merged to `main` (PR #231, 2026-12-30; the local app is not rebuilt,
   it gets it as an update). Settings → Notifications' **Mobile push**
   column works: a note goes to the server as `notify` (protocol copy synced, additive) while a

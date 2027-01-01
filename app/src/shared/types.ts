@@ -550,6 +550,8 @@ export interface BrowserRequestView {
   email: string;
   words: [string, string, string];
   expiresAt: number;
+  /** The server says it is the phone app asking, not a web browser (the question's wording only). */
+  phone?: true;
 }
 
 export interface NotifyEvent {

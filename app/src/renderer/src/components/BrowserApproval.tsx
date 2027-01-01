@@ -5,7 +5,7 @@ import { deck, useNow } from '../deck'
 import { allowArmed, nextRequest } from './nextBrowserRequest'
 
 /**
- * A browser asks to control this Mac: compare the three words, then Allow or Deny. Escape and
+ * A browser (or the phone app: `phone`) asks to control this Mac: compare the three words, then Allow or Deny. Escape and
  * backdrop clicks do nothing; the request stays until decided or expired. Deny has the focus.
  */
 export function BrowserApproval({ state }: { state: AppState }) {
@@ -33,11 +33,11 @@ export function BrowserApproval({ state }: { state: AppState }) {
       <div className="dialog status-dialog" role="dialog" aria-modal="true" aria-labelledby="ba-title" key={r.id}>
         <h3 id="ba-title">Allow {r.name} to control this Mac?</h3>
         <div className="meta">
-          {r.email} · signed in on the web{pending > 1 ? ` · 1 of ${pending}` : ''}
+          {r.email} · {r.phone ? 'signed in on the MasterDeck phone app' : 'signed in on the web'}{pending > 1 ? ` · 1 of ${pending}` : ''}
         </div>
-        <div className="meta">Your browser should show:</div>
+        <div className="meta">{r.phone ? 'Your phone should show:' : 'Your browser should show:'}</div>
         <p className="ba-words">{r.words.join(' · ')}</p>
-        <div className="meta">Only allow if your browser shows the same three words. It will be able to do anything MasterDeck can do here, including typing into terminals.</div>
+        <div className="meta">Only allow if your {r.phone ? 'phone' : 'browser'} shows the same three words. It will be able to do anything MasterDeck can do here, including typing into terminals.</div>
         <div className="foot">
           <span className="grow" />
           <button className="btn" autoFocus disabled={busy} onClick={() => void decide(false)}>

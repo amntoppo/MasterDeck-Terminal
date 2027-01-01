@@ -173,6 +173,19 @@ describe('BrowserBridge approval (commit-reveal)', () => {
     expect(w.changes).toBeGreaterThan(before)
   })
 
+  it("a request the server marks as the phone app's says so in the prompt; anything but true is no mark", async () => {
+    const w = await world()
+    for (const [id, phone] of [['p1', true], ['p2', 'yes']] as const) {
+      const b = await generateStatic(false)
+      const pub = await publicRaw(b.publicKey), nB = randomNonce()
+      await w.bridge.onServer({ t: 'browserRequest', id, name: 'Pixel (MasterDeck app)', email: EMAIL, commit: await commitment(pub, nB), expiresAt: w.t + 300_000, phone } as never)
+      await w.bridge.onServer({ t: 'browserReveal', id, publicKey: pub, nonce: nB })
+    }
+    const seen = w.bridge.requests()
+    expect(seen.find((r) => r.id === 'p1')?.phone).toBe(true)
+    expect('phone' in seen.find((r) => r.id === 'p2')!).toBe(false)
+  })
+
   it('a reveal with the wrong commitment is denied without a prompt', async () => {
     const w = await world()
     const r = await request(w)
