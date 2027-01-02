@@ -273,7 +273,9 @@ The backend only relays opaque frames; the Mac's store is authoritative.
 3. Web polls `GET /v1/browsers/:id`, sees `macNonce`, posts `/reveal {publicKey, nonce}`.
 4. Mac gets `browserReveal`, checks the commitment, computes `words()` = 3 BIP-39 words from
    SHA-256("masterdeck-sas-v2"‖pubM‖pubB‖nM‖nB); `AppState.browserRequests` → `BrowserApproval`
-   modal ("Allow <name> to control this Mac?", Deny focused, Esc/backdrop do nothing).
+   modal ("Allow <name> to control this Mac?", Deny focused, Esc/backdrop do nothing). A request
+   the server marks `phone: true` (the phone app asking for a terminal) reads "signed in on the
+   MasterDeck phone app" and "Your phone should show"; the mark changes the wording only.
 5. `browserDecide(id, allow)` → `browserDecision`; allow stores `{id, name, publicKey,
    approvedAt}` under the account id. If the line is down the prompt stays.
 6. Revoke from the Mac (`browserRevoke`): `DELETE /v1/browsers/:id` first (hub closes the browser

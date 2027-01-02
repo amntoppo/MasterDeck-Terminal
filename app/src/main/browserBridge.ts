@@ -104,7 +104,7 @@ export function accountChange(lastEmail: string | null, s: { kind: string; email
 export const userChanged = (prev: { id: string } | null, next: { id: string } | null) => !!prev && !!next && prev.id !== next.id
 const EVENTS = new Map(Object.values(DECK_ACCESS).flatMap((a) => (a.kind === 'event' ? [[a.ch, !!a.perId] as const] : [])))
 
-interface Pending { id: string; name: string; email: string; commit: string; nM: string; expiresAt: number; publicKey?: string; nB?: string; words?: [string, string, string] }
+interface Pending { id: string; name: string; email: string; commit: string; nM: string; expiresAt: number; phone?: true; publicKey?: string; nB?: string; words?: [string, string, string] }
 interface Conn {
   b: string
   name: string
@@ -240,7 +240,7 @@ export class BrowserBridge {
   }
 
   requests(): BrowserRequestView[] {
-    return [...this.live().values()].flatMap((p) => (p.words ? [{ id: p.id, name: p.name, email: p.email, words: p.words, expiresAt: p.expiresAt }] : []))
+    return [...this.live().values()].flatMap((p) => (p.words ? [{ id: p.id, name: p.name, email: p.email, words: p.words, expiresAt: p.expiresAt, ...(p.phone ? { phone: true as const } : {}) }] : []))
   }
 
   browsers(): (ApprovedBrowser & { connected: boolean; connectedAt?: number; device?: string | null })[] {
@@ -308,6 +308,8 @@ export class BrowserBridge {
       nM,
       // The backend may lie about the expiry; never longer than 5 minutes from now.
       expiresAt: Math.min(Number(m.expiresAt) || 0, t + REQUEST_TTL),
+      // Only the wording of the question: a phone's approval can do what a browser's can.
+      ...(m.phone === true ? { phone: true as const } : {}),
     })
     this.d.send({ t: 'browserNonce', id: m.id, macPublicKey: key.publicKey, nonce: nM })
     // Expiry: drop the prompt (and log an unrevealed request) without waiting for another change.

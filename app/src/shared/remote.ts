@@ -407,7 +407,8 @@ export type ServerToDesktop =
   | { t: 'frame'; b: string; d: string }
   | { t: 'open'; b: string; name: string; publicKey: string }
   | { t: 'close'; b: string }
-  | { t: 'browserRequest'; id: string; name: string; email: string; commit: string; expiresAt: number }
+  /** `phone`: the request comes from the phone app, not a web browser (absent from a server before it). */
+  | { t: 'browserRequest'; id: string; name: string; email: string; commit: string; expiresAt: number; phone?: true }
   | { t: 'browserReveal'; id: string; publicKey: string; nonce: string }
   | { t: 'browserRevoked'; id: string }
   /** Protocol 3: the remote clients now connected (newest first, at most 50); sent after welcome and on every change. */
