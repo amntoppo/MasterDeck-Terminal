@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS, normalizeSettings } from './settings'
+import { DEFAULT_SETTINGS, normalizeSettings, saveFailed } from './settings'
 import { defaultRoutes } from './notifications'
 
 describe('normalizeSettings', () => {
@@ -29,6 +29,23 @@ describe('instant typing', () => {
     expect(normalizeSettings({}).instantTyping).toBe(true)
     expect(normalizeSettings({ instantTyping: false }).instantTyping).toBe(false)
     expect(normalizeSettings({ instantTyping: 'no' }).instantTyping).toBe(true)
+  })
+})
+
+describe('saveFailed', () => {
+  it('is an answer that kept the old settings though a change was asked for', () => {
+    const asked = { ...DEFAULT_SETTINGS, alwaysAllowWorktree: true }
+    expect(saveFailed(DEFAULT_SETTINGS, asked, DEFAULT_SETTINGS)).toBe(true)
+    expect(saveFailed(DEFAULT_SETTINGS, asked, asked)).toBe(false)
+    expect(saveFailed(DEFAULT_SETTINGS, DEFAULT_SETTINGS, DEFAULT_SETTINGS)).toBe(false)
+  })
+})
+
+describe('always allow worktree', () => {
+  it('is off unless it was turned on', () => {
+    expect(normalizeSettings({}).alwaysAllowWorktree).toBe(false)
+    expect(normalizeSettings({ alwaysAllowWorktree: true }).alwaysAllowWorktree).toBe(true)
+    expect(normalizeSettings({ alwaysAllowWorktree: 'yes' }).alwaysAllowWorktree).toBe(false)
   })
 })
 

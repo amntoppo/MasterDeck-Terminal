@@ -254,14 +254,17 @@ const OWN_READ_MAX = 16 * 1024 * 1024;
 /** gh's own words, and the repository view's note ("acme/api not read: RATE_LIMITED"). */
 export const RATE_LIMITED = /rate[ _-]?limit|secondary rate|abuse detection/i;
 
-function writeJsonAtomic(path: string, data: unknown): void {
+/** Best effort: false (and a log line) when the file could not be written; the old one stays. */
+function writeJsonAtomic(path: string, data: unknown): boolean {
   try {
     mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.tmp`;
     writeFileSync(tmp, JSON.stringify(data));
     renameSync(tmp, path);
-  } catch {
-    // best effort
+    return true;
+  } catch (e) {
+    console.error(`could not write ${path}: ${String(e)}`);
+    return false;
   }
 }
 
@@ -1202,9 +1205,14 @@ export class Sources {
   /** Told of every settings change (the hook's monitors-by file follows it). */
   onSettings: (s: Settings) => void = () => {};
 
+  /**
+   * Saved first: when the file can't be written nothing changes and the settings still in force come
+   * back, so the window never shows what the file (which the deck hook reads) does not have.
+   */
   setSettings(raw: unknown): Settings {
-    this.settings = normalizeSettings(raw);
-    writeJsonAtomic(this.settingsPath, this.settings);
+    const next = normalizeSettings(raw);
+    if (!writeJsonAtomic(this.settingsPath, next)) return this.settings;
+    this.settings = next;
     this.onSettings(this.settings);
     this.emit();
     return this.settings;

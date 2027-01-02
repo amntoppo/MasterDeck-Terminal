@@ -36,7 +36,7 @@ export function sessionFileCall(
  */
 export function remoteSettings(patch: unknown, current: object): Record<string, unknown> {
   const p = patch && typeof patch === 'object' && !Array.isArray(patch) ? (patch as Record<string, unknown>) : {}
-  const c = current as { remoteEnabled?: unknown; theme?: unknown; autoDownloadUpdates?: unknown; updateChannel?: unknown; startView?: unknown; notifyMobileSeen?: unknown }
+  const c = current as { remoteEnabled?: unknown; theme?: unknown; autoDownloadUpdates?: unknown; updateChannel?: unknown; startView?: unknown; alwaysAllowWorktree?: unknown; notifyMobileSeen?: unknown }
   // A browser never updates the Mac, so it never changes how the Mac updates either. Open on
   // (startView) is the Mac's; a browser keeps its own (md.startView).
   return {
@@ -47,6 +47,8 @@ export function remoteSettings(patch: unknown, current: object): Record<string, 
     autoDownloadUpdates: c.autoDownloadUpdates,
     updateChannel: c.updateChannel,
     startView: c.startView,
+    // A standing permission for every session on the Mac: only the Mac's own window gives or takes it.
+    alwaysAllowWorktree: c.alwaysAllowWorktree,
     // The Mac's own mark that its Mobile push cells were chosen: a browser cannot reset them to the defaults.
     notifyMobileSeen: c.notifyMobileSeen,
   }

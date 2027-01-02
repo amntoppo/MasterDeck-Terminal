@@ -56,6 +56,11 @@ def set: type == "string" and test("\\S");
  *   `pending/<id>.json` and waits for `answers/<id>.json`, which it prints as the hook's answer.
  *   The terminal shows the prompt meanwhile and can be answered there too. It gives up when
  *   MasterDeck withdraws the request (deletes the pending file) or after ~9 minutes.
+ *   With Settings → Always allow worktree (read from MasterDeck's saved settings.json, so there is
+ *   no second copy to go stale) an EnterWorktree request is
+ *   allowed at once, MasterDeck running or not, and never reaches `pending/`. It has to be this
+ *   event: for a worktree outside `.claude/worktrees` Claude Code asks despite a
+ *   `permissions.allow` rule or a PreToolUse "allow" (2.1.358). No jq: the prompt shows as usual.
  * - SessionStart: prints `context/<session id>.json` when MasterDeck left one (the ticket's context).
  * - MasterReport (PreToolUse on SendMessage): a report meant for master (`#12: done`, see
  *   MASTER_REPORT_JQ) is denied unless it goes to the master, whose name is read from the config
@@ -131,6 +136,13 @@ case "$ev" in
     rm -f "$D/watch-requests/$id.json"
     exit 0 ;;
   PermissionRequest)
+    # The case is only a cheap filter: another tool's input may hold the word, so jq reads the tool's name.
+    case "$in" in *EnterWorktree*)
+      if jq -e '.alwaysAllowWorktree == true' "$D/../settings.json" >/dev/null 2>&1 && printf '%s' "$in" | jq -e '.tool_name == "EnterWorktree"' >/dev/null 2>&1; then
+        printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}\\n'
+        exit 0
+      fi ;;
+    esac
     m=$(stat -c %Y "$D/alive" 2>/dev/null || stat -f %m "$D/alive" 2>/dev/null || echo 0)
     [ $((now - m)) -lt 30 ] || exit 0
     id="$now-$$-$RANDOM"

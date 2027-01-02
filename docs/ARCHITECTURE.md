@@ -349,6 +349,17 @@ Setters other modules call: `setExternalItems` (API items from the backend), `se
   AskUserQuestion held while MasterDeck runs, given up after ~9 min), `context/<session>.json`
   (printed on SessionStart: ticket and linked sessions), `peers/<session>.delta.json` (printed and deleted by the next UserPromptSubmit), `watch-requests/` + `watch-answers/` (Monitor takeover),
   `events.jsonl` (the rest; emptied at launch past 4 MB), `alive`, `monitors-by`.
+  With Settings → **Always allow worktree** on, the PermissionRequest branch allows a request whose
+  `tool_name` is exactly `EnterWorktree` at once, without `pending/` (so nothing shows in Needs you)
+  and whether or not MasterDeck runs. It reads `alwaysAllowWorktree` from `<home>/settings.json` on
+  every request, so there is no copy to go stale and running sessions follow a change, on every
+  account. Only the Mac's window changes it (`remoteSettings`). A settings save that
+  can't be written changes nothing: `Sources.setSettings` answers with the settings still in force,
+  and Settings shows them with "Not saved" (`saveFailed`). Claude Code (2.1.358) asks only for a
+  worktree outside the repository's `.claude/worktrees`, and for that prompt it ignores a
+  `permissions.allow` rule and a PreToolUse `allow`: only a PermissionRequest answer works. Such
+  hooks run in parallel and the first answer wins, so this one can beat another PermissionRequest
+  hook's deny, and it answers a `permissions.ask` rule; a deny rule and a PreToolUse deny still hold.
   A `/queue` prompt is handled first and leaves a pending linked-sessions delta on disk; any other
   prompt prints (and deletes) the delta.
   It also handles `/queue`: UserPromptSubmit stores `/queue <prompt>` (any other prompt returns at

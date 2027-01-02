@@ -45,6 +45,55 @@ describe.skipIf(process.platform === 'win32')('the hook script', () => {
     expect(JSON.parse(out).hookSpecificOutput.decision).toEqual({ behavior: 'allow' })
     expect(d.pending()).toEqual([])
   })
+  it('always allow worktree: EnterWorktree is allowed at once while on, and only that tool', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'deck-'))
+    const d = new DeckHooks(home)
+    d.setup()
+    const { spawn } = await import('node:child_process')
+    const enter = { session_id: SID, tool_name: 'EnterWorktree', tool_input: { path: '/w/repo-wt' } }
+    // What the hook prints, and whether the request reached MasterDeck (then it is withdrawn: the prompt stays).
+    const ask = async (input: object): Promise<{ out: string; held: boolean }> => {
+      const p = spawn(d.script, ['PermissionRequest'])
+      let out = ''
+      let held = false
+      p.stdout.on('data', (b) => (out += b))
+      const tick = setInterval(() => {
+        for (const r of d.pending()) {
+          held = true
+          d.withdraw(r.id)
+        }
+      }, 50)
+      p.stdin.end(JSON.stringify(input))
+      await new Promise((r) => p.on('close', r))
+      clearInterval(tick)
+      return { out, held }
+    }
+    const save = (v: unknown) => writeFileSync(join(home, 'settings.json'), JSON.stringify({ watchPrs: true, alwaysAllowWorktree: v }))
+    // No settings saved yet, off, or not a boolean: as every other request.
+    expect(await ask(enter)).toEqual({ out: '', held: true })
+    save('true')
+    expect(await ask(enter)).toEqual({ out: '', held: true })
+    save(false)
+    expect(await ask(enter)).toEqual({ out: '', held: true })
+    save(true)
+    const on = await ask(enter)
+    expect(on.held).toBe(false)
+    expect(JSON.parse(on.out)).toEqual({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } } })
+    // Other tools keep their prompt, also when their input names the tool.
+    for (const other of [
+      { ...enter, tool_name: 'ExitWorktree', tool_input: { action: 'remove' } },
+      { ...enter, tool_name: 'Bash', tool_input: { command: 'echo EnterWorktree' } },
+      { ...enter, tool_name: 'mcp__x__y', tool_input: { tool_name: 'EnterWorktree' } },
+    ])
+      expect(await ask(other)).toEqual({ out: '', held: true })
+    // MasterDeck closed (a stale `alive`): still allowed.
+    utimesSync(join(d.dir, 'alive'), 1, 1)
+    expect(JSON.parse((await ask(enter)).out).hookSpecificOutput.decision.behavior).toBe('allow')
+    // Turned off again: back to the prompt.
+    d.touch()
+    save(false)
+    expect(await ask(enter)).toEqual({ out: '', held: true })
+  }, 30_000)
   it('lets the terminal answer alone when MasterDeck is not running', () => {
     const home = mkdtempSync(join(tmpdir(), 'deck-'))
     writeFileSync(join(home, 'x'), '')

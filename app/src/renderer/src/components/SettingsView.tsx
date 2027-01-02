@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { Settings } from '@shared/settings'
+import { saveFailed, type Settings } from '@shared/settings'
 import { SHORTCUTS, showKeys } from '@shared/shortcuts'
 import type { AppState } from '@shared/types'
 import { formatAgo } from '@shared/format'
@@ -65,14 +65,16 @@ export function SettingsView({
   const [s, setS] = useState<Settings>(settings)
   const [note, setNote] = useState<string | null>(null)
   useEffect(() => setS(settings), [settings])
-  const flash = (t: string) => {
+  const flash = (t: string, ms = 1800) => {
     setNote(t)
-    setTimeout(() => setNote((cur) => (cur === t ? null : cur)), 1800)
+    setTimeout(() => setNote((cur) => (cur === t ? null : cur)), ms)
   }
   const put = async (next: Settings) => {
     setS(next)
-    setS(await deck().setSettings(next))
-    flash('Saved')
+    const saved = await deck().setSettings(next)
+    setS(saved)
+    if (saveFailed(settings, next, saved)) flash('Not saved: MasterDeck could not write its settings file', 8000)
+    else flash('Saved')
   }
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => void put({ ...s, [k]: v })
   const num = (k: keyof Settings, min: number, max?: number) => (
@@ -200,6 +202,12 @@ export function SettingsView({
         <Field label="Budget per ticket" hint="USD; 0 turns it off. Over budget shows in Needs you.">
           {num('budgetPerTicketUsd', 0)} <span className="muted">USD</span>
         </Field>
+        {/* The Mac's own window only (remoteSettings), and not on Windows: the deck hook that answers is not installed there. */}
+        {!isWeb() && deck().platform !== 'win32' && (
+          <Field label="Always allow worktree" hint="Sessions enter a git worktree without asking you first; their working folder and write access move there. Applies to every Claude session on this computer, also ones started outside MasterDeck or while it is closed. Every other permission prompt stays.">
+            {toggle('alwaysAllowWorktree', 'Always allow worktree')}
+          </Field>
+        )}
         <Field label="Watch new PRs" hint="MasterDeck follows each open PR a session makes: new review threads, comments, changes requested, merge conflicts, a stalled automated review, and the merge reach the session as messages once its turn is over.">
           {toggle('watchPrs', 'Watch new PRs')}
         </Field>
